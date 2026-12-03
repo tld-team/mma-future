@@ -71,33 +71,41 @@ final class DatabaseState {
         global $wpdb;$t=CanonicalSchema::table_names();
         $maxId=$maxId??(int)$wpdb->get_var("SELECT MAX(id) FROM {$t['fighters']}");
 		$flags=iterator_to_array(self::rows($wpdb->prepare("SELECT f.id,f.is_public,f.is_rankable,f.status,f.rankability_status,f.deleted_soft,f.in_ufc,f.tracking_mode,f.tracking_reason,f.tracking_source,f.tracking_evidence_url,f.tracking_changed_at,f.tracking_revision,f.tracking_last_checked_at,f.tracking_last_checked_bout_id,f.tracking_return_candidate_at,p.post_status FROM {$t['fighters']} f LEFT JOIN {$wpdb->posts} p ON p.ID=f.wp_post_id WHERE f.id<=%d ORDER BY f.id",$maxId),'f.id'),false);
-        $manual=(static function()use($wpdb,$t){
-            $cursor=null;
-            do{
-                $after=$cursor?$wpdb->prepare(" AND (entity_type>%s OR (entity_type=%s AND entity_id>%d) OR (entity_type=%s AND entity_id=%d AND field_name>%s) OR (entity_type=%s AND entity_id=%d AND field_name=%s AND id>%d))",$cursor['entity_type'],$cursor['entity_type'],$cursor['entity_id'],$cursor['entity_type'],$cursor['entity_id'],$cursor['field_name'],$cursor['entity_type'],$cursor['entity_id'],$cursor['field_name'],$cursor['id']):'';
-                $fields=$wpdb->get_results("SELECT id,entity_type,entity_id,field_name FROM {$t['field_provenance']} FORCE INDEX (manual_protection) WHERE (locked=1 OR source_type IN ('manual_verified','manual_admin','admin_override','admin_verified','admin_protected')) $after ORDER BY entity_type,entity_id,field_name,id LIMIT 250",ARRAY_A);
-                if($wpdb->last_error){throw new \RuntimeException('Cannot verify protected fields.');}
-                $entities=[];
-                foreach(['fighter'=>'fighters','event'=>'events','bout'=>'bouts'] as $type=>$kind){
-                    $ids=array_unique(array_map('intval',array_column(array_filter($fields,static fn($f)=>$f['entity_type']===$type),'entity_id')));
-                    if(!$ids){continue;}
-                    $rows=$wpdb->get_results("SELECT * FROM {$t[$kind]} WHERE id IN (".implode(',',$ids).")",ARRAY_A);
-                    if($wpdb->last_error){throw new \RuntimeException('Cannot read protected entities.');}
-                    foreach($rows as $row){$entities[$type][(int)$row['id']]=$row;}
-                }
-                foreach($fields as $field){
-                    if(!isset(['fighter'=>1,'event'=>1,'bout'=>1][$field['entity_type']])||!preg_match('/^[a-z_]+$/D',$field['field_name'])){continue;}
-                    unset($field['id']);yield [$field,$entities[$field['entity_type']][(int)$field['entity_id']][$field['field_name']]??null];
-                }
-                if($fields){$cursor=end($fields);}
-            }while(count($fields)===250);
-        })();
         $career=\MMAF\DataEngine\Services\Scoring\Schema::tables()['career'];
         $protectedCareer=self::rows("SELECT * FROM $career WHERE protected=1 ORDER BY id");
 		$state=['max_fighter_id'=>$maxId,'publication_hash'=>self::arrayHash($flags)];
 		if($rows){$byId=[];foreach($flags as $flag){$byId[(int)$flag['id']]=$flag;}$state['publication_rows']=$byId;}
-		return $state+['manual_hash'=>self::arrayHash($manual),'protected_career_hash'=>self::arrayHash($protectedCareer)];
+		return $state+['manual_hash'=>self::arrayHash(self::manualFields()),'protected_career_hash'=>self::arrayHash($protectedCareer)];
     }
+	/**
+	 * Every manually protected field with its current value, in a stable order.
+	 * $fighterValues[fighter id][field] replaces a fighter field's current value;
+	 * the audit uses it to put back baseline values of approved disposition changes.
+	 */
+	private static function manualFields(array $fighterValues=[]): \Generator {
+		global $wpdb;$t=CanonicalSchema::table_names();
+		$cursor=null;
+		do{
+			$after=$cursor?$wpdb->prepare(" AND (entity_type>%s OR (entity_type=%s AND entity_id>%d) OR (entity_type=%s AND entity_id=%d AND field_name>%s) OR (entity_type=%s AND entity_id=%d AND field_name=%s AND id>%d))",$cursor['entity_type'],$cursor['entity_type'],$cursor['entity_id'],$cursor['entity_type'],$cursor['entity_id'],$cursor['field_name'],$cursor['entity_type'],$cursor['entity_id'],$cursor['field_name'],$cursor['id']):'';
+			$fields=$wpdb->get_results("SELECT id,entity_type,entity_id,field_name FROM {$t['field_provenance']} FORCE INDEX (manual_protection) WHERE (locked=1 OR source_type IN ('manual_verified','manual_admin','admin_override','admin_verified','admin_protected')) $after ORDER BY entity_type,entity_id,field_name,id LIMIT 250",ARRAY_A);
+			if($wpdb->last_error){throw new \RuntimeException('Cannot verify protected fields.');}
+			$entities=[];
+			foreach(['fighter'=>'fighters','event'=>'events','bout'=>'bouts'] as $type=>$kind){
+				$ids=array_unique(array_map('intval',array_column(array_filter($fields,static fn($f)=>$f['entity_type']===$type),'entity_id')));
+				if(!$ids){continue;}
+				$rows=$wpdb->get_results("SELECT * FROM {$t[$kind]} WHERE id IN (".implode(',',$ids).")",ARRAY_A);
+				if($wpdb->last_error){throw new \RuntimeException('Cannot read protected entities.');}
+				foreach($rows as $row){$entities[$type][(int)$row['id']]=$row;}
+			}
+			foreach($fields as $field){
+				if(!isset(['fighter'=>1,'event'=>1,'bout'=>1][$field['entity_type']])||!preg_match('/^[a-z_]+$/D',$field['field_name'])){continue;}
+				$id=(int)$field['entity_id'];$name=$field['field_name'];
+				$value=$field['entity_type']==='fighter' && isset($fighterValues[$id]) && array_key_exists($name,$fighterValues[$id])?$fighterValues[$id][$name]:($entities[$field['entity_type']][$id][$name]??null);
+				unset($field['id']);yield [$field,$value];
+			}
+			if($fields){$cursor=end($fields);}
+		}while(count($fields)===250);
+	}
 	public const PROTECTED_BASELINE_FILE='protected-baseline.json';
 	/**
 	 * Keep the large per-fighter publication map out of job meta. The rows go to
@@ -130,19 +138,29 @@ final class DatabaseState {
 		}
 		return true;
 	}
-	/** Permit only the explicit, evidence-backed disposition transition in an approved import. */
+	/**
+	 * Permit only the explicit, evidence-backed disposition transition in an approved import.
+	 * A disposition may also change a fighter flag that carries manual provenance (for example
+	 * rankability_status after a loss-limit pause); the manual data still has to match the
+	 * baseline exactly once those approved flag changes are put back to their baseline values.
+	 */
 	public static function protectedStateMatches(array $baseline,int $jobId=0): bool {
 		$current=self::protectedState((int)($baseline['max_fighter_id']??0));
-		if(($current['manual_hash']??'')!==($baseline['manual_hash']??'') || ($current['protected_career_hash']??'')!==($baseline['protected_career_hash']??'')){return false;}
-		if(($current['publication_hash']??'')===($baseline['publication_hash']??'')){return true;}
+		if(($current['protected_career_hash']??'')!==($baseline['protected_career_hash']??'')){return false;}
+		$manualSame=($current['manual_hash']??'')===($baseline['manual_hash']??'');
+		if(($current['publication_hash']??'')===($baseline['publication_hash']??'')){return $manualSame;}
 		$baselineRows=self::protectedBaselineRows($baseline,$jobId);
 		if(!$baselineRows){return false;}
 		$allowed=['is_public'=>true,'is_rankable'=>true,'status'=>true,'rankability_status'=>true,'tracking_mode'=>true,'tracking_reason'=>true,'tracking_source'=>true,'tracking_evidence_url'=>true,'tracking_changed_at'=>true,'tracking_revision'=>true,'tracking_last_checked_at'=>true,'tracking_last_checked_bout_id'=>true,'tracking_return_candidate_at'=>true,'post_status'=>true];
+		$approved=[];
 		foreach($baselineRows as $id=>$before){$after=$current['publication_rows'][(int)$id]??null;if(!$after){return false;}$changed=[];foreach($before as $field=>$value){if((string)($after[$field]??'')!==(string)$value){$changed[$field]=true;}}
 			if(!$changed){continue;}
 			if(array_diff_key($changed,$allowed) || ($after['tracking_source']??'')!=='ranking_disposition' || !in_array($after['tracking_mode']??'', ['paused','opponent_only'],true) || (int)($after['is_rankable']??1)!==0){return false;}
+			unset($changed['post_status']);
+			$approved[(int)$id]=array_intersect_key($before,$changed);
 		}
-		return true;
+		if($manualSame){return true;}
+		return $approved && hash_equals((string)($baseline['manual_hash']??''),self::arrayHash(self::manualFields($approved)));
 	}
     /** Hash exactly the former JSON array, without retaining the complete result. */
     public static function arrayHash(iterable $rows): string {

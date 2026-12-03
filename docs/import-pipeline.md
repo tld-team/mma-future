@@ -259,6 +259,14 @@ a reconcile run in between), the generation is cancelled and a new one starts
 from the current data, at most three times per import; `stats_restarts` in the
 job's technical details counts them.
 
+The final audit compares protected data with the baseline taken after the
+backup. A fighter flag that the ranking disposition is allowed to change
+(`is_public`, `is_rankable`, `status`, `rankability_status`, tracking fields)
+can also carry manual provenance, for example a `rankability_status` an admin
+verified long ago. The audit then puts the baseline value of each approved
+disposition change back and requires the manually protected data to match the
+baseline exactly; any other manual change still stops the import.
+
 The pre-import backup is one unit and grows with the database, so the supervisor
 gives the worker 30 minutes before it treats the process as hung (notifications
 keep 120 seconds). A backup process that dies leaves `writes-paused.flag`
