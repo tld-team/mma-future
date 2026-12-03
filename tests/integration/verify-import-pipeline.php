@@ -159,6 +159,13 @@ try{
         Repository::check($wpdb->update($t['fighters'],['tracking_source'=>'manual'],['id'=>$a['fighter_id']]));
         check(!\MMAF\DataEngine\Services\RegularImport\DatabaseState::protectedStateMatches($stored,$delta),'a publication change outside the disposition policy fails against the baseline file');
         Repository::check($wpdb->update($t['fighters'],['tracking_source'=>'ranking_disposition'],['id'=>$a['fighter_id']]));
+        foreach(['rankability_status','display_name'] as $manualField){Repository::check($wpdb->insert($t['field_provenance'],['entity_type'=>'fighter','entity_id'=>$a['fighter_id'],'field_name'=>$manualField,'source_type'=>'manual_verified','locked'=>0,'created_at'=>gmdate('Y-m-d H:i:s')]));}
+        $manualBaseline=\MMAF\DataEngine\Services\RegularImport\DatabaseState::storeProtectedBaseline($delta,\MMAF\DataEngine\Services\RegularImport\DatabaseState::protectedState());
+        $status=$wpdb->get_var($wpdb->prepare("SELECT rankability_status FROM {$t['fighters']} WHERE id=%d",$a['fighter_id']))==='ineligible_loss_limit'?'ineligible_age':'ineligible_loss_limit';
+        Repository::check($wpdb->query($wpdb->prepare("UPDATE {$t['fighters']} SET rankability_status=%s,tracking_revision=tracking_revision+1 WHERE id=%d",$status,$a['fighter_id'])));
+        check(!\MMAF\DataEngine\Services\RegularImport\DatabaseState::protectedStateUnchanged($manualBaseline) && \MMAF\DataEngine\Services\RegularImport\DatabaseState::protectedStateMatches($manualBaseline,$delta),'an approved disposition may change a manually verified ranking flag');
+        Repository::check($wpdb->update($t['fighters'],['display_name'=>'Changed '.$a['fighter_id']],['id'=>$a['fighter_id']]));
+        check(!\MMAF\DataEngine\Services\RegularImport\DatabaseState::protectedStateMatches($manualBaseline,$delta),'any other manually verified field change still fails the audit');
         file_put_contents($baselineFile,$baselineBytes.' ');
         check(!\MMAF\DataEngine\Services\RegularImport\DatabaseState::protectedStateMatches($stored,$delta),'an altered baseline file fails the audit closed');
         unlink($baselineFile);
