@@ -185,15 +185,18 @@ final class CareerAssessment {
         $aggregate=$assessment['career_record_used']??[];
         foreach(['wins','losses','draws','nc'] as $key){if(($aggregate[$key]??null)!==$stats[$key] || ($assessment['career_stats'][$key]??null)!==$stats[$key]){$fail();}}
         $expected=[];foreach($inputs['accepted_career_bouts']??[] as $row){if(in_array($row['result_for_fighter'],['win','loss'],true)){$expected[(int)$row['bout_id']]=$row['result_for_fighter'];}}
-        $score=0.0;$seen=[];
+        $score=0.0;$seen=[];$win_diffs=[];
         foreach($inputs['scoring_bouts']??[] as $item){
             $id=(int)$item['bout_id'];$result=$item['result_for_fighter'];
             if(isset($seen[$id]) || ($expected[$id]??null)!==$result || !self::valid_date($item['event_date']??null) || $item['event_date']>$run['reference_date']){$fail();}
             $seen[$id]=true;$record=RecordEvidence::opponent($item);
             if($record['status']==='conflict'){$fail();}
             $score+=$formula->base_record_points($result)+$formula->finish_points($result,$item['method_category']??null);
-            $score+=$result==='win'?$formula->opponent_differential_points_for_win($record['diff']):$formula->loss_quality_penalty_points($record['diff']);
+            if($result==='win'){$win_diffs[]=$record['diff'];}else{$score+=$formula->loss_quality_penalty_points($record['diff']);}
         }
+        // Win-opponent quality is per win up to v1.9 and once for all beaten opponents from v2.0; the formula decides.
+        $win_points=$formula->win_opponent_points($win_diffs);$score+=$win_points;
+        if($formula->combines_win_opponents()){$saved=$inputs['breakdown']['opponent_aggregate']['points']??null;if(!is_numeric($saved) || abs((float)$saved-$win_points)>0.000001){$fail();}}
         if(array_diff_key($expected,$seen) || array_diff_key($seen,$expected)){$fail();}
         $age=$inputs['breakdown']['tie_breaker']['age']??null;
         if(!is_int($age)){$fail();}

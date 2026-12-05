@@ -23,7 +23,7 @@ A failed first fetch means **Stored profile unavailable**. A later failed attemp
 
 ## Ranking review
 
-**MMA Future → Rankings** separates the live ranking from the latest calculation. **Ranking run**, **Category** and **Per page** choose a saved snapshot; selection and pagination never calculate or activate rankings. **Score breakdown** opens stored component values, and **Warning details** opens recorded source limitations. Historical formulas keep their own score contract.
+**MMA Future → Rankings** separates the live ranking from the latest calculation. **Ranking run**, **Category** and **Per page** choose a saved snapshot; selection and pagination never calculate or activate rankings. **Score breakdown** opens stored component values (from Formula v2.0 it also shows the beaten opponents' combined pre-fight record behind the opponent points), and **Warning details** opens recorded source limitations. Historical formulas keep their own score contract.
 
 **Calculation history** provides preview links and a separate disclosure for manual activation. The activation form names the exact run and retains its existing nonce and confirmation. A completed calculation with rows is technically activatable; this does not certify source quality. **Calculate Ranking Draft** queues the existing resumable calculation and opens Operations.
 

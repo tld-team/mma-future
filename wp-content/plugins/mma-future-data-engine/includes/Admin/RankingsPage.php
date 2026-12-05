@@ -164,7 +164,8 @@ final class RankingsPage {
         <tr><td class="mmaf-rank-col"><?php echo esc_html($row['rank_position']); ?></td><td><a class="mmaf-fighter-name" href="<?php echo esc_url(admin_url('admin.php?page=mmaf-fighters&action=edit&fighter_id=' . (int) $row['fighter_id'])); ?>"><?php echo esc_html($row['display_name'] ?? ('Fighter #' . $row['fighter_id'])); ?></a><small class="mmaf-muted mmaf-line">#<?php echo esc_html($row['fighter_id']); ?></small></td><td class="mmaf-score-col"><strong><?php echo esc_html(self::format_score_part($row['total_score'])); ?></strong></td><td><?php echo esc_html($row['sample_size'] ?? 'Unknown'); ?></td>
             <td><span><?php echo esc_html(isset($eligibility['eligible']) ? ($eligibility['eligible'] ? 'Eligible' : 'Ineligible') : 'Not recorded'); ?></span><span class="mmaf-line <?php echo $codes ? 'mmaf-warning-text' : 'mmaf-muted'; ?>"><?php echo esc_html(count($codes) . ' warnings'); ?></span><?php if ($codes || $flags): ?><details class="mmaf-row-details"><summary><?php echo $codes ? 'Warning details' : 'Quality details'; ?></summary><?php if ($codes): ?><ul><?php foreach ($codes as $code): ?><li><?php echo esc_html(ucfirst(str_replace('_', ' ', (string) $code))); ?></li><?php endforeach; ?></ul><?php endif; ?><?php if ($flags): ?><p>Quality flags: <?php echo esc_html(implode(', ', array_map(static fn($flag) => str_replace('_', ' ', (string) $flag), $flags))); ?></p><?php endif; ?></details><?php endif; ?></td>
             <td><details class="mmaf-row-details"><summary>Score breakdown</summary><dl class="mmaf-score-details">
-                <?php foreach (['base_record_points' => 'Base record', 'finishes_points' => 'Finishes', 'age_adjustment_points' => 'Age adjustment', 'opponent_differential_points' => 'Opponent differential', 'loss_quality_penalty_points' => 'Loss quality'] as $key => $label): ?><dt><?php echo esc_html($label); ?></dt><dd><?php echo esc_html(self::format_score_part($breakdown[$key] ?? null)); ?></dd><?php endforeach; ?>
+                <?php foreach (['base_record_points' => 'Base record', 'finishes_points' => 'Finishes', 'age_adjustment_points' => 'Age adjustment', 'opponent_differential_points' => isset($breakdown['opponent_aggregate']) ? 'Beaten opponents combined' : 'Opponent differential', 'loss_quality_penalty_points' => 'Loss quality'] as $key => $label): ?><dt><?php echo esc_html($label); ?></dt><dd><?php echo esc_html(self::format_score_part($breakdown[$key] ?? null)); ?></dd><?php endforeach; ?>
+                <?php if (is_array($breakdown['opponent_aggregate'] ?? null)): $beaten = $breakdown['opponent_aggregate']; ?><dt>Beaten opponents' pre-fight record</dt><dd><?php echo esc_html(self::format_beaten_opponents($beaten)); ?></dd><?php endif; ?>
                 <?php if (!FormulaRegistry::uses_direct_scores($formula)): ?><dt>Performance raw</dt><dd><?php echo esc_html(self::format_score_part($breakdown['performance_raw_score'] ?? $breakdown['raw_score_before_confidence'] ?? null)); ?></dd><dt>Adjusted raw</dt><dd><?php echo esc_html(self::format_score_part($row['raw_score'] ?? null)); ?></dd><dt>Confidence (%)</dt><dd><?php echo esc_html(self::format_score_part($row['confidence_score'] ?? null)); ?></dd><?php endif; ?>
                 <dt>Total score</dt><dd><strong><?php echo esc_html(self::format_score_part($row['total_score'])); ?></strong></dd></dl></details></td>
         </tr>
@@ -556,7 +557,7 @@ final class RankingsPage {
 				self::format_score_part( $breakdown['opponent_differential_points'] ?? null ),
 				self::format_score_part( $breakdown['loss_quality_penalty_points'] ?? null ),
 				self::format_score_part( $breakdown['total_score'] ?? null )
-			);
+			) . ( is_array( $breakdown['opponent_aggregate'] ?? null ) ? ' (OD from beaten opponents combined: ' . self::format_beaten_opponents( $breakdown['opponent_aggregate'] ) . ')' : '' );
 		}
 
 		return sprintf(
@@ -574,12 +575,21 @@ final class RankingsPage {
 		);
 	}
 
+	/** v2.0+: the summed pre-fight record of every beaten opponent with a known record. */
+	private static function format_beaten_opponents( array $beaten ): string {
+		$known   = (int) ( $beaten['known_wins'] ?? 0 );
+		$unknown = (int) ( $beaten['unknown_wins'] ?? 0 );
+		$record  = $known ? sprintf( '%d–%d (W−L %+d)', (int) ( $beaten['wins'] ?? 0 ), (int) ( $beaten['losses'] ?? 0 ), (int) ( $beaten['diff'] ?? 0 ) ) : 'no known record';
+
+		return sprintf( '%s from %d of %d wins', $record, $known, $known + $unknown );
+	}
+
 	private static function format_score_part( $value ): string {
 		return is_numeric( $value ) ? number_format( (float) $value, 3, '.', '' ) : '-';
 	}
 
 	private static function tie_breaker_policy_text( string $formula_version ): string {
-		if ( in_array( $formula_version, array( 'v1.8', 'v1.9' ), true ) ) {return 'Equal totals are ordered by career wins, career finish rate, younger age, most recent professional fight, then fighter ID.';}
+		if ( FormulaRegistry::is_career_version( $formula_version ) ) {return 'Equal totals are ordered by career wins, career finish rate, younger age, most recent professional fight, then fighter ID.';}
 		if ( 'v1.7' === $formula_version ) {
 			return __( 'Equal totals are ordered by wins from 9 May 2026, recent win finish rate, younger age, most recent professional fight, then fighter ID.', 'mma-future-data-engine' );
 		}
@@ -591,6 +601,7 @@ final class RankingsPage {
 	}
 
 	private static function preview_score_description( string $formula_version ): string {
+		if($formula_version==='v2.0'){return 'Formula v2.0: base points (+0.5 win, −1.5 loss), +0.25 per known KO/TKO or submission win, opponent quality and one age adjustment across the whole professional MMA career. Win-opponent quality is rated once: the pre-fight W−L of every beaten opponent with a known record is added up and scored on the opponent-differential table (−2 to +10). Each loss keeps its own loss-quality penalty. Unknown opponent records are left out of the sum; incomplete history and conflicts stay provisional. Fewer than 5 career wins allows at most 1 career loss.';}
 		if($formula_version==='v1.9'){return 'Formula v1.9: base points (+0.5 win, −1.5 loss), +0.25 per known KO/TKO or submission win and opponent quality across the whole professional MMA career, plus one age adjustment. Unknown opponent quality or method adds a neutral 0; incomplete history and conflicts stay provisional. Fewer than 5 career wins allows at most 1 career loss.';}
 		if($formula_version==='v1.8'){return 'Formula v1.8: base points, known finishes (+1 each) and opponent quality across the whole professional MMA career. Unknown opponent quality or method adds a neutral 0; incomplete history and conflicts stay provisional.';}
 		if($formula_version==='v1.7'){return 'Formula v1.7: base points use the accepted full-career W/L record; finish and opponent-quality adjustments use only complete, verified professional MMA results from 9 May 2026. Age is applied once. A fighter may rank with zero recent bouts when the empty period and career activity are verified.';}

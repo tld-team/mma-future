@@ -125,6 +125,37 @@ class FormulaV18 {
 		return (float) $config['od_gt_100'];
 	}
 
+	/**
+	 * Whether win-opponent quality is scored once from the combined pre-fight
+	 * record of all beaten opponents (v2.0+) instead of once per win.
+	 */
+	public function combines_win_opponents(): bool {
+		return 'beaten_opponents_combined' === ( static::config()['opponent_differential_scope'] ?? 'per_win' );
+	}
+
+	/**
+	 * Win-opponent quality from the pre-fight W−L of each beaten opponent
+	 * (null when the record is unknown or untrusted).
+	 *
+	 * Per win: every win is scored on the table and the points are added.
+	 * Combined: the known differentials are summed and the table is applied
+	 * once; unknown records stay out of the sum, and no known record at all
+	 * scores the table's missing value.
+	 */
+	public function win_opponent_points( array $diffs ): float {
+		if ( ! $this->combines_win_opponents() ) {
+			$points = 0.0;
+			foreach ( $diffs as $diff ) {
+				$points += $this->opponent_differential_points_for_win( null === $diff ? null : (int) $diff );
+			}
+
+			return $points;
+		}
+		$known = array_map( 'intval', array_filter( $diffs, static fn( $diff ) => null !== $diff ) );
+
+		return $this->opponent_differential_points_for_win( $known ? array_sum( $known ) : null );
+	}
+
 	public function loss_quality_penalty_points( ?int $diff ): float {
 		$config = static::config()['loss_quality_penalty'];
 		if ( null === $diff ) {

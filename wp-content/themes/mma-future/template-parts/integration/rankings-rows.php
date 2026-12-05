@@ -22,7 +22,7 @@
 <?php $career = mmaf_is_career_formula( $data ); ?>
 <th scope="col" class="rk-part-col rk-part-col--first px-4 py-3.5 text-right"><span class="rk-impact-heading-label">Record<?php if ( $career ) { mmaf_view( 'part-help', array( 'help_id' => $prefix . '_record_help', 'title' => 'Points from wins and losses', 'text' => 'Each scored win adds 0.5 points and each scored loss deducts 1.5. Draws and no contests add 0. The small line is the fight record.' ) ); } ?></span></th>
 <th scope="col" class="rk-part-col px-4 py-3.5 text-right"><span class="rk-impact-heading-label">Finishes <?php mmaf_view( 'finishes-help', array( 'help_id' => $prefix . '_finishes_help', 'finish_points' => mmaf_points_per_finish( $data ) ) ); ?></span></th>
-<th scope="col" class="rk-part-col px-4 py-3.5 text-right"><span class="rk-impact-heading-label">Opponents <?php mmaf_view( 'opponent-impact-help', array( 'help_id' => $prefix . '_impact_help' ) ); ?></span></th>
+<th scope="col" class="rk-part-col px-4 py-3.5 text-right"><span class="rk-impact-heading-label">Opponents <?php mmaf_view( 'opponent-impact-help', array( 'help_id' => $prefix . '_impact_help', 'combined' => mmaf_combines_beaten_opponents( $data ) ) ); ?></span></th>
 <th scope="col" class="rk-part-col rk-part-col--last px-4 py-3.5 text-right"><span class="rk-impact-heading-label">Age<?php if ( $career ) { mmaf_view( 'part-help', array( 'help_id' => $prefix . '_age_help', 'title' => 'Points from age', 'text' => 'Under 25 adds 1 point, 25 to 30 adds 0, and 31 or older deducts 1.' ) ); } ?></span></th>
 <th scope="col" class="rk-streak-col px-4 py-3.5">Streak</th>
 <th scope="col" class="px-4 py-3.5 text-left">Last Fight</th>

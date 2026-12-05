@@ -10,6 +10,12 @@ final class OpponentImpact {
         }
         $wins = (float)$breakdown['opponent_differential_points'];
         $losses = (float)$breakdown['loss_quality_penalty_points'];
+        $beaten = null;
+        if (array_key_exists('opponent_aggregate', $breakdown)) {
+            // v2.0+: the win part comes from the beaten opponents' combined record; a combined total that does not match is not shown.
+            $beaten = self::beaten_opponents($breakdown['opponent_aggregate'], $wins);
+            if (!$beaten) { return null; }
+        }
         $sample = isset($breakdown['sample_size']) ? (int)$breakdown['sample_size'] : null;
         $missing = null;
         $items = $breakdown['per_fight_items'] ?? null;
@@ -31,6 +37,26 @@ final class OpponentImpact {
             'scoring_bouts' => $sample,
             'known_record_bouts' => $missing === null ? null : $sample - $missing,
             'missing_record_bouts' => $missing,
+            'beaten_opponents' => $beaten,
+        ];
+    }
+
+    /** The combined pre-fight record of every beaten opponent with a known record, or null when it is inconsistent. */
+    public static function beaten_opponents($aggregate, float $win_points): ?array {
+        if (!is_array($aggregate)) { return null; }
+        foreach (['wins', 'losses', 'known_wins', 'unknown_wins'] as $key) {
+            if (!is_int($aggregate[$key] ?? null) || $aggregate[$key] < 0) { return null; }
+        }
+        $diff = $aggregate['diff'] ?? null;
+        $expected = $aggregate['known_wins'] > 0 ? $aggregate['wins'] - $aggregate['losses'] : null;
+        if ($diff !== $expected || !is_numeric($aggregate['points'] ?? null) || abs((float)$aggregate['points'] - $win_points) > 0.0005) { return null; }
+        return [
+            'wins' => $aggregate['wins'],
+            'losses' => $aggregate['losses'],
+            'diff' => $diff,
+            'known_wins' => $aggregate['known_wins'],
+            'unknown_wins' => $aggregate['unknown_wins'],
+            'points' => $win_points,
         ];
     }
 }
