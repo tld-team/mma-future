@@ -6,7 +6,7 @@ if ( ! function_exists( '__' ) ) { function __( string $text, string $domain = '
 if ( ! function_exists( 'wp_json_encode' ) ) { function wp_json_encode( $value ): string { return json_encode( $value ); } }
 
 $base = dirname( __DIR__ ) . '/includes/';
-foreach ( array( 'FormulaV13', 'FormulaV14', 'FormulaV15', 'FormulaV16', 'FormulaV17', 'FormulaV18', 'FormulaV19', 'FormulaRegistry' ) as $class ) {
+foreach ( array( 'FormulaV13', 'FormulaV14', 'FormulaV15', 'FormulaV16', 'FormulaV17', 'FormulaV18', 'FormulaV19', 'FormulaV20', 'FormulaRegistry' ) as $class ) {
 	require_once $base . 'Services/Formula/' . $class . '.php';
 }
 require_once $base . 'Services/TrackingService.php';
@@ -17,6 +17,7 @@ use MMAF\DataEngine\Services\EligibilityService;
 use MMAF\DataEngine\Services\Formula\FormulaRegistry;
 use MMAF\DataEngine\Services\Formula\FormulaV18;
 use MMAF\DataEngine\Services\Formula\FormulaV19;
+use MMAF\DataEngine\Services\Formula\FormulaV20;
 use MMAF\DataEngine\Services\Scoring\FinishSummary;
 
 $failed = array(); $count = 0;
@@ -58,6 +59,8 @@ $check( 'age_unchanged', $v18f->age_adjustment_points( 31 ), $v19f->age_adjustme
 $career = static function ( FormulaV18 $f ): float {
 	return 20 * $f->base_record_points( 'win' ) + 3 * $f->base_record_points( 'loss' ) + 7 * $f->finish_points( 'win', 'ko_tko' ) + 6 * $f->finish_points( 'win', 'submission' ) + 21 + $f->age_adjustment_points( 31 );
 };
+$check( 'v19_scores_each_win', false, $v19f->combines_win_opponents() );
+$check( 'v19_win_points_add_per_win', 4.0, $v19f->win_opponent_points( array( 11, 0, null ) ) );
 $check( 'v18_example_total', 38.5, $career( $v18f ) );
 $check( 'v19_example_total', 28.75, $career( $v19f ) );
 
@@ -67,13 +70,13 @@ $check( 'v18_finish_config_still_one', 1.0, FormulaV18::config()['finishes']['su
 $check( 'v18_loss_table_unchanged', array( 20 => 5, 15 => 4, 10 => 3, 5 => 2 ), FormulaV18::config()['eligibility']['loss_limit_by_wins'] );
 
 // Registry.
-$check( 'current_version', 'v1.9', FormulaRegistry::current_version() );
-$check( 'current_config', FormulaV19::config(), FormulaRegistry::current_config() );
+$check( 'current_version', 'v2.0', FormulaRegistry::current_version() );
+$check( 'current_config', FormulaV20::config(), FormulaRegistry::current_config() );
 $check( 'config_for_v19', FormulaV19::config(), FormulaRegistry::config_for_version( 'v1.9' ) );
 $check( 'config_for_v18', FormulaV18::config(), FormulaRegistry::config_for_version( 'v1.8' ) );
 $check( 'activation_supported', true, in_array( 'v1.9', FormulaRegistry::activation_supported_versions(), true ) );
 $check( 'direct_scores', true, FormulaRegistry::uses_direct_scores( 'v1.9' ) );
-$check( 'career_versions', array( 'v1.8', 'v1.9' ), FormulaRegistry::career_versions() );
+$check( 'career_versions', array( 'v1.8', 'v1.9', 'v2.0' ), FormulaRegistry::career_versions() );
 $check( 'career_v17', false, FormulaRegistry::is_career_version( 'v1.7' ) );
 $check( 'career_null', false, FormulaRegistry::is_career_version( null ) );
 $check( 'known_points_v17', true, FormulaRegistry::uses_known_points( 'v1.7' ) );

@@ -41,10 +41,14 @@ final class ScoringFights {
             $sums['record_points'] += $record; $sums['finish_points'] += $finish; $sums['opponent_points'] += $opponent;
         }
         // The list must explain the saved totals exactly; a list that disagrees with them is not shown.
+        // v2.0+ scores beaten opponents once for the whole career, so the fights carry only the loss penalties.
+        $combined = array_key_exists('opponent_aggregate', (array)$breakdown);
         $saved = [
             'record_points' => $breakdown['base_record_points'] ?? null,
             'finish_points' => $breakdown['finishes_points'] ?? null,
-            'opponent_points' => is_numeric($breakdown['opponent_differential_points'] ?? null) && is_numeric($breakdown['loss_quality_penalty_points'] ?? null) ? $breakdown['opponent_differential_points'] + $breakdown['loss_quality_penalty_points'] : null,
+            'opponent_points' => $combined
+                ? (is_numeric($breakdown['loss_quality_penalty_points'] ?? null) ? $breakdown['loss_quality_penalty_points'] : null)
+                : (is_numeric($breakdown['opponent_differential_points'] ?? null) && is_numeric($breakdown['loss_quality_penalty_points'] ?? null) ? $breakdown['opponent_differential_points'] + $breakdown['loss_quality_penalty_points'] : null),
         ];
         foreach ($sums as $key => $sum) {
             if (!is_numeric($saved[$key]) || abs($sum - (float)$saved[$key]) > 0.0005) { return null; }

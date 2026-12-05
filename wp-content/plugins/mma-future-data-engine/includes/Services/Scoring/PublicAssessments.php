@@ -23,6 +23,8 @@ final class PublicAssessments {
             ? 'Career base points; finishes and opponent quality since 9 May 2026.'
             : ($version==='v1.6'?'MMA Future points since 9 May 2026.':'MMA Future Score'));
         $per_finish=is_array($config) && is_numeric($config['finishes']['ko_tko']??null) && \MMAF\DataEngine\Services\Formula\FormulaRegistry::uses_direct_scores((string)$version) ? (float)$config['finishes']['ko_tko'] : \MMAF\DataEngine\Services\Formula\FormulaRegistry::points_per_finish($version);
-        return ['formula_version'=>$version,'scoring_scope'=>$scope,'score_label'=>$label,'points_per_finish'=>$per_finish];
+        // Whether win-opponent quality is per win or once for all beaten opponents (v2.0+), read from the run's frozen config.
+        $opponent_scope=$career ? (is_array($config) ? ($config['opponent_differential_scope']??'per_win') : null) : null;
+        return ['formula_version'=>$version,'scoring_scope'=>$scope,'score_label'=>$label,'points_per_finish'=>$per_finish,'opponent_scope'=>$opponent_scope];
     }
 }

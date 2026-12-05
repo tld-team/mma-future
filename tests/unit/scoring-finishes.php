@@ -120,4 +120,23 @@ $fightHtml = parts_html('score-fights', $fightRow);
 finishes_check(str_contains($fightHtml, '3 scoring bouts') && str_contains($fightHtml, 'Ana Ko') && str_contains($fightHtml, 'KO/TKO · opponent was 5-3') && str_contains($fightHtml, 'Unknown opponent') && str_contains($fightHtml, 'opponent record unknown'), 'the fight list names opponents and says what is unknown');
 finishes_check(str_contains($fightHtml, 'rk-neg">−3.5<') && str_contains($fightHtml, '>+1.75<') && str_contains($fightHtml, '>−1.25<') && str_contains($fightHtml, '>+1<') && str_contains($fightHtml, '>-0.25<'), 'the fight list ends with the fights total, the age adjustment and the score');
 finishes_check(parts_html('score-fights', ['scoring_fights' => null] + $fightRow) === '' && parts_html('score-fights', ['score_components' => null] + $fightRow) === '', 'no fight list is shown without verified fights and score parts');
+// v2.0: beaten opponents are rated once from their combined pre-fight record, shown below the fights.
+$combinedBreakdown = array_merge($fightBreakdown, ['per_fight_items' => [
+    $fight(11, '2025-01-10', 'win', 'ko_tko', 0.5, 0.25, 2, 0.0, 0.0), $fight(12, '2026-03-01', 'loss', 'decision', -1.5, 0.0, -1, 0.0, -2.0), $fight(13, '2024-06-01', 'win', 'decision', 0.5, 0.0, null, 0.0, 0.0)],
+    'opponent_aggregate' => ['scope' => 'beaten_opponents_combined', 'wins' => 5, 'losses' => 3, 'diff' => 2, 'known_wins' => 1, 'unknown_wins' => 1, 'points' => 1.0]]);
+$combinedFights = ScoringFights::from_breakdown($combinedBreakdown, [11 => 'Ana Ko', 12 => 'Bo Dec']);
+finishes_check(is_array($combinedFights) && array_column($combinedFights, 'opponent_points') === [-2.0, 0.0, 0.0], 'v2.0 fights carry only their loss penalties; wins are rated together');
+finishes_check(ScoringFights::from_breakdown(array_merge($combinedBreakdown, ['loss_quality_penalty_points' => -5.0])) === null, 'a v2.0 fight list that does not explain the saved loss penalties is not shown');
+$combinedImpact = \MMAF\DataEngine\Services\Scoring\OpponentImpact::from_breakdown($combinedBreakdown);
+$combinedRow = ['scoring_fights' => $combinedFights, 'age' => 24, 'score_components' => ScoreComponents::from_breakdown($combinedBreakdown, -0.25), 'scoring_finishes' => null, 'opponent_impact' => $combinedImpact];
+$combinedHtml = parts_html('score-fights', $combinedRow);
+finishes_check(str_contains($combinedHtml, 'Beaten opponents combined 5–3 (+2)') && str_contains($combinedHtml, '>−2<') && str_contains($combinedHtml, '>−2.25<') && str_contains($combinedHtml, '>-0.25<'), 'the v2.0 fight list adds a beaten-opponents row so every column still sums to the score');
+finishes_check(parts_html('score-fights', ['opponent_impact' => null] + $combinedRow) === '', 'without the combined record the v2.0 fight list is not shown, since its rows would not add up');
+finishes_check(mmaf_score_parts($combinedRow)['opponents']['lines'] === ['Beaten opponents 5–3 (+2): +1', 'Extra loss penalty −2'] && mmaf_combines_beaten_opponents($combinedRow) && !mmaf_combines_beaten_opponents($fightRow), 'the opponents part names the beaten opponents\' combined record');
+$unknownBeaten = ['wins' => 0, 'losses' => 0, 'diff' => null, 'known_wins' => 0, 'unknown_wins' => 2, 'points' => 0.0];
+finishes_check(mmaf_beaten_opponents_line($unknownBeaten) === 'Beaten opponents: records unknown 0' && mmaf_beaten_opponents_line(['unknown_wins' => 0] + $unknownBeaten) === 'No beaten opponents 0', 'unknown or absent beaten opponents read as neutral');
+finishes_check(mmaf_combines_beaten_opponents(['dates' => ['opponent_scope' => 'beaten_opponents_combined']]) && !mmaf_combines_beaten_opponents(['dates' => ['opponent_scope' => 'per_win']]) && mmaf_is_career_formula(['formula_version' => 'v2.0']), 'the methodology tells the page which opponent explanation to show');
+ob_start(); $help_id = 'h'; $combined = true; require ABSPATH . 'wp-content/themes/mma-future/template-parts/integration/opponent-impact-help.php'; $combinedHelp = ob_get_clean();
+ob_start(); $combined = false; require ABSPATH . 'wp-content/themes/mma-future/template-parts/integration/opponent-impact-help.php'; $perWinHelp = ob_get_clean();
+finishes_check(str_contains($combinedHelp, 'added up and rated once') && !str_contains($perWinHelp, 'added up and rated once') && str_contains($perWinHelp, 'Win adjustment'), 'the opponent help text matches the active formula');
 echo "Scoring finishes checks completed.\n";

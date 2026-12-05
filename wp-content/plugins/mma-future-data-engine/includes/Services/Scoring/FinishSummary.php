@@ -22,7 +22,7 @@ final class FinishSummary {
                 default: ++$unknown;
             }
         }
-        // Direct formulas award a fixed value per scored finish (1.0 up to v1.8, 0.25 in v1.9). Do not show contradictory inputs.
+        // Direct formulas award a fixed value per scored finish (1.0 up to v1.8, 0.25 from v1.9). Do not show contradictory inputs.
         if (!is_finite($points_per_finish) || $points_per_finish <= 0 || abs((float)$points - ($ko + $submissions) * $points_per_finish) > 0.000001) { return null; }
         return [
             'count' => $ko + $submissions,

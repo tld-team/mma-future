@@ -8,7 +8,19 @@ function mmaf_is_career_formula( array $context ): bool {
     $scope = $context['scoring_scope'] ?? ( $context['dates']['scoring_scope'] ?? '' );
     if ( 'professional_mma_career_v1' === $scope ) { return true; }
     $version = $context['formula_version'] ?? ( $context['dates']['formula_version'] ?? '' );
-    return in_array( $version, array( 'v1.8', 'v1.9' ), true );
+    return in_array( $version, array( 'v1.8', 'v1.9', 'v2.0' ), true );
+}
+/** v2.0+: win-opponent quality is rated once from all beaten opponents' combined pre-fight record. */
+function mmaf_combines_beaten_opponents( array $context ): bool {
+    if ( ! empty( $context['opponent_impact']['beaten_opponents'] ) ) { return true; }
+    return 'beaten_opponents_combined' === ( $context['opponent_scope'] ?? ( $context['dates']['opponent_scope'] ?? '' ) );
+}
+/** The line that explains the beaten opponents' combined record, e.g. "Beaten opponents 80–30 (+50): +5". */
+function mmaf_beaten_opponents_line( array $beaten ): string {
+    if ( ! $beaten['known_wins'] ) {
+        return ( $beaten['unknown_wins'] ? 'Beaten opponents: records unknown ' : 'No beaten opponents ' ) . mmaf_display_points( $beaten['points'] );
+    }
+    return 'Beaten opponents ' . $beaten['wins'] . '–' . $beaten['losses'] . ' (' . mmaf_display_signed_points( $beaten['diff'] ) . '): ' . mmaf_display_points( $beaten['points'] );
 }
 /** Points one known KO/TKO or submission win adds, from the active run's formula. */
 function mmaf_points_per_finish( array $context ): ?float {
@@ -49,7 +61,7 @@ function mmaf_score_parts( array $r ): array {
             'lines' => $f ? array_values( array_filter( array( $unknown && ! $count ? '' : $finishes . ( null === $per ? '' : ' × ' . rtrim( rtrim( number_format( $per, 2, '.', '' ), '0' ), '.' ) ), $f['ko_tko'] . ' KO/TKO · ' . $f['submission'] . ' SUB' ) ) ) : array() ),
         'opponents' => array( 'label' => 'Opponents', 'value' => $o['total_points'] ?? ( $c['opponent_points'] ?? null ), 'note' => $o && null === $missing ? 'Opponent record coverage unavailable' : '',
             'warn' => $missing > 0 ? $o['known_record_bouts'] . '/' . $o['scoring_bouts'] . ' opponent records known' : '',
-            'lines' => $o ? array( 'Win adjustment ' . mmaf_display_points( $o['win_points'] ), 'Extra loss penalty ' . mmaf_display_points( $o['loss_points'] ) ) : array() ),
+            'lines' => $o ? array( empty( $o['beaten_opponents'] ) ? 'Win adjustment ' . mmaf_display_points( $o['win_points'] ) : mmaf_beaten_opponents_line( $o['beaten_opponents'] ), 'Extra loss penalty ' . mmaf_display_points( $o['loss_points'] ) ) : array() ),
         'age' => array( 'label' => 'Age', 'value' => $c['age_points'] ?? null, 'note' => isset( $r['age'] ) ? 'Age ' . (int) $r['age'] : '', 'warn' => '',
             'lines' => isset( $r['age'] ) ? array( 'Age ' . (int) $r['age'] ) : array() ),
     );
