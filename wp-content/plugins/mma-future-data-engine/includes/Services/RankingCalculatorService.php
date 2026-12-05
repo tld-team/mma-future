@@ -60,7 +60,7 @@ final class RankingCalculatorService {
 
 	public function __construct(?string $version=null) {
         $this->version=$version??FormulaRegistry::current_version();
-		if(!in_array($this->version,['v1.5','v1.6','v1.7','v1.8','v1.9'],true)){throw new \InvalidArgumentException('Only v1.5, v1.6, v1.7, v1.8 and v1.9 calculation engines are supported.');}
+		if(!in_array($this->version,['v1.5','v1.6','v1.7','v1.8','v1.9','v2.0'],true)){throw new \InvalidArgumentException('Only v1.5, v1.6, v1.7, v1.8, v1.9 and v2.0 calculation engines are supported.');}
         $this->config=FormulaRegistry::config_for_version($this->version);
 		$this->runs       = new RankingRunRepository();
 		$this->rankings   = new RankingCurrentRepository();
@@ -789,6 +789,10 @@ final class RankingCalculatorService {
 		$countable_bouts_used = 0;
 		$prefight_missing     = 0;
 		$method_missing       = 0;
+		// v2.0+: beaten opponents' pre-fight records are added up and scored once after the loop.
+		$combined_wins = $this->formula instanceof FormulaV18 && $this->formula->combines_win_opponents();
+		$win_diffs     = array();
+		$beaten        = array( 'wins' => 0, 'losses' => 0 );
 
 		foreach ( $items as $item ) {
 			$item_warnings = array();
@@ -817,7 +821,15 @@ final class RankingCalculatorService {
 				$warnings[]      = 'missing_prefight_record';
 			}
 
-			$od_points = 'win' === $result ? $this->formula->opponent_differential_points_for_win( $opponent_diff ) : 0.0;
+			$od_points = 'win' === $result && ! $combined_wins ? $this->formula->opponent_differential_points_for_win( $opponent_diff ) : 0.0;
+			if ( $combined_wins && 'win' === $result ) {
+				$win_diffs[] = $opponent_diff;
+				if ( null !== $opponent_diff ) {
+					$known_record = \MMAF\DataEngine\Services\Scoring\RecordEvidence::opponent( $item )['record'];
+					$beaten['wins']   += $known_record['wins'];
+					$beaten['losses'] += $known_record['losses'];
+				}
+			}
 			$loss_quality = 'loss' === $result ? $this->formula->loss_quality_penalty_points( $opponent_diff ) : 0.0;
 
 			$breakdown['base_record_points'] += $base_points;
@@ -856,6 +868,20 @@ final class RankingCalculatorService {
 
 		if ( 0 === $countable_bouts_used ) {
 			$warnings[] = 'no_countable_fights';
+		}
+
+		if ( $combined_wins ) {
+			$known_wins = count( array_filter( $win_diffs, static fn( $diff ) => null !== $diff ) );
+			$breakdown['opponent_differential_points'] = $this->formula->win_opponent_points( $win_diffs );
+			$breakdown['opponent_aggregate'] = array(
+				'scope'        => 'beaten_opponents_combined',
+				'wins'         => $beaten['wins'],
+				'losses'       => $beaten['losses'],
+				'diff'         => $known_wins ? $beaten['wins'] - $beaten['losses'] : null,
+				'known_wins'   => $known_wins,
+				'unknown_wins' => count( $win_diffs ) - $known_wins,
+				'points'       => $breakdown['opponent_differential_points'],
+			);
 		}
 
 		$performance_raw_score =
@@ -1135,6 +1161,6 @@ final class RankingCalculatorService {
 	}
 
 	private function storage_strategy(): string {
-		return 'draft rows are stored in mmaf_ranking_snapshots by ranking_run_id; mmaf_ranking_current is live-only; direct-score formulas v1.5-v1.9 store the same component total in total_score and raw_score, while normalized_score and confidence_score stay NULL until a manual activation chooses a completed draft.';
+		return 'draft rows are stored in mmaf_ranking_snapshots by ranking_run_id; mmaf_ranking_current is live-only; direct-score formulas v1.5-v2.0 store the same component total in total_score and raw_score, while normalized_score and confidence_score stay NULL until a manual activation chooses a completed draft.';
 	}
 }

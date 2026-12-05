@@ -12,7 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  * a known KO/TKO or submission win adds 0.25 points, and a fighter with
  * fewer than five career wins may have at most one career loss.
  */
-final class FormulaV19 extends FormulaV18 {
+class FormulaV19 extends FormulaV18 {
 	public const VERSION = 'v1.9';
 	public const FINISH_POINTS = 0.25;
 

@@ -7,15 +7,17 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 final class FormulaRegistry {
 	public static function current_version(): string {
-		return FormulaV19::VERSION;
+		return FormulaV20::VERSION;
 	}
 
 	public static function current_config(): array {
-		return FormulaV19::config();
+		return FormulaV20::config();
 	}
 
 	public static function config_for_version( string $formula_version ): array {
 		switch ( $formula_version ) {
+			case FormulaV20::VERSION:
+				return FormulaV20::config();
 			case FormulaV19::VERSION:
 				return FormulaV19::config();
 			case FormulaV18::VERSION:
@@ -44,6 +46,7 @@ final class FormulaRegistry {
 			FormulaV17::VERSION,
 			FormulaV18::VERSION,
 			FormulaV19::VERSION,
+			FormulaV20::VERSION,
 		);
 	}
 
@@ -52,12 +55,12 @@ final class FormulaRegistry {
 	}
 
 	public static function uses_direct_scores( string $formula_version ): bool {
-		return in_array($formula_version,[FormulaV15::VERSION,FormulaV16::VERSION,FormulaV17::VERSION,FormulaV18::VERSION,FormulaV19::VERSION],true);
+		return in_array($formula_version,[FormulaV15::VERSION,FormulaV16::VERSION,FormulaV17::VERSION,FormulaV18::VERSION,FormulaV19::VERSION,FormulaV20::VERSION],true);
 	}
 
 	/** Whole-career formulas share scope, evidence contract and frozen assessment replay. */
 	public static function career_versions(): array {
-		return array( FormulaV18::VERSION, FormulaV19::VERSION );
+		return array( FormulaV18::VERSION, FormulaV19::VERSION, FormulaV20::VERSION );
 	}
 
 	public static function is_career_version( ?string $formula_version ): bool {
@@ -75,6 +78,9 @@ final class FormulaRegistry {
 	}
 
 	public static function career_formula( string $formula_version ): FormulaV18 {
+		if ( FormulaV20::VERSION === $formula_version ) {
+			return new FormulaV20();
+		}
 		if ( FormulaV19::VERSION === $formula_version ) {
 			return new FormulaV19();
 		}

@@ -1,7 +1,12 @@
 <?php if ( ! defined( 'ABSPATH' ) ) { exit; } $fights = $r['scoring_fights'] ?? null; $components = mmaf_score_components( $r ); if ( ! is_array( $fights ) || ! $fights || ! $components ) { return; }
 $methods = array( 'ko_tko' => 'KO/TKO', 'submission' => 'Submission', 'decision' => 'Decision', 'dq' => 'Disqualification' );
 $cell = static function ( $value, string $class = '' ): string { return '<td class="rk-fights-num' . ( $class ? ' ' . $class : '' ) . ( is_numeric( $value ) && 0.0 === (float) $value ? ' is-zero' : '' ) . mmaf_negative_class( $value ) . '">' . esc_html( mmaf_display_points( $value ) ) . '</td>'; };
-$fight_total = $components['record_points'] + $components['finish_points'] + $components['opponent_points'];
+// v2.0+: beaten opponents are rated once for the whole career, so that row sits below the fights.
+$beaten = $r['opponent_impact']['beaten_opponents'] ?? null; $beaten_points = $beaten ? (float) $beaten['points'] : 0.0;
+$fights_opponents = $components['opponent_points'] - $beaten_points;
+// The rows must add up to the score parts; a list that does not is not shown.
+if ( abs( array_sum( array_column( $fights, 'opponent_points' ) ) - $fights_opponents ) > 0.0005 ) { return; }
+$fight_total = $components['record_points'] + $components['finish_points'] + $fights_opponents;
 ?>
 <details class="rk-fights">
 <summary>Fight by fight <span><?php echo esc_html( count( $fights ) . ( 1 === count( $fights ) ? ' scoring bout' : ' scoring bouts' ) ); ?></span></summary>
@@ -17,7 +22,8 @@ $fight_total = $components['record_points'] + $components['finish_points'] + $co
 <?php endforeach; ?>
 </tbody>
 <tfoot>
-<tr><th scope="row" colspan="2" class="rk-fights-label">All fights</th><?php echo $cell( $components['record_points'], 'rk-fights-part' ) . $cell( $components['finish_points'], 'rk-fights-part' ) . $cell( $components['opponent_points'], 'rk-fights-part' ) . $cell( $fight_total, 'rk-fights-points' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built from escaped parts. ?></tr>
+<tr><th scope="row" colspan="2" class="rk-fights-label">All fights</th><?php echo $cell( $components['record_points'], 'rk-fights-part' ) . $cell( $components['finish_points'], 'rk-fights-part' ) . $cell( $fights_opponents, 'rk-fights-part' ) . $cell( $fight_total, 'rk-fights-points' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built from escaped parts. ?></tr>
+<?php if ( $beaten ) : ?><tr><th scope="row" colspan="2" class="rk-fights-label"><?php echo esc_html( $beaten['known_wins'] ? 'Beaten opponents combined ' . $beaten['wins'] . '–' . $beaten['losses'] . ' (' . mmaf_display_signed_points( $beaten['diff'] ) . ')' : 'Beaten opponents combined: no known record' ); ?></th><td class="rk-fights-part" colspan="2"></td><?php echo $cell( $beaten_points, 'rk-fights-part' ) . $cell( $beaten_points, 'rk-fights-points' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built from escaped parts. ?></tr><?php endif; ?>
 <tr><th scope="row" colspan="2" class="rk-fights-label">Age<?php echo isset( $r['age'] ) ? ' ' . (int) $r['age'] : ''; ?></th><td class="rk-fights-part" colspan="3"></td><?php echo $cell( $components['age_points'], 'rk-fights-points' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built from escaped parts. ?></tr>
 <tr class="rk-fights-score"><th scope="row" colspan="2" class="rk-fights-label">Score</th><td class="rk-fights-part" colspan="3"></td><td class="rk-fights-num rk-fights-points"><?php echo esc_html( mmaf_display_number( $components['total'], 2 ) ); ?></td></tr>
 </tfoot>

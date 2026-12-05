@@ -5,6 +5,7 @@ require __DIR__.'/synthetic-fixtures.php';
 use MMAF\DataEngine\Services\DataPipeline\ProfileStore;
 use MMAF\DataEngine\Services\Formula\FormulaV18;
 use MMAF\DataEngine\Services\Formula\FormulaV19;
+use MMAF\DataEngine\Services\Formula\FormulaV20;
 use MMAF\DataEngine\Services\RegularImport\{CareerHistory,Transaction,WriteGuard};
 use MMAF\DataEngine\Services\Scoring\{CareerAssessment,PublicAssessments,Schema as ScoringSchema};
 use MMAF\DataEngine\Services\{RankingActivationService,RankingCalculatorService,StatsRebuildService};
@@ -101,6 +102,26 @@ try{
     $snapshot19=$wpdb->get_row($wpdb->prepare("SELECT * FROM {$t['ranking_snapshots']} WHERE ranking_run_id=%d AND fighter_id=%d",$run19,$a['fighter_id']),ARRAY_A);
     try{CareerAssessment::validate_frozen(json_decode($frozen19['assessment_json'],true),json_decode($frozen19['inputs_json'],true),$snapshot19,$runs->find($run));$cross=false;}catch(Throwable $e){$cross=true;}
     career_v18_check($cross,'a v1.9 assessment is never accepted as a v1.8 run');
+    career_v18_check(($methodology19['opponent_scope']??null)==='per_win','public v1.9 methodology rates opponent quality per win');
+
+    // v2.0: the same fights; beaten opponents' pre-fight records (0–0 and 0–0) are added up and rated once.
+    $calculator20=new RankingCalculatorService('v2.0');
+    $run20=$runs->create('v2.0',FormulaV20::config(),'2026-11-05','2026-11-05 12:00:00','draft','Synthetic whole-career v2.0 fixture');
+    $batch20=$calculator20->score_batch($fighters,'2026-11-05','2026-11-05 12:00:00',$run20);
+    $row20=$batch20['rows'][0]??null;$assessment20=$batch20['assessments'][$a['fighter_id']]??null;$aggregate20=$assessment20['breakdown']['opponent_aggregate']??[];
+    career_v18_check($row20 && $assessment20['status']==='main' && $runs->find($run20)['data_scope_version']===FormulaV18::SCOPE,'a 2–1 career is a main v2.0 row with the shared whole-career scope');
+    career_v18_check(abs((float)$assessment19['breakdown']['opponent_differential_points']-2.0)<0.000001 && abs((float)$assessment20['breakdown']['opponent_differential_points']-1.0)<0.000001,'two wins over known 0–0 opponents: v1.9 rates each (+1 +1), v2.0 rates the combined 0–0 once (+1)');
+    career_v18_check(($aggregate20['wins']??null)===0 && ($aggregate20['losses']??null)===0 && ($aggregate20['diff']??null)===0 && ($aggregate20['known_wins']??null)===2 && ($aggregate20['unknown_wins']??null)===0,'the v2.0 breakdown freezes the beaten opponents\' combined record');
+    career_v18_check(abs((float)$assessment20['breakdown']['loss_quality_penalty_points']-(float)$assessment19['breakdown']['loss_quality_penalty_points'])<0.000001 && abs((float)$row20['total_score']-((float)$row19['total_score']-1.0))<0.000001,'only win-opponent quality differs between v1.9 and v2.0 on the same inputs');
+    (new RankingCurrentRepository())->insert_draft_snapshots($run20,[$calculator20->snapshot_row_for_item($row20,'overall',1)]);$runs->update($run20,['status'=>'completed']);
+    $activated20=(new RankingActivationService())->activate($run20,1);
+    career_v18_check($activated20['formula_version']==='v2.0' && $activated20['current_rows_written']===1,'independent frozen-input validation replays the combined rating and permits a valid manual v2.0 activation');
+    $methodology20=PublicAssessments::methodology($runs->find($run20));
+    career_v18_check(($methodology20['opponent_scope']??null)==='beaten_opponents_combined' && abs($methodology20['points_per_finish']-0.25)<0.000001,'public v2.0 methodology says beaten opponents are rated together');
+    $frozen20=$wpdb->get_row($wpdb->prepare("SELECT * FROM {$s['assessments']} WHERE ranking_run_id=%d AND fighter_id=%d",$run20,$a['fighter_id']),ARRAY_A);
+    $snapshot20=$wpdb->get_row($wpdb->prepare("SELECT * FROM {$t['ranking_snapshots']} WHERE ranking_run_id=%d AND fighter_id=%d",$run20,$a['fighter_id']),ARRAY_A);
+    try{CareerAssessment::validate_frozen(json_decode($frozen20['assessment_json'],true),json_decode($frozen20['inputs_json'],true),$snapshot20,$runs->find($run19));$cross20=false;}catch(Throwable $e){$cross20=true;}
+    career_v18_check($cross20,'a v2.0 assessment is never accepted as a v1.9 run');
 
     $c=fixture_fighter(97981103,'Career V19 Two Losses',$flags);
     $loss_rows=[

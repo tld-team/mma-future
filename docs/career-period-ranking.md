@@ -1,8 +1,60 @@
-# Whole-career ranking: Formula v1.9 (current) and v1.8
+# Whole-career ranking: Formula v2.0 (current), v1.9 and v1.8
+
+## Formula v2.0
+
+Formula v2.0 is the current calculation engine. It keeps everything from v1.9
+(scope, evidence contracts, 0.25 finish points, loss limit, loss-quality
+penalties, age, tie-breakers) and changes one client decision: **win-opponent
+quality is rated once for the whole career**, from the combined pre-fight
+record of every beaten opponent, instead of once per win.
+
+```text
+score = 0.5 × wins − 1.5 × losses
+      + 0.25 × known KO/TKO or submission wins
+      + table( Σ pre-fight W−L of every beaten opponent with a known record )   ← once, −2 … +10
+      + Σ loss-opponent quality (per loss, unchanged)
+      + one age adjustment
+```
+
+The table is the existing opponent-differential table (≤ −10 → −2, −9…−1 → 0,
+0…10 → +1, 11…30 → +3, 31…60 → +5, 61…100 → +7, > 100 → +10). Its upper
+bands only make sense for a sum, which is how the client's spreadsheet uses it.
+Per win, up to v1.9, almost every win landed in the +1 or +3 band and the
+component grew with the number of wins rather than the quality of opposition.
+
+- Only **beaten** opponents enter the sum. A loss to a strong opponent never
+  adds points, and each loss keeps its own loss-quality penalty.
+- The opponent record is still the trusted record **before that fight**
+  (`RecordEvidence::opponent()`); a rematch counts each win with the record
+  before that bout. A confirmed 0–0 is a known record.
+- Unknown or untrusted records stay out of the sum and are reported in
+  coverage. No known record at all (or no wins) scores the table's `missing`
+  value, 0, not +1. Conflicting records remain blockers.
+
+`FormulaV20` extends `FormulaV19` and only adds
+`opponent_differential_scope: beaten_opponents_combined` to its config. The
+shared scoring method `FormulaV18::win_opponent_points()` reads that switch, so
+the calculator and the frozen activation replay (`CareerAssessment::validate_frozen`)
+use the same rule, and v1.8/v1.9 runs replay exactly as before.
+
+A v2.0 breakdown stores the combined record as `opponent_aggregate`
+(`wins`, `losses`, `diff`, `known_wins`, `unknown_wins`, `points`). Per-fight
+`opponent_diff_points` is 0 for wins; per-fight `opponent_prefight_diff` and the
+loss penalties are unchanged. The public API adds
+`opponent_impact.beaten_opponents` and the methodology field `opponent_scope`
+(`per_win` or `beaten_opponents_combined`). The theme shows "Beaten opponents
+W–L (±diff)" in the Opponents part and a separate row below the fight-by-fight
+list, so every column still adds up to the score.
+
+Rollout is the same as for v1.9: deploy with no import running (the
+calculation policy hash changes, so the next import must be a full package),
+import a full package, calculate an inactive draft (it is v2.0 automatically),
+compare it with the client's list, and activate manually. The first v2.0
+activation is a Movers methodology boundary.
 
 ## Formula v1.9
 
-Formula v1.9 is the current calculation engine. It keeps the v1.8 scope
+Formula v1.9 kept v1.8's opponent quality per win. It keeps the v1.8 scope
 `professional_mma_career_v1`, evidence contracts, 30-day verification window,
 frozen assessment contract and tie-breakers. Two client decisions change:
 
