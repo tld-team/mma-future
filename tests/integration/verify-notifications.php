@@ -192,6 +192,32 @@ try {
 	( new EventChanges() )->record( null, $calendar->find_event( $rebook_event ), 'test', null ); ( new Worker() )->run( 25 );
 	assert_notifications( 1 === $count( "SELECT COUNT(*) FROM {$n['items']} WHERE user_id=$fan AND bout_id=$rebook_bout AND kind='new_bout'" ), 'A fight booked again after its cancellation was not announced.' );
 
+	// --- One import is one email: every change is fanned out before announcements are built, and a fight that already began is not announced.
+	$importer = $make_user( 'import' );
+	$subscriptions->follow( $importer, $fighter_ids[0] ); ( new Worker() )->run( 25 ); // its first-follow email
+	$wpdb->query( "DELETE FROM {$n['messages']} WHERE user_id=$importer" ); delete_user_meta( $importer, '_mmaf_notification_slot_guard_until' ); // a fresh day
+	list( $top_event, $top_bout ) = $make_fight( 'top', $in( 3 * 24 ), $alpha, array( null, 'Fixture Lambda' ) );
+	list( $begun_event, $begun_bout ) = $make_fight( 'begun', $in( -2 ), $alpha, array( null, 'Fixture Mu' ) );
+	list( $tail_event, $tail_bout ) = $make_fight( 'tail', $in( 14 * 24 ), $alpha, array( null, 'Fixture Nu' ) );
+	( new EventChanges() )->record( null, $calendar->find_event( $top_event ), 'test', null );
+	( new EventChanges() )->record( null, $calendar->find_event( $begun_event ), 'test', null );
+	// The rest of a large card: fights nobody follows, more than one fan-out batch of them.
+	$filler = array(); for ( $i = 0; $i < 260; $i++ ) { $filler[] = $wpdb->prepare( "(0,0,'new_bout',%s,NULL,%s,%s,NULL,%s)", hash( 'sha256', "filler|$suffix|$i" ), wp_json_encode( array( 'fighter_a_id' => 0, 'fighter_b_id' => 0 ) ), "filler_$suffix", $now ); }
+	$wpdb->query( "INSERT INTO {$n['changes']} (event_id,bout_id,change_type,fingerprint,before_json,after_json,source_type,import_id,created_at) VALUES " . implode( ',', $filler ) );
+	( new EventChanges() )->record( null, $calendar->find_event( $tail_event ), 'test', null );
+	( new Worker() )->run( 25 );
+	$wpdb->query( $wpdb->prepare( "DELETE FROM {$n['changes']} WHERE source_type=%s", "filler_$suffix" ) );
+	assert_notifications( 0 === $count( "SELECT COUNT(*) FROM {$n['changes']} WHERE processed_at IS NULL" ), 'One worker run did not fan out a whole import.' );
+	$import_mail = $wpdb->get_col( "SELECT DISTINCT message_id FROM {$n['items']} WHERE user_id=$importer AND bout_id IN ($top_bout,$tail_bout) AND status='sent'" );
+	assert_notifications( 1 === count( $import_mail ) && 1 === $count( "SELECT COUNT(*) FROM {$n['messages']} WHERE user_id=$importer AND channel='digest'" ), 'The fights of one import did not reach the reader in one email.' );
+	assert_notifications( 0 === $count( "SELECT COUNT(*) FROM {$n['items']} WHERE user_id=$importer AND bout_id=$begun_bout AND status<>'cancelled'" ), 'A fight that already began was announced.' );
+	// An announcement held for the next morning is dropped if its event begins in the meantime.
+	$held = $make_user( 'held' ); $subscriptions->follow( $held, $fighter_ids[0] );
+	( new NotificationRepository() )->add_item( $held, $begun_bout, 'new_bout', hash( 'sha256', "held|$suffix" ), array( 'fighter_a_id' => $fighter_ids[0] ), null, $in( -0.1 ) );
+	( new Worker() )->run( 25 );
+	assert_notifications( 0 < $count( "SELECT COUNT(*) FROM {$n['items']} WHERE user_id=$held AND bout_id=$begun_bout" ) && 0 === $count( "SELECT COUNT(*) FROM {$n['items']} WHERE user_id=$held AND bout_id=$begun_bout AND status<>'cancelled'" ), 'A held announcement was sent after its fight began.' );
+	$subscriptions->unfollow( $importer, $fighter_ids[0] ); $subscriptions->unfollow( $held, $fighter_ids[0] );
+
 	// Leave the follower count of the first fixture fighter as the lookup check below expects it.
 	$subscriptions->unfollow( $reader, $fighter_ids[0] ); $subscriptions->unfollow( $both, $fighter_ids[0] );
 
@@ -207,6 +233,7 @@ try {
 	if($transport_filter){remove_filter('mmaf_notifications_transport',$transport_filter);}
 	delete_option('mmaf_notifications_worker_lock');if(null===$old_mailbox){delete_option('mmaf_notification_fake_mailbox');}else{update_option('mmaf_notification_fake_mailbox',$old_mailbox,false);}
 	if($user_ids){$ids=implode(',',array_map('intval',$user_ids));$message_ids=$wpdb->get_col("SELECT id FROM {$n['messages']} WHERE user_id IN ($ids)")?:array();if($message_ids){$wpdb->query("DELETE FROM {$n['attempts']} WHERE message_id IN (".implode(',',array_map('intval',$message_ids)).")");}$wpdb->query("DELETE FROM {$n['tokens']} WHERE user_id IN ($ids)");$wpdb->query("DELETE FROM {$n['items']} WHERE user_id IN ($ids)");$wpdb->query("DELETE FROM {$n['messages']} WHERE user_id IN ($ids)");$wpdb->query("DELETE FROM {$n['reminders']} WHERE user_id IN ($ids)");$wpdb->query("DELETE FROM {$n['subscriptions']} WHERE user_id IN ($ids)");require_once ABSPATH.'wp-admin/includes/user.php';foreach($user_ids as $id){wp_delete_user($id);}}
+	$wpdb->query($wpdb->prepare("DELETE FROM {$n['changes']} WHERE source_type=%s","filler_$suffix"));
 	foreach($extra_bouts as $id){$wpdb->delete($n['changes'],array('bout_id'=>$id));$wpdb->delete($c['bouts'],array('id'=>$id));}foreach($extra_events as $id){$wpdb->delete($c['events'],array('id'=>$id));}
 	if($bout_id){$wpdb->delete($n['changes'],array('bout_id'=>$bout_id));$wpdb->delete($c['bouts'],array('id'=>$bout_id));}if($event_id){$wpdb->delete($c['events'],array('id'=>$event_id));}foreach($fighter_ids as $id){$wpdb->delete($canonical['fighters'],array('id'=>$id));}foreach($post_ids as $id){wp_delete_post($id,true);}
 	if(null===$old_pause){delete_option('mmaf_notifications_paused');}else{update_option('mmaf_notifications_paused',$old_pause,false);}remove_filter('mmaf_notifications_feature_enabled','__return_true');

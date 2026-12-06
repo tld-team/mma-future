@@ -4,6 +4,9 @@ namespace MMAF\DataEngine\Services\Notifications;
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 final class Worker {
+	/** Changes read per query while fanning out, and how long one run may keep fanning out (the worker lock lasts 120 s). */
+	private const FAN_OUT_BATCH   = 200;
+	private const FAN_OUT_SECONDS = 30;
 	private array $t; private Repository $repo; private string $lock_token = '';
 	public function __construct() { $this->t = Schema::tables(); $this->repo = new Repository(); }
 
@@ -14,43 +17,70 @@ final class Worker {
 		try {
 			$this->check_quota();
 			$this->mark_stale_submissions();
-			$processed += $this->fan_out_changes( $limit );
+			list( $queued, $drained ) = $this->fan_out_changes( $limit );
+			$processed += $queued;
 			$processed += $this->queue_due_reminders( $limit );
-			$processed += $this->send_due_users( $limit );
+			// An import records hundreds of changes at once. Announcements wait until every one of them has reached its readers,
+			// so each reader gets one email with all of their new fights instead of the first batch today and the rest tomorrow.
+			$processed += $drained ? $this->send_due_users( $limit ) : $this->send_reminders( $limit );
 			$this->cleanup();
 			update_option( 'mmaf_notifications_worker_last_run', gmdate( 'Y-m-d H:i:s' ), false );
 			return array( 'status' => 'ok', 'processed' => $processed );
 		} finally { $this->release_lock(); }
 	}
 
-	private function fan_out_changes( int $limit ): int {
+	/**
+	 * Turns recorded changes into per-reader items, batch after batch, until none is left or the time budget runs out.
+	 * Returns the number of items queued and whether the change queue is now empty.
+	 */
+	private function fan_out_changes( int $limit ): array {
+		global $wpdb; $count = 0; $batch = max( $limit, self::FAN_OUT_BATCH ); $deadline = microtime( true ) + self::FAN_OUT_SECONDS;
+		do {
+			$rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$this->t['changes']} WHERE processed_at IS NULL ORDER BY id LIMIT %d", $batch ), ARRAY_A ) ?: array();
+			foreach ( $rows as $row ) { $count += $this->fan_out_change( $row ); }
+		} while ( count( $rows ) === $batch && microtime( true ) < $deadline );
+		$open = (bool) $wpdb->get_var( "SELECT id FROM {$this->t['changes']} WHERE processed_at IS NULL LIMIT 1" );
+		return array( $count, ! $open );
+	}
+
+	private function fan_out_change( array $row ): int {
 		global $wpdb; $count = 0;
-		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$this->t['changes']} WHERE processed_at IS NULL ORDER BY id LIMIT %d", $limit ), ARRAY_A ) ?: array();
-		foreach ( $rows as $row ) {
-			$p = json_decode( (string) $row['after_json'], true ) ?: array();
-			$audience = Config::change_audience( (string) $row['change_type'] );
-			if ( 'reminders' === $audience ) {
-				// Captured when the change was recorded, before the calendar write closed those reminders.
-				$users = array_values( array_unique( array_filter( array_map( 'intval', (array) ( $p['notify_user_ids'] ?? array() ) ) ) ) );
-			} elseif ( 'followers' === $audience ) {
-				// A change may name its own audience (a fighter linked to an already-announced fight); otherwise both corners' followers hear about it.
-				$fighter_ids = array_filter( array_map( 'intval', (array) ( $p['notify_fighter_ids'] ?? array( $p['fighter_a_id'] ?? 0, $p['fighter_b_id'] ?? 0 ) ) ) );
-				$users = array_unique( array_map( 'intval', wp_list_pluck( $this->repo->subscribers_for( $fighter_ids ), 'user_id' ) ) );
-			} else {
-				$users = array(); // Recorded for the audit trail and the import summary; nobody is emailed.
-			}
-			foreach ( $users as $user_id ) {
-				if ( ! $this->repo->notification_allowed( $user_id ) ) { continue; }
-				$day = $this->local_day( $user_id );
-				$due = $this->repo->user_has_daily_message( $user_id, $day ) ? $this->repo->next_local_nine_utc( $user_id, 1 ) : gmdate( 'Y-m-d H:i:s' );
-				$added = 'new_bout' === $row['change_type']
-					? $this->repo->add_new_bout_item( $user_id, (int) $row['bout_id'], $p, (int) $row['id'], $due )
-					: $this->repo->add_item( $user_id, (int) $row['bout_id'], (string) $row['change_type'], (string) $row['fingerprint'], $p, (int) $row['id'], $due );
-				if ( $added ) { ++$count; }
-			}
-			$wpdb->update( $this->t['changes'], array( 'processed_at' => gmdate( 'Y-m-d H:i:s' ) ), array( 'id' => (int) $row['id'] ) );
+		$p = json_decode( (string) $row['after_json'], true ) ?: array();
+		$audience = Config::change_audience( (string) $row['change_type'] );
+		if ( 'reminders' === $audience ) {
+			// Captured when the change was recorded, before the calendar write closed those reminders.
+			$users = array_values( array_unique( array_filter( array_map( 'intval', (array) ( $p['notify_user_ids'] ?? array() ) ) ) ) );
+		} elseif ( 'followers' === $audience ) {
+			// A change may name its own audience (a fighter linked to an already-announced fight); otherwise both corners' followers hear about it.
+			$fighter_ids = array_filter( array_map( 'intval', (array) ( $p['notify_fighter_ids'] ?? array( $p['fighter_a_id'] ?? 0, $p['fighter_b_id'] ?? 0 ) ) ) );
+			$users = array_unique( array_map( 'intval', wp_list_pluck( $this->repo->subscribers_for( $fighter_ids ), 'user_id' ) ) );
+		} else {
+			$users = array(); // Recorded for the audit trail and the import summary; nobody is emailed.
 		}
+		foreach ( $users as $user_id ) {
+			if ( ! $this->repo->notification_allowed( $user_id ) ) { continue; }
+			// News about a fight that has already begun is no longer news: an import can still list this morning's card.
+			if ( self::event_begun( $p, Config::timezone( $user_id ) ) ) { continue; }
+			$day = $this->local_day( $user_id );
+			$due = $this->repo->user_has_daily_message( $user_id, $day ) ? $this->repo->next_local_nine_utc( $user_id, 1 ) : gmdate( 'Y-m-d H:i:s' );
+			$added = 'new_bout' === $row['change_type']
+				? $this->repo->add_new_bout_item( $user_id, (int) $row['bout_id'], $p, (int) $row['id'], $due )
+				: $this->repo->add_item( $user_id, (int) $row['bout_id'], (string) $row['change_type'], (string) $row['fingerprint'], $p, (int) $row['id'], $due );
+			if ( $added ) { ++$count; }
+		}
+		$wpdb->update( $this->t['changes'], array( 'processed_at' => gmdate( 'Y-m-d H:i:s' ) ), array( 'id' => (int) $row['id'] ) );
 		return $count;
+	}
+
+	/**
+	 * Whether an announcement about this event would arrive after it began: a known start has passed,
+	 * or, with only a date, that date is already behind in the reader's zone (on the day itself the card may not have started).
+	 * Takes a change payload or a bout context; both carry event_date and event_datetime_utc.
+	 */
+	private static function event_begun( array $e, string $timezone ): bool {
+		if ( ! empty( $e['event_datetime_utc'] ) ) { return (string) $e['event_datetime_utc'] <= gmdate( 'Y-m-d H:i:s' ); }
+		$date = (string) ( $e['event_date'] ?? '' );
+		return '' !== $date && $date < ( new \DateTimeImmutable( 'now', new \DateTimeZone( $timezone ) ) )->format( 'Y-m-d' );
 	}
 
 	private function queue_due_reminders( int $limit ): int {
@@ -194,7 +224,8 @@ final class Worker {
 				// and a cancellation reaches only the readers named on it (who asked for its reminder), whether or not they follow a corner.
 				$audience=Config::change_audience((string)$item['kind']);
 				$matches='reminders'===$audience?in_array($user_id,array_map('intval',(array)($p['notify_user_ids']??array())),true):('followers'===$audience&&(isset($active[(int)($p['fighter_a_id']??0)])||isset($active[(int)($p['fighter_b_id']??0)])));
-				$ok=$ok&&$matches;if(!in_array($item['kind'],array('cancelled','postponed'),true)){$ok=$ok&&!$context['event_hidden']&&!$context['hidden']&&!in_array($context['event_status'],array('cancelled','draft'),true)&&!in_array($context['status'],array('cancelled','hidden'),true);}}
+				// An item held for the next morning can outlive its event: one that began in the meantime is dropped, not sent late.
+				$ok=$ok&&$matches&&!self::event_begun($context,Config::timezone($user_id));if(!in_array($item['kind'],array('cancelled','postponed'),true)){$ok=$ok&&!$context['event_hidden']&&!$context['hidden']&&!in_array($context['event_status'],array('cancelled','draft'),true)&&!in_array($context['status'],array('cancelled','hidden'),true);}}
 			if($ok){$valid[]=$item;}else{$wpdb->update($this->t['items'],array('status'=>'cancelled','updated_at'=>gmdate('Y-m-d H:i:s')),array('id'=>(int)$item['id']));}
 		}return $valid;
 	}
