@@ -66,6 +66,10 @@ final class EventChanges {
 		$payload = array_merge( $this->payload( $event, $bout, $type ), $extra );
 		$before = $old_bout ? $this->payload( $old_event ?: array(), $old_bout, $type ) : null;
 		$payload['change_note'] = $this->change_note( $type, $before, $payload );
+		// What the fight looked like before, so the email can say what moved in the reader's own timezone. Display-only: absent from meaningful().
+		if ( $before && in_array( $type, array( 'schedule_changed', 'opponent_changed' ), true ) ) {
+			$payload['previous'] = array_intersect_key( $before, array_flip( array( 'event_date', 'event_datetime_utc', 'fighter_a_name', 'fighter_b_name' ) ) );
+		}
 		$fingerprint = hash( 'sha256', implode( '|', array( $type, (string) $bout['stable_id'], wp_json_encode( $this->meaningful( $payload ) ) ) ) );
 		$sql = $wpdb->prepare(
 			"INSERT IGNORE INTO {$this->t['changes']} (event_id,bout_id,change_type,fingerprint,before_json,after_json,source_type,import_id,created_at) VALUES (%d,%d,%s,%s,%s,%s,%s,%s,%s)",
@@ -95,7 +99,8 @@ final class EventChanges {
 	}
 	private function change_note( string $type, ?array $before, array $after ): string {
 		if('new_bout'===$type){return 'A new upcoming fight has been announced.';}
-		if('schedule_changed'===$type){return 'Schedule changed from '.(string)($before['event_date']??'an earlier date').' to '.(string)$after['event_date'].'.';}
+		// Plain-text fallbacks; EmailComposer writes the reader-facing wording from payload['previous'].
+		if('schedule_changed'===$type){return (string)($before['event_date']??'')===(string)$after['event_date']?'The start time has changed.':'Schedule changed from '.(string)($before['event_date']??'an earlier date').' to '.(string)$after['event_date'].'.';}
 		if('opponent_changed'===$type){return 'Matchup changed from '.trim((string)($before['fighter_a_name']??'').' vs '.(string)($before['fighter_b_name']??'')).' to '.trim($after['fighter_a_name'].' vs '.$after['fighter_b_name']).'.';}
 		if('cancelled'===$type){return 'The event or fight is now confirmed as cancelled.';}
 		if('postponed'===$type){return 'The event is now confirmed as postponed.';}

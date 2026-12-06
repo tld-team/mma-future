@@ -93,6 +93,15 @@ The server supervisor invokes `wp mmaf notifications work --limit=25` before the
 
 `EmailComposer` decides what an email says; `templates/email/notification.php` decides how it looks (nested tables with inline styles, because email clients ignore stylesheets). Each email summarises the event (promotion, title, date in the reader's timezone, venue), shows both fighters with their profile photos, and ends with two calls to action: a per-fight **Remind me** button and a link back to the site. Reminder emails never offer another reminder.
 
+What the reader sees before opening it:
+
+- **Subject.** One fight is named as a matchup (`New fight announced: A vs B`). Several name the followed fighters, at most two when there are more than three (`A, B and 2 more have new fights`, `Fight updates: A and B`); the count stays in the headline.
+- **Preview line.** One fight shows the event and its start. Several show each matchup with its date in the reader's timezone, three at most.
+
+Changes are worded from the earlier state, which `EventChanges` stores with the change as `previous` (display only, not part of the fingerprint): `B replaces C.`, `Moved from Saturday, January 9 to Saturday, January 16.`, `Start time moved from 18:00 to 19:00 CET.`, `Start time confirmed: 19:00 CET.` An item queued before `previous` existed keeps its stored `change_note`. A cancelled or postponed event says so once, in the event block, with the old date struck through; a fight dropped from an event that goes ahead reads `This fight is off the card.` Neither offers a reminder.
+
+`php tests/unit/notification-email.php` runs the composer and the template without a database and checks this wording.
+
 **MMA Future → Notifications → Email preview** renders the announcement and the reminder with the same code, from the next upcoming fight on the calendar, and can send either to the signed-in admin as a test. Previews and tests issue no secure tokens; their action links open the account page. A test send goes through the normal transport, so on staging the admin's address must be on the allowlist, and locally it lands in the fake mailbox.
 
 After a calendar import, the confirmation message states how many new and changed fights were recorded for linked fighters, how many readers follow them, and whether sending is paused.

@@ -60,6 +60,7 @@ jobs:
           php tests/unit/community-fan-lists.php
           php tests/unit/community-levels.php
           php tests/unit/account-passwords.php
+          php tests/unit/notification-email.php
           php wp-content/plugins/mma-future-data-engine/tests/verify-formula-v14.php
           php wp-content/plugins/mma-future-data-engine/tests/verify-formula-v15.php
           php wp-content/plugins/mma-future-data-engine/tests/verify-formula-v17.php

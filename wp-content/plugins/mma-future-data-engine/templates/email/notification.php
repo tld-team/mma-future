@@ -60,9 +60,14 @@ $button = static function( string $url, string $label, bool $primary ) use ( $fo
 	<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid #e2e8f0;border-radius:12px;border-collapse:separate;">
 	<tr><td bgcolor="#f8fafc" style="background:#f8fafc;border-radius:12px 12px 0 0;padding:16px 20px;">
 		<?php if ( $event['promotion'] ) : ?><div style="<?php echo $font; ?>font-size:12px;line-height:16px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#64748b;"><?php echo esc_html( $event['promotion'] ); ?></div><?php endif; ?>
-		<div style="<?php echo $font; ?>font-size:18px;line-height:24px;font-weight:700;color:#0f172a;padding-top:2px;"><?php echo esc_html( $event['title'] ); ?></div>
+		<div style="<?php echo $font; ?>font-size:18px;line-height:24px;font-weight:700;color:#0f172a;padding-top:2px;"><a href="<?php echo esc_url( $event['calendar_url'] ); ?>" style="color:#0f172a;text-decoration:none;"><?php echo esc_html( $event['title'] ); ?></a></div>
+		<?php if ( $event['state'] ) : // The old date is kept, struck through, so the reader can tell which event this was. ?>
+		<div style="<?php echo $font; ?>font-size:14px;line-height:20px;font-weight:700;color:#991b1b;padding-top:6px;"><?php echo esc_html( $event['state_label'] ); ?></div>
+		<div style="<?php echo $font; ?>font-size:14px;line-height:20px;color:#94a3b8;text-decoration:line-through;"><s><?php echo esc_html( $event['when'] ); ?></s></div>
+		<?php else : ?>
 		<div style="<?php echo $font; ?>font-size:14px;line-height:20px;color:#0f172a;padding-top:6px;"><?php echo esc_html( $event['when'] ); ?></div>
-		<?php if ( $event['where'] ) : ?><div style="<?php echo $font; ?>font-size:14px;line-height:20px;color:#64748b;"><?php echo esc_html( $event['where'] ); ?></div><?php endif; ?>
+		<?php endif; ?>
+		<?php if ( $event['where'] ) : ?><div style="<?php echo $font; ?>font-size:14px;line-height:20px;color:#64748b;"><?php echo 'cancelled' === $event['state'] ? '<s style="color:#94a3b8;">' . esc_html( $event['where'] ) . '</s>' : esc_html( $event['where'] ); ?></div><?php endif; ?>
 	</td></tr>
 	<?php foreach ( $event['bouts'] as $bout ) : ?>
 	<tr><td style="border-top:1px solid #e2e8f0;padding:20px 16px 22px;">
