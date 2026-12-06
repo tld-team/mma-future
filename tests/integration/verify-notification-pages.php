@@ -60,7 +60,7 @@ try {
 	assert_notification_pages( str_contains( $mmaf_test_output['account'], 'data-mmaf-password-link' ), 'The account page has no way to set or change a password.' );
 	assert_notification_pages( str_contains( $mmaf_test_output['account'], 'Followed fighters' ) && str_contains( $mmaf_test_output['account'], 'data-mmaf-settings' ), 'The account page rendered without its sections.' );
 	assert_notification_pages( str_contains( $mmaf_test_output['account'], 'action=logout' ) && str_contains( $mmaf_test_output['account'], 'Sign out' ), 'The account page has no sign-out link.' );
-	assert_notification_pages( str_contains( $mmaf_test_output['notification-action'], 'value="mmaf_token_action"' ), 'A valid secure link rendered without its confirmation form.' );
+	assert_notification_pages( str_contains( $mmaf_test_output['notification-action'], 'value="mmafc_token_action"' ), 'A valid secure link rendered without its confirmation form.' );
 	assert_notification_pages( str_starts_with( $mmaf_test_titles['login'], 'Sign in - ' ) && 'Blog' === Module::document_title( 'Blog' ), 'The sign-in page does not own its document title.' );
 	assert_notification_pages( ! empty( $mmaf_test_robots['account']['noindex'] ) && ! isset( Module::robots( array() )['noindex'] ), 'Account pages are not marked noindex.' );
 	echo wp_json_encode( array( 'ok' => true, 'views' => array_keys( $mmaf_test_output ) ), JSON_PRETTY_PRINT ) . PHP_EOL;

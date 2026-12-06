@@ -19,8 +19,12 @@ final class Module {
 			add_action( 'admin_post_nopriv_' . $action, array( self::class, $handler ) );
 			add_action( 'admin_post_' . $action, array( self::class, $handler ) );
 		}
-		add_action( 'admin_post_nopriv_mmaf_token_action', array( self::class, 'confirm_token_action' ) );
-		add_action( 'admin_post_mmaf_token_action', array( self::class, 'confirm_token_action' ) );
+		// The reader's "Remind me" / "Unsubscribe" confirmation, under the same "mmafc_" rule. The old "mmaf_" name stays only so a page
+		// opened before this release still submits; it is held up by the write guard like any other "mmaf_" POST.
+		foreach ( array( 'mmafc_token_action', 'mmaf_token_action' ) as $action ) {
+			add_action( 'admin_post_nopriv_' . $action, array( self::class, 'confirm_token_action' ) );
+			add_action( 'admin_post_' . $action, array( self::class, 'confirm_token_action' ) );
+		}
 		add_action( 'wp_login', array( self::class, 'continue_intent' ), 20, 2 );
 		add_action( 'mmaf_notifications_run', static function(): void { try { ( new Worker() )->run( 25 ); } catch ( \Throwable $e ) { error_log( 'MMAF notifications worker: ' . $e->getMessage() ); } } );
 		add_filter( 'nsl_register_roles', static fn(): array => array( 'subscriber' ) );

@@ -10,6 +10,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 final class Module {
 	public static function register(): void {
 		CalendarPage::register();
+		Links::register();
 		add_shortcode( 'mmaf_event_calendar', array( self::class, 'shortcode' ) );
 	}
 

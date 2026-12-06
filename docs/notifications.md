@@ -54,7 +54,7 @@ Readers sign in at `/login/` and register at `/register/` with Google or with **
 
 The scripts read the session (`admin-ajax.php?action=mmaf_notification_session`) with a **GET**, so a running import, which holds the write guard for admin POSTs whose action starts with `mmaf_`, cannot hold it up.
 
-REST, for signed-out visitors: `POST notifications/auth/register`, `auth/login`, `auth/password/forgot`. For the signed-in reader: `POST notifications/password-link`. The two confirmation forms post to `admin-post.php` as `mmafc_register_confirm` and `mmafc_password_reset`. They are deliberately not named `mmaf_…`: admin POSTs with that prefix pass through the canonical write guard and are refused while an import or calculation runs.
+REST, for signed-out visitors: `POST notifications/auth/register`, `auth/login`, `auth/password/forgot`. For the signed-in reader: `POST notifications/password-link`. The confirmation forms post to `admin-post.php` as `mmafc_register_confirm`, `mmafc_password_reset` and, for the "Remind me" and "Unsubscribe" links in sports email, `mmafc_token_action`. They are deliberately not named `mmaf_…`: admin POSTs with that prefix pass through the canonical write guard and are refused while an import or calculation runs.
 
 ### When an account email does not arrive
 
@@ -91,7 +91,18 @@ The server supervisor invokes `wp mmaf notifications work --limit=25` before the
 
 ## Email content and preview
 
-`EmailComposer` decides what an email says; `templates/email/notification.php` decides how it looks (nested tables with inline styles, because email clients ignore stylesheets). Each email summarises the event (promotion, title, date in the reader's timezone, venue), shows both fighters with their profile photos, and ends with two calls to action: a per-fight **Remind me** button and a link back to the site. Reminder emails never offer another reminder.
+`EmailComposer` decides what an email says; `templates/email/notification.php` decides how it looks (nested tables with inline styles, because email clients ignore stylesheets). Everything is left-aligned. Each event is a card with a date sheet (month and day in the reader's time zone), the event title as a link to that event on the calendar, the date, time and place. An email about **one fight** puts the matchup in the headline (the subject is unchanged), shows both fighters with photo or initials and a profile link, and has one main button, **Remind me**, with "View event and full card" under it; without a reminder to offer (a reminder email, a cancellation) the event link is the button. An email about **several fights** gives each fight one compact row (names, weight class, a small Remind me button), a "View event and full card" link per event and "Open the fight calendar" at the end. Mixed emails label each fight (New fight, Cancelled, …). Reminder emails never offer another reminder.
+
+**Calendar links.** `Upcoming\Links::page_url()` finds the published page that holds the calendar block (`acf/event-calendar`) or shortcode, preferring one that is not the front page, and falls back to the front page; it is cached and cleared when pages change, and the filter `mmaf_calendar_page_url` overrides it. `Links::event_url()` opens one event: `?calendar_month=YYYY-MM&calendar_date=YYYY-MM-DD&calendar_tz={zone}&calendar_event={id}#mmaf-event-{id}`, with the date and zone in the reader's time zone when the calendar offers it (else Europe/Belgrade). The link is built when the email is sent, so items queued earlier get it too. Create a **Calendar** page with the Event calendar block on each environment; until then links open the front page.
+
+What the reader sees before opening it:
+
+- **Subject.** One fight is named as a matchup (`New fight announced: A vs B`). Several name the followed fighters, at most two when there are more than three (`A, B and 2 more have new fights`, `Fight updates: A and B`); the count stays in the headline.
+- **Preview line.** One fight shows the event and its start. Several show each matchup with its date in the reader's timezone, three at most.
+
+With the default audience rule only cancellations and postponements of fights with a reminder are emailed; the wording below applies when a site sends other change types through the filter. Changes are worded from the earlier state, which `EventChanges` stores with the change as `previous` (display only, not part of the fingerprint): `B replaces C.`, `Moved from Saturday, January 9 to Saturday, January 16.`, `Start time moved from 18:00 to 19:00 CET.`, `Start time confirmed: 19:00 CET.` An item queued before `previous` existed keeps its stored `change_note`. A cancelled or postponed event says so once, in the event block, with the old date struck through; a fight dropped from an event that goes ahead reads `This fight is off the card.` Neither offers a reminder.
+
+`php tests/unit/notification-email.php` runs the composer and the template without a database and checks this wording.
 
 **MMA Future → Notifications → Email preview** renders the announcement and the reminder with the same code, from the next upcoming fight on the calendar, and can send either to the signed-in admin as a test. Previews and tests issue no secure tokens; their action links open the account page. A test send goes through the normal transport, so on staging the admin's address must be on the allowlist, and locally it lands in the fake mailbox.
 
@@ -105,7 +116,19 @@ Three CSV exports follow the current search: fighters, readers, and one row per 
 
 ## Announcements and reminders
 
-**Announcements** (new fight, schedule or opponent change, cancellation, postponement) are batched into at most one email per reader per local day. The first one goes out right after the calendar import that produced it; anything later the same day waits for 09:00 local the next morning.
+**One email per fight.** A follower is told about a fight once, when it is announced. Importing the same calendar again, or a later scrape that lists the same fight closer to its date, sends nothing: the fight is matched by its source id, or by its two fighters within the event, and nothing in it changed. Later changes are recorded but not emailed, by type (`Config::change_audience()`, filter `mmaf_notifications_change_audience`):
+
+| Change | Emailed to |
+|---|---|
+| New fight | followers of either fighter, once per reader and fight |
+| Date, start time, opponent | nobody; recorded for the admin summary and the audit trail |
+| Cancelled, postponed | only readers who asked for that fight's reminder (`notify_user_ids`, captured when the change is recorded, before the calendar write closes those reminders) |
+
+The reminder itself carries the current date and opponent, so a reader who wants to know still learns about any change before the fight. Items already queued when this rule was introduced follow it too: the worker drops change kinds that are no longer sent.
+
+The same fight can also arrive as a second calendar row, for instance when an event is imported again under a new source id. It is not announced again if the reader was already told about the same two fighters within 30 days and that fight still stands. A fight booked again after its cancellation or postponement is announced. A row the import withdrew still counts as told, so a card that drops a fight in one scrape and lists it in the next does not announce it twice.
+
+**Announcements** are batched into at most one email per reader per local day. The first one goes out right after the calendar import that produced it; anything later the same day waits for 09:00 local the next morning.
 
 **Reminders** are opt-in per fight and are not part of that daily slot: a reminder is never delayed or dropped because an announcement already went out that day, and two fights on the same day each get theirs.
 

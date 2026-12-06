@@ -39,7 +39,42 @@ final class Repository {
 	public function add_new_bout_item( int $user_id, int $bout_id, array $payload, ?int $change_id = null, ?string $due_at = null ): bool {
 		global $wpdb;
 		if ( $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$this->t['items']} WHERE user_id=%d AND bout_id=%d AND kind='new_bout' AND status<>'cancelled' LIMIT 1", $user_id, $bout_id ) ) ) { return false; }
+		if ( $this->announced_elsewhere( $user_id, $bout_id, $payload ) ) { return false; }
 		return $this->add_item( $user_id, $bout_id, 'new_bout', hash( 'sha256', 'new_bout|' . (string) ( $payload['bout_stable_id'] ?? $bout_id ) ), $payload, $change_id, $due_at );
+	}
+
+	/**
+	 * The same fight can reach the calendar as a second row, for instance when an event is imported again under a new source id.
+	 * It is the same news if this reader was already told about the same two fighters within 30 days and that fight still stands.
+	 * A fight that was cancelled or postponed and is booked again is news, so it is announced.
+	 * A row the import withdrew (hidden) still counts as told: a card that drops a fight in one scrape and lists it again in the next must not announce it twice.
+	 */
+	private function announced_elsewhere( int $user_id, int $bout_id, array $payload ): bool {
+		global $wpdb;
+		$ids  = array_values( array_filter( array( (int) ( $payload['fighter_a_id'] ?? 0 ), (int) ( $payload['fighter_b_id'] ?? 0 ) ) ) );
+		$date = (string) ( $payload['event_date'] ?? '' );
+		if ( ! $ids || ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $date ) ) { return false; }
+		$u    = \MMAF\DataEngine\Services\Upcoming\Schema::tables();
+		$in   = implode( ',', array_map( 'intval', $ids ) );
+		$rows = $wpdb->get_results( $wpdb->prepare(
+			"SELECT b.fighter_a_id,b.fighter_a_name,b.fighter_b_id,b.fighter_b_name FROM {$this->t['items']} i JOIN {$u['bouts']} b ON b.id=i.bout_id JOIN {$u['events']} e ON e.id=b.event_id
+			WHERE i.user_id=%d AND i.kind='new_bout' AND i.status<>'cancelled' AND i.bout_id<>%d AND b.status<>'cancelled' AND e.status NOT IN ('cancelled','postponed')
+			AND (b.fighter_a_id IN ($in) OR b.fighter_b_id IN ($in)) AND ABS(DATEDIFF(e.event_date,%s))<=30",
+			$user_id, $bout_id, $date
+		), ARRAY_A ) ?: array(); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		foreach ( $rows as $row ) { if ( self::same_pair( $row, $payload ) ) { return true; } }
+		return false;
+	}
+
+	/** Two fights between the same two fighters, in either order. A linked corner compares by fighter id, an unlinked one by name. */
+	public static function same_pair( array $x, array $y ): bool {
+		$corner = static function ( array $row, string $side ): array {
+			return array( (int) ( $row[ "fighter_{$side}_id" ] ?? 0 ), mb_strtolower( trim( (string) preg_replace( '/\s+/', ' ', (string) ( $row[ "fighter_{$side}_name" ] ?? '' ) ) ) ) );
+		};
+		$same = static fn( array $p, array $q ): bool => $p[0] && $q[0] ? $p[0] === $q[0] : ( '' !== $p[1] && $p[1] === $q[1] );
+		list( $xa, $xb ) = array( $corner( $x, 'a' ), $corner( $x, 'b' ) );
+		list( $ya, $yb ) = array( $corner( $y, 'a' ), $corner( $y, 'b' ) );
+		return ( $same( $xa, $ya ) && $same( $xb, $yb ) ) || ( $same( $xa, $yb ) && $same( $xb, $ya ) );
 	}
 
 	/** Whether today's announcement slot is taken. Reminders have their own channel and never count. */
@@ -76,14 +111,28 @@ final class Repository {
 	public function import_summary( int $import_id ): array {
 		global $wpdb;
 		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT change_type,bout_id,after_json FROM {$this->t['changes']} WHERE import_id=%d", $import_id ), ARRAY_A ) ?: array();
-		$new = array(); $changed = array(); $fighter_ids = array();
+		$new = array(); $off = array(); $quiet = array(); $fighter_ids = array(); $askers = array();
 		foreach ( $rows as $row ) {
-			$p = json_decode( (string) $row['after_json'], true ) ?: array();
-			if ( 'new_bout' === $row['change_type'] ) { $new[ (int) $row['bout_id'] ] = true; } else { $changed[ (int) $row['bout_id'] ] = true; }
-			foreach ( (array) ( $p['notify_fighter_ids'] ?? array( $p['fighter_a_id'] ?? 0, $p['fighter_b_id'] ?? 0 ) ) as $fighter_id ) { $fighter_ids[] = (int) $fighter_id; }
+			$p        = json_decode( (string) $row['after_json'], true ) ?: array();
+			$audience = Config::change_audience( (string) $row['change_type'] );
+			if ( 'followers' === $audience ) {
+				$new[ (int) $row['bout_id'] ] = true;
+				foreach ( (array) ( $p['notify_fighter_ids'] ?? array( $p['fighter_a_id'] ?? 0, $p['fighter_b_id'] ?? 0 ) ) as $fighter_id ) { $fighter_ids[] = (int) $fighter_id; }
+			} elseif ( 'reminders' === $audience ) {
+				$off[ (int) $row['bout_id'] ] = true;
+				foreach ( (array) ( $p['notify_user_ids'] ?? array() ) as $user_id ) { $askers[ (int) $user_id ] = true; }
+			} else {
+				$quiet[ (int) $row['bout_id'] ] = true;
+			}
 		}
 		$followers = array_unique( array_map( 'intval', wp_list_pluck( $this->subscribers_for( $fighter_ids ), 'user_id' ) ) );
-		return array( 'new_bouts' => count( $new ), 'changed_bouts' => count( array_diff_key( $changed, $new ) ), 'followers' => count( $followers ) );
+		return array(
+			'new_bouts'       => count( $new ),
+			'off_bouts'       => count( array_diff_key( $off, $new ) ),
+			'quiet_bouts'     => count( array_diff_key( $quiet, $new, $off ) ),
+			'followers'       => count( $followers ),
+			'reminder_owners' => count( $askers ),
+		);
 	}
 
 	public function notification_allowed( int $user_id ): bool {

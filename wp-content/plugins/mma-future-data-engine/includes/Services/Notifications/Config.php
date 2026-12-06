@@ -36,6 +36,18 @@ final class Config {
 		return '1' === (string) get_user_meta( $user_id, '_mmaf_email_verified', true );
 	}
 
+	/**
+	 * Who is emailed about a recorded calendar change. A fight is announced to its followers once; later schedule and opponent changes are
+	 * recorded but not sent, and a cancellation or postponement reaches only the readers who asked for that fight's reminder.
+	 *
+	 * @return string 'followers', 'reminders' or 'none'.
+	 */
+	public static function change_audience( string $type ): string {
+		$default = array( 'new_bout' => 'followers', 'cancelled' => 'reminders', 'postponed' => 'reminders' )[ $type ] ?? 'none';
+		$value   = (string) apply_filters( 'mmaf_notifications_change_audience', $default, $type );
+		return in_array( $value, array( 'followers', 'reminders', 'none' ), true ) ? $value : $default;
+	}
+
 	public static function monthly_quota(): int {
 		return max( 1, (int) apply_filters( 'mmaf_notifications_monthly_quota', 15000 ) );
 	}
