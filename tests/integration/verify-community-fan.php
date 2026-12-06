@@ -266,10 +266,10 @@ try {
 	wp_set_current_user( 0 );
 	assert_fan( 401 === rest_do_request( new WP_REST_Request( 'GET', '/mma-future/v1/community/lists/male' ) )->get_status() && 401 === rest_do_request( new WP_REST_Request( 'GET', '/mma-future/v1/community/top-10' ) )->get_status(), 'A signed-out visitor can read a list.' );
 	$mmafc_f_request = new WP_REST_Request( 'GET', '/mma-future/v1/community/fan-scores' );
-	$mmafc_f_request->set_query_params( array( 'fighter_ids' => $f[0] . ',' . $f[8] . ',abc' ) );
+	$mmafc_f_request->set_query_params( array( 'fighter_ids' => $f[0] . ',' . $f[15] . ',abc' ) );
 	$mmafc_f_response = rest_do_request( $mmafc_f_request );
 	$mmafc_f_scores   = (array) $mmafc_f_response->get_data()['scores'];
-	assert_fan( 200 === $mmafc_f_response->get_status() && isset( $mmafc_f_scores[ $f[0] ]['rank'] ) && is_float( $mmafc_f_scores[ $f[0] ]['points'] ) && ! isset( $mmafc_f_scores[ $f[8] ] ) && $mmafc_f_response->get_data()['lists'] >= 2, 'The public fan-score route is closed, returns the wrong fighters, or hides the decimals.' );
+	assert_fan( 200 === $mmafc_f_response->get_status() && isset( $mmafc_f_scores[ $f[0] ]['rank'] ) && is_float( $mmafc_f_scores[ $f[0] ]['points'] ) && ! isset( $mmafc_f_scores[ $f[15] ] ) && $mmafc_f_response->get_data()['lists'] >= 2, 'The public fan-score route is closed, returns the wrong fighters, or hides the decimals.' );
 	wp_set_current_user( $u['c'] );
 	$mmafc_f_request = new WP_REST_Request( 'POST', '/mma-future/v1/community/lists/female' );
 	$mmafc_f_request->set_body_params( array( 'fighter_ids' => array( $f[14], $f[13] ), 'revision' => 0 ) );
