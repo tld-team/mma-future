@@ -38,7 +38,7 @@ namespace MMAF\DataEngine\Services\Notifications {
 		public function issue( ...$args ): string { return 'token'; }
 		public function action_url( string $purpose, string $token ): string { return 'https://example.test/notification-action/?purpose=' . $purpose; }
 	}
-	final class Schema { public static function tables(): array { return array( 'changes' => 'changes' ); } }
+	final class Schema { public static function tables(): array { return array( 'changes' => 'changes', 'reminders' => 'reminders' ); } }
 	require MMAF_PLUGIN_DIR . 'includes/Services/Notifications/Reminders.php';
 	require MMAF_PLUGIN_DIR . 'includes/Services/Notifications/EmailComposer.php';
 	require MMAF_PLUGIN_DIR . 'includes/Services/Notifications/EventChanges.php';
@@ -125,11 +125,20 @@ namespace {
 	$later = $compose( array( 11, 13 ), array( $item( $event( 1, 'Fixture Night 1', "$year-03-13", "$year-03-13 18:00:00", 'postponed' ), 'postponed', 101, $alpha, $beta ), $item( $may, 'new_bout', 301, $gamma, $theta ) ) );
 	email_check( str_contains( $later['html'], 'Postponed · new date to be confirmed' ) && 1 === $struck( $later ) && str_contains( $later['preheader'], 'Alpha One vs Beta Two (postponed)' ), 'A postponed event strikes only its date' );
 
+	// Cancellations and postponements go only to readers who asked for that fight's reminder, and say so.
+	email_check( str_contains( $gone['html'], 'You asked for a reminder about this fight, but it has been cancelled. No reminder will be sent.' ) && str_contains( $gone['html'], 'because you asked for a reminder about this fight on MMA Future.' ) && ! str_contains( $gone['html'], 'because you follow' ), 'A cancellation explains it is sent because of the reminder' );
+	$paused = $compose( array(), array( $item( $event( 1, 'Fixture Night 1', "$year-03-13", "$year-03-13 18:00:00", 'postponed' ), 'postponed', 101, $alpha, $beta ) ) );
+	email_check( 'Postponed: Alpha One vs Beta Two' === $paused['subject'] && str_contains( $paused['html'], 'Your reminder stays on and will follow the new date once it is set.' ), 'A postponement says the reminder follows the new date' );
+	$both_off = $compose( array(), array( $item( $event( 1, 'Fixture Night 1', "$year-03-13", "$year-03-13 18:00:00", 'cancelled' ), 'cancelled', 101, $alpha, $beta ), $item( $event( 3, 'Fixture Night 3', "$year-05-08", "$year-05-08 18:00:00", 'postponed' ), 'postponed', 301, $gamma, $theta ) ) );
+	email_check( 'Update on 2 fights you asked about' === $both_off['subject'] && str_contains( $both_off['html'], 'about these fights on MMA Future.' ), 'Several cancellations are addressed to the reader who asked for reminders' );
+	email_check( str_contains( $later['html'], 'because you follow' ), 'A cancellation that shares an email with an announcement keeps the follow reason' );
+
 	// The earlier state travels with the change, and does not make a new change of it.
 	$GLOBALS['wpdb'] = new class {
 		public array $rows = array();
 		public function prepare( string $sql, ...$args ): array { return $args; }
 		public function query( $args ): int { $this->rows[] = $args; return 1; }
+		public function get_col( $args ): array { return array( '7', '9' ); } // Readers holding a reminder for the bout.
 	};
 	$bout    = array( 'id' => 5, 'stable_id' => 'fixture', 'status' => 'scheduled', 'scope_status' => 'confirmed', 'hidden' => 0, 'fighter_a_id' => 11, 'fighter_a_name' => 'Alpha One', 'fighter_b_id' => 12, 'fighter_b_name' => 'Beta Two' );
 	$before  = array( 'id' => 9, 'title' => 'Fixture Night 1', 'promotion' => 'Fixture MMA', 'event_date' => "$year-03-13", 'event_datetime_utc' => "$year-03-13 17:00:00", 'status' => 'published', 'hidden' => 0, 'scope_confirmed' => 1, 'bouts' => array( $bout ) );
@@ -141,6 +150,14 @@ namespace {
 	email_check( "$year-03-13 17:00:00" === ( $payload['previous']['event_datetime_utc'] ?? '' ) && 'The start time has changed.' === $payload['change_note'], 'The change carries the earlier start, and its stored note no longer repeats one date twice' );
 	$expected = hash( 'sha256', implode( '|', array( 'schedule_changed', 'fixture', json_encode( array_intersect_key( $payload, array_flip( array( 'kind','event_date','event_datetime_utc','event_status','bout_status','fighter_a_id','fighter_b_id','fighter_a_name','fighter_b_name' ) ) ) ) ) ) );
 	email_check( $expected === ( $row[3] ?? '' ), 'The earlier state is not part of the change fingerprint' );
+	email_check( ! isset( $payload['notify_user_ids'] ), 'A schedule change names no reminder audience' );
+	$GLOBALS['wpdb']->rows = array();
+	$cancelled = array( 'status' => 'cancelled' ) + $before;
+	email_check( 1 === ( new EventChanges() )->record( $before, $cancelled, 'manual' ), 'A cancelled event records one change for its fight' );
+	$row     = $GLOBALS['wpdb']->rows[0] ?? array();
+	$payload = json_decode( (string) ( $row[5] ?? '' ), true ) ?: array();
+	$expected = hash( 'sha256', implode( '|', array( 'cancelled', 'fixture', json_encode( array_intersect_key( $payload, array_flip( array( 'kind','event_date','event_datetime_utc','event_status','bout_status','fighter_a_id','fighter_b_id','fighter_a_name','fighter_b_name' ) ) ) ) ) ) );
+	email_check( 'cancelled' === ( $row[2] ?? '' ) && array( 7, 9 ) === ( $payload['notify_user_ids'] ?? null ) && $expected === ( $row[3] ?? '' ), 'A cancellation names the readers who asked for its reminder, outside the fingerprint' );
 
 	// A reader confirming "Remind me" or "Unsubscribe" from an email must not be refused because an import or calculation is running.
 	require MMAF_PLUGIN_DIR . 'includes/Services/RegularImport/ImportException.php';

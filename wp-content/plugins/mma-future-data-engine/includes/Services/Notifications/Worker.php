@@ -28,9 +28,17 @@ final class Worker {
 		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$this->t['changes']} WHERE processed_at IS NULL ORDER BY id LIMIT %d", $limit ), ARRAY_A ) ?: array();
 		foreach ( $rows as $row ) {
 			$p = json_decode( (string) $row['after_json'], true ) ?: array();
-			// A change may name its own audience (a fighter linked to an already-announced fight); otherwise both corners' followers hear about it.
-			$fighter_ids = array_filter( array_map( 'intval', (array) ( $p['notify_fighter_ids'] ?? array( $p['fighter_a_id'] ?? 0, $p['fighter_b_id'] ?? 0 ) ) ) );
-			$users = array_unique( array_map( 'intval', wp_list_pluck( $this->repo->subscribers_for( $fighter_ids ), 'user_id' ) ) );
+			$audience = Config::change_audience( (string) $row['change_type'] );
+			if ( 'reminders' === $audience ) {
+				// Captured when the change was recorded, before the calendar write closed those reminders.
+				$users = array_values( array_unique( array_filter( array_map( 'intval', (array) ( $p['notify_user_ids'] ?? array() ) ) ) ) );
+			} elseif ( 'followers' === $audience ) {
+				// A change may name its own audience (a fighter linked to an already-announced fight); otherwise both corners' followers hear about it.
+				$fighter_ids = array_filter( array_map( 'intval', (array) ( $p['notify_fighter_ids'] ?? array( $p['fighter_a_id'] ?? 0, $p['fighter_b_id'] ?? 0 ) ) ) );
+				$users = array_unique( array_map( 'intval', wp_list_pluck( $this->repo->subscribers_for( $fighter_ids ), 'user_id' ) ) );
+			} else {
+				$users = array(); // Recorded for the audit trail and the import summary; nobody is emailed.
+			}
 			foreach ( $users as $user_id ) {
 				if ( ! $this->repo->notification_allowed( $user_id ) ) { continue; }
 				$day = $this->local_day( $user_id );
@@ -181,7 +189,12 @@ final class Worker {
 		global $wpdb; $valid=array(); $active=array_flip($this->repo->active_fighter_ids($user_id)); $reminders=new Reminders();
 		foreach($items as $item){$p=json_decode((string)$item['payload_json'],true)?:array();$context=$reminders->bout_context((int)$item['bout_id']);$ok=(bool)$context;
 			if('reminder'===$item['kind']){$r=$wpdb->get_var($wpdb->prepare("SELECT status FROM {$this->t['reminders']} WHERE user_id=%d AND bout_id=%d",$user_id,(int)$item['bout_id']));$ok=$ok&&'active'===$r&&!$context['event_hidden']&&!$context['hidden']&&!in_array($context['event_status'],array('cancelled','postponed'),true)&&!Reminders::started($context,Config::timezone($user_id));}
-			else{$matches=isset($active[(int)($p['fighter_a_id']??0)])||isset($active[(int)($p['fighter_b_id']??0)]);$ok=$ok&&$matches;if(!in_array($item['kind'],array('cancelled','postponed'),true)){$ok=$ok&&!$context['event_hidden']&&!$context['hidden']&&!in_array($context['event_status'],array('cancelled','draft'),true)&&!in_array($context['status'],array('cancelled','hidden'),true);}}
+			else{
+				// The audience rule also applies to items queued before it existed: a change kind that is no longer sent is dropped,
+				// and a cancellation reaches only the readers named on it (who asked for its reminder), whether or not they follow a corner.
+				$audience=Config::change_audience((string)$item['kind']);
+				$matches='reminders'===$audience?in_array($user_id,array_map('intval',(array)($p['notify_user_ids']??array())),true):('followers'===$audience&&(isset($active[(int)($p['fighter_a_id']??0)])||isset($active[(int)($p['fighter_b_id']??0)])));
+				$ok=$ok&&$matches;if(!in_array($item['kind'],array('cancelled','postponed'),true)){$ok=$ok&&!$context['event_hidden']&&!$context['hidden']&&!in_array($context['event_status'],array('cancelled','draft'),true)&&!in_array($context['status'],array('cancelled','hidden'),true);}}
 			if($ok){$valid[]=$item;}else{$wpdb->update($this->t['items'],array('status'=>'cancelled','updated_at'=>gmdate('Y-m-d H:i:s')),array('id'=>(int)$item['id']));}
 		}return $valid;
 	}

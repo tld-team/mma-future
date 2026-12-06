@@ -110,9 +110,13 @@ final class CalendarPage {
 	private static function notification_notice( int $import_id ): string {
 		if ( ! \MMAF\DataEngine\Services\Notifications\Config::feature_enabled() ) { return ''; }
 		$summary = ( new \MMAF\DataEngine\Services\Notifications\Repository() )->import_summary( $import_id );
-		if ( ! $summary['new_bouts'] && ! $summary['changed_bouts'] ) { return ' Obaveštenja: nema novih borbi ni izmena za povezane borce.'; }
-		$text = sprintf( ' Obaveštenja — nove borbe: %d, izmene: %d, pratilaca tih boraca: %d.', $summary['new_bouts'], $summary['changed_bouts'], $summary['followers'] );
-		if ( ! $summary['followers'] ) { return $text . ' Niko ne prati te borce, pa se mejl ne šalje.'; }
+		if ( ! $summary['new_bouts'] && ! $summary['off_bouts'] && ! $summary['quiet_bouts'] ) { return ' Obaveštenja: nema novih borbi ni izmena za povezane borce.'; }
+		// Each fight is announced to its followers once; later changes are only recorded, except that readers who asked for a reminder hear about a cancellation or postponement.
+		$parts = array( sprintf( 'nove borbe: %d (pratilaca: %d)', $summary['new_bouts'], $summary['followers'] ) );
+		if ( $summary['off_bouts'] ) { $parts[] = sprintf( 'otkazane ili odložene: %d (mejl samo za %d čitalaca sa podsetnikom)', $summary['off_bouts'], $summary['reminder_owners'] ); }
+		if ( $summary['quiet_bouts'] ) { $parts[] = sprintf( 'ostale izmene: %d (zabeležene, bez mejla)', $summary['quiet_bouts'] ); }
+		$text = ' Obaveštenja — ' . implode( ', ', $parts ) . '.';
+		if ( ! $summary['followers'] && ! $summary['reminder_owners'] ) { return $text . ' Nikome ne ide mejl.'; }
 		return $text . ( \MMAF\DataEngine\Services\Notifications\Config::sending_paused() ? ' Slanje je pauzirano (MMA Future → Notifications), mejlovi čekaju u redu.' : ' Mejlovi kreću u narednom minutu.' );
 	}
 

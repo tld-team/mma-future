@@ -59,7 +59,7 @@ try {
 	assert_notifications(0===(new EventChanges())->record($before,$after,'test',null),'The same significant change was not idempotent.');
 	(new Worker())->run(25);
 	assert_notifications(2===(int)$wpdb->get_var("SELECT COUNT(*) FROM {$n['messages']} WHERE user_id IN (".implode(',',$user_ids).")"),'A later import created a second same-day message.');
-	assert_notifications((int)$wpdb->get_var("SELECT COUNT(*) FROM {$n['items']} WHERE kind='schedule_changed' AND status='pending' AND user_id IN (".implode(',',$user_ids).")")===2,'Later updates were not retained for the next daily slot.');
+	assert_notifications(0===(int)$wpdb->get_var("SELECT COUNT(*) FROM {$n['items']} WHERE kind='schedule_changed' AND user_id IN (".implode(',',$user_ids).")")&&null!==$wpdb->get_var("SELECT processed_at FROM {$n['changes']} WHERE bout_id=$bout_id AND change_type='schedule_changed'"),'A date change of an already announced fight was queued as another email.');
 
 	$token_service=new Tokens();$raw=$token_service->issue('test_action',$user_ids[0],null,array('bout_id'=>$bout_id),60);
 	assert_notifications(false===strpos((string)$wpdb->get_var($wpdb->prepare("SELECT token_hash FROM {$n['tokens']} WHERE purpose='test_action' AND user_id=%d ORDER BY id DESC LIMIT 1",$user_ids[0])),$raw),'A raw secure token was stored in the database.');
@@ -145,7 +145,7 @@ try {
 
 	// --- A fighter linked to a fight after it was first announced: only that fighter's followers hear about it, once.
 	$both = $make_user( 'both' ); $beta_only = $make_user( 'betaonly' );
-	list( $link_event, $link_bout ) = $make_fight( 'link', null, $alpha, array( null, 'Fixture Beta' ) );
+	list( $link_event, $link_bout ) = $make_fight( 'link', $in( 40 * 24 ), $alpha, array( null, 'Fixture Beta' ) );
 	$subscriptions->follow( $both, $fighter_ids[0] ); $subscriptions->follow( $both, $fighter_ids[1] ); $subscriptions->follow( $beta_only, $fighter_ids[1] );
 	$before_link = $calendar->find_event( $link_event );
 	$wpdb->update( $c['bouts'], array( 'fighter_b_id' => $fighter_ids[1] ), array( 'id' => $link_bout ) );
@@ -162,6 +162,36 @@ try {
 	assert_notifications( 0 === ( new EventChanges() )->record( $after_link, $swapped, 'test', null ), 'Listing the same two fighters in the other order was reported as a change.' );
 	$renamed = $after_link; $renamed['bouts'][0]['fighter_b_name'] = 'Fixture Omega'; $renamed['bouts'][0]['fighter_b_id'] = 0;
 	assert_notifications( 1 === ( new EventChanges() )->record( $after_link, $renamed, 'test', null ) && 'opponent_changed' === $wpdb->get_var( "SELECT change_type FROM {$n['changes']} WHERE bout_id=$link_bout ORDER BY id DESC LIMIT 1" ), 'A replaced opponent was not reported.' );
+	// --- A cancellation reaches only the readers who asked for that fight's reminder; followers already had their one announcement.
+	$asker = $make_user( 'asker' );
+	list( $cancel_event, $cancel_bout ) = $make_fight( 'cancel', $in( 60 ), $alpha, array( null, 'Fixture Iota' ) );
+	$reminders->enable( $asker, $cancel_bout );
+	$before_cancel = $calendar->find_event( $cancel_event );
+	$wpdb->update( $c['events'], array( 'status' => 'cancelled' ), array( 'id' => $cancel_event ) );
+	// Same order as the calendar editor and importer: record the change, then re-time (here: close) the reminders.
+	assert_notifications( 1 === ( new EventChanges() )->record( $before_cancel, $calendar->find_event( $cancel_event ), 'test', null ), 'A cancelled event was not recorded.' );
+	$reminders->reschedule_for_event( $cancel_event );
+	$cancel_payload = json_decode( (string) $wpdb->get_var( "SELECT after_json FROM {$n['changes']} WHERE bout_id=$cancel_bout AND change_type='cancelled'" ), true );
+	assert_notifications( array( $asker ) === array_map( 'intval', (array) ( $cancel_payload['notify_user_ids'] ?? array() ) ), 'The cancellation did not name the reader who asked for its reminder.' );
+	( new Worker() )->run( 25 );
+	assert_notifications( 1 === $count( "SELECT COUNT(*) FROM {$n['items']} WHERE user_id=$asker AND bout_id=$cancel_bout AND kind='cancelled'" ) && 0 === $count( "SELECT COUNT(*) FROM {$n['items']} WHERE bout_id=$cancel_bout AND kind='cancelled' AND user_id<>$asker" ), 'A cancellation reached readers who did not ask for its reminder.' );
+	$asker_mail = null; foreach ( (array) get_option( 'mmaf_notification_fake_mailbox', array() ) as $mail ) { if ( str_contains( (string) $mail['to'], 'notification-asker-' ) ) { $asker_mail = $mail; } }
+	assert_notifications( null !== $asker_mail && 'Cancelled: Fixture Alpha vs Fixture Iota' === $asker_mail['subject'] && str_contains( $asker_mail['html'], 'asked for a reminder' ), 'The reader who asked for a reminder was not told the fight is cancelled.' );
+
+	// --- The same fight under a second calendar row is not announced again; booked again after a cancellation, it is.
+	$fan = $user_ids[0];
+	list( $original_event, $original_bout ) = $make_fight( 'original', $in( 10 * 24 ), $alpha, array( null, 'Fixture Kappa' ) );
+	( new EventChanges() )->record( null, $calendar->find_event( $original_event ), 'test', null ); ( new Worker() )->run( 25 );
+	assert_notifications( 1 === $count( "SELECT COUNT(*) FROM {$n['items']} WHERE user_id=$fan AND bout_id=$original_bout AND kind='new_bout'" ), 'A new fight was not announced to a follower.' );
+	list( $copy_event, $copy_bout ) = $make_fight( 'copy', $in( 10 * 24 ), $alpha, array( null, 'Fixture Kappa' ) );
+	( new EventChanges() )->record( null, $calendar->find_event( $copy_event ), 'test', null ); ( new Worker() )->run( 25 );
+	assert_notifications( 0 === $count( "SELECT COUNT(*) FROM {$n['items']} WHERE user_id=$fan AND bout_id=$copy_bout" ), 'The same fight under a second calendar row was announced again.' );
+	$wpdb->update( $c['events'], array( 'status' => 'cancelled' ), array( 'id' => $original_event ) );
+	$wpdb->update( $c['events'], array( 'status' => 'cancelled' ), array( 'id' => $copy_event ) );
+	list( $rebook_event, $rebook_bout ) = $make_fight( 'rebook', $in( 12 * 24 ), $alpha, array( null, 'Fixture Kappa' ) );
+	( new EventChanges() )->record( null, $calendar->find_event( $rebook_event ), 'test', null ); ( new Worker() )->run( 25 );
+	assert_notifications( 1 === $count( "SELECT COUNT(*) FROM {$n['items']} WHERE user_id=$fan AND bout_id=$rebook_bout AND kind='new_bout'" ), 'A fight booked again after its cancellation was not announced.' );
+
 	// Leave the follower count of the first fixture fighter as the lookup check below expects it.
 	$subscriptions->unfollow( $reader, $fighter_ids[0] ); $subscriptions->unfollow( $both, $fighter_ids[0] );
 

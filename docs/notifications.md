@@ -98,7 +98,7 @@ What the reader sees before opening it:
 - **Subject.** One fight is named as a matchup (`New fight announced: A vs B`). Several name the followed fighters, at most two when there are more than three (`A, B and 2 more have new fights`, `Fight updates: A and B`); the count stays in the headline.
 - **Preview line.** One fight shows the event and its start. Several show each matchup with its date in the reader's timezone, three at most.
 
-Changes are worded from the earlier state, which `EventChanges` stores with the change as `previous` (display only, not part of the fingerprint): `B replaces C.`, `Moved from Saturday, January 9 to Saturday, January 16.`, `Start time moved from 18:00 to 19:00 CET.`, `Start time confirmed: 19:00 CET.` An item queued before `previous` existed keeps its stored `change_note`. A cancelled or postponed event says so once, in the event block, with the old date struck through; a fight dropped from an event that goes ahead reads `This fight is off the card.` Neither offers a reminder.
+With the default audience rule only cancellations and postponements of fights with a reminder are emailed; the wording below applies when a site sends other change types through the filter. Changes are worded from the earlier state, which `EventChanges` stores with the change as `previous` (display only, not part of the fingerprint): `B replaces C.`, `Moved from Saturday, January 9 to Saturday, January 16.`, `Start time moved from 18:00 to 19:00 CET.`, `Start time confirmed: 19:00 CET.` An item queued before `previous` existed keeps its stored `change_note`. A cancelled or postponed event says so once, in the event block, with the old date struck through; a fight dropped from an event that goes ahead reads `This fight is off the card.` Neither offers a reminder.
 
 `php tests/unit/notification-email.php` runs the composer and the template without a database and checks this wording.
 
@@ -114,7 +114,19 @@ Three CSV exports follow the current search: fighters, readers, and one row per 
 
 ## Announcements and reminders
 
-**Announcements** (new fight, schedule or opponent change, cancellation, postponement) are batched into at most one email per reader per local day. The first one goes out right after the calendar import that produced it; anything later the same day waits for 09:00 local the next morning.
+**One email per fight.** A follower is told about a fight once, when it is announced. Importing the same calendar again, or a later scrape that lists the same fight closer to its date, sends nothing: the fight is matched by its source id, or by its two fighters within the event, and nothing in it changed. Later changes are recorded but not emailed, by type (`Config::change_audience()`, filter `mmaf_notifications_change_audience`):
+
+| Change | Emailed to |
+|---|---|
+| New fight | followers of either fighter, once per reader and fight |
+| Date, start time, opponent | nobody; recorded for the admin summary and the audit trail |
+| Cancelled, postponed | only readers who asked for that fight's reminder (`notify_user_ids`, captured when the change is recorded, before the calendar write closes those reminders) |
+
+The reminder itself carries the current date and opponent, so a reader who wants to know still learns about any change before the fight. Items already queued when this rule was introduced follow it too: the worker drops change kinds that are no longer sent.
+
+The same fight can also arrive as a second calendar row, for instance when an event is imported again under a new source id. It is not announced again if the reader was already told about the same two fighters within 30 days and that fight still stands. A fight booked again after its cancellation or postponement is announced. A row the import withdrew still counts as told, so a card that drops a fight in one scrape and lists it in the next does not announce it twice.
+
+**Announcements** are batched into at most one email per reader per local day. The first one goes out right after the calendar import that produced it; anything later the same day waits for 09:00 local the next morning.
 
 **Reminders** are opt-in per fight and are not part of that daily slot: a reminder is never delayed or dropped because an announcement already went out that day, and two fights on the same day each get theirs.
 

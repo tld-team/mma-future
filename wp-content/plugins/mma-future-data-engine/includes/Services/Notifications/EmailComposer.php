@@ -79,6 +79,8 @@ final class EmailComposer {
 		}
 
 		$only_reminders = array( 'reminder' ) === array_keys( $kinds );
+		// Only cancellations and postponements: sent solely to readers who asked for those fights' reminders, so that is the reason given.
+		$only_off       = $kinds && ! array_diff( array_keys( $kinds ), array( 'cancelled', 'postponed' ) );
 		$names          = array_keys( $followed_names );
 		$copy           = $this->copy( array_keys( $kinds ), $matchups, $names );
 		$model          = array(
@@ -93,7 +95,7 @@ final class EmailComposer {
 			'site_text'       => $only_reminders ? 'See the full card and what else is coming up.' : 'Rankings, fighter profiles and the fight calendar are updated as results come in.',
 			'site_label'      => $only_reminders ? 'Open the fight calendar' : "See what's new on MMA Future",
 			'site_url'        => $only_reminders && $events ? $events[0]['calendar_url'] : home_url( '/' ),
-			'reason'          => $names ? 'You are receiving this because you follow ' . self::sentence_list( $names ) . ' on MMA Future.' : 'You are receiving this because you follow fighters on MMA Future.',
+			'reason'          => $only_off ? 'You are receiving this because you asked for a reminder about ' . ( 1 === count( $matchups ) ? 'this fight' : 'these fights' ) . ' on MMA Future.' : ( $names ? 'You are receiving this because you follow ' . self::sentence_list( $names ) . ' on MMA Future.' : 'You are receiving this because you follow fighters on MMA Future.' ),
 			'account_url'     => $account,
 			'unsubscribe_url' => $preview ? $account : $tokens->action_url( 'unsubscribe', $tokens->issue( 'unsubscribe', $user_id, $email, array(), YEAR_IN_SECONDS ) ),
 		);
@@ -117,6 +119,20 @@ final class EmailComposer {
 			return $one
 				? array( 'subject' => 'New fight announced: ' . $one, 'headline' => 'New fight announced: ' . $one, 'intro' => 'A fighter you follow has a new fight on the calendar.' )
 				: array( 'subject' => $who ? ( 1 === count( $names ) ? sprintf( '%s has %d new fights', $who, $count ) : $who . ' have new fights' ) : sprintf( '%d new fights for fighters you follow', $count ), 'headline' => sprintf( '%d new fights for fighters you follow', $count ), 'intro' => 'Fighters you follow have new fights on the calendar.' );
+		}
+		if ( ! array_diff( $kinds, array( 'cancelled', 'postponed' ) ) ) {
+			// A postponed fight keeps its reminder, which follows the new date once it is set; a cancelled one loses it.
+			$what = array( 'cancelled' ) === $kinds ? 'cancelled' : ( array( 'postponed' ) === $kinds ? 'postponed' : 'off' );
+			if ( $one ) {
+				$intro = array(
+					'cancelled' => 'You asked for a reminder about this fight, but it has been cancelled. No reminder will be sent.',
+					'postponed' => 'You asked for a reminder about this fight, but it has been postponed. Your reminder stays on and will follow the new date once it is set.',
+					'off'       => 'You asked for a reminder about this fight. Here is what changed.',
+				)[ $what ];
+				$label = 'off' === $what ? 'Fight update' : self::kind_label( $what );
+				return array( 'subject' => $label . ': ' . $one, 'headline' => $label . ': ' . $one, 'intro' => $intro );
+			}
+			return array( 'subject' => sprintf( 'Update on %d fights you asked about', $count ), 'headline' => sprintf( '%d fights you asked about will not go ahead as planned', $count ), 'intro' => 'You asked for reminders about these fights. Cancelled fights will not be reminded; postponed ones will follow their new date once it is set.' );
 		}
 		if ( $one ) {
 			$label = 1 === count( $kinds ) ? self::kind_label( $kinds[0] ) : 'Fight update';

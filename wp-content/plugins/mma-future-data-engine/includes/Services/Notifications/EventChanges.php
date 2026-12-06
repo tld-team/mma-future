@@ -70,6 +70,11 @@ final class EventChanges {
 		if ( $before && in_array( $type, array( 'schedule_changed', 'opponent_changed' ), true ) ) {
 			$payload['previous'] = array_intersect_key( $before, array_flip( array( 'event_date', 'event_datetime_utc', 'fighter_a_name', 'fighter_b_name' ) ) );
 		}
+		// Who is told that the fight will not happen as planned: the readers who asked for its reminder. Read now, because the calendar write
+		// that follows closes those reminders with the same status a reader's own cancellation leaves. Audience only: absent from meaningful().
+		if ( in_array( $type, array( 'cancelled', 'postponed' ), true ) ) {
+			$payload['notify_user_ids'] = array_map( 'intval', $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT user_id FROM {$this->t['reminders']} WHERE bout_id=%d AND status IN ('active','sent','waiting_date') ORDER BY user_id", (int) $bout['id'] ) ) ?: array() );
+		}
 		$fingerprint = hash( 'sha256', implode( '|', array( $type, (string) $bout['stable_id'], wp_json_encode( $this->meaningful( $payload ) ) ) ) );
 		$sql = $wpdb->prepare(
 			"INSERT IGNORE INTO {$this->t['changes']} (event_id,bout_id,change_type,fingerprint,before_json,after_json,source_type,import_id,created_at) VALUES (%d,%d,%s,%s,%s,%s,%s,%s,%s)",
