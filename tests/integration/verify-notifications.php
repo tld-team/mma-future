@@ -214,9 +214,11 @@ try {
 	// An announcement held for the next morning is dropped if its event begins in the meantime.
 	$held = $make_user( 'held' ); $subscriptions->follow( $held, $fighter_ids[0] );
 	( new NotificationRepository() )->add_item( $held, $begun_bout, 'new_bout', hash( 'sha256', "held|$suffix" ), array( 'fighter_a_id' => $fighter_ids[0] ), null, $in( -0.1 ) );
-	$held_run = ( new Worker() )->run( 25 );
-	$held_rows = wp_json_encode( $wpdb->get_results( "SELECT kind,status,due_at,message_id FROM {$n['items']} WHERE user_id=$held AND bout_id=$begun_bout", ARRAY_A ) ) . ' run ' . wp_json_encode( $held_run ) . ' bout ' . wp_json_encode( ( new Reminders() )->bout_context( $begun_bout ) ) . ' now ' . gmdate( 'Y-m-d H:i:s' );
-	assert_notifications( 0 < $count( "SELECT COUNT(*) FROM {$n['items']} WHERE user_id=$held AND bout_id=$begun_bout" ) && 0 === $count( "SELECT COUNT(*) FROM {$n['items']} WHERE user_id=$held AND bout_id=$begun_bout AND status<>'cancelled'" ), 'A held announcement was sent after its fight began: ' . $held_rows );
+	( new Worker() )->run( 25 );
+	$held_mail = null; foreach ( (array) get_option( 'mmaf_notification_fake_mailbox', array() ) as $mail ) { if ( str_contains( (string) $mail['to'], 'notification-held-' ) ) { $held_mail = $mail; } }
+	assert_notifications( null !== $held_mail && ! str_contains( $held_mail['html'], 'Fixture Mu' ) && str_contains( $held_mail['html'], 'Fixture Lambda' ), 'A fight that already began was in the email, or the email was not sent.' );
+	// Dropped from a batch that still went out: the item stays cancelled, it is not marked sent with the rest.
+	assert_notifications( 0 < $count( "SELECT COUNT(*) FROM {$n['items']} WHERE user_id=$held AND bout_id=$begun_bout" ) && 0 === $count( "SELECT COUNT(*) FROM {$n['items']} WHERE user_id=$held AND bout_id=$begun_bout AND status<>'cancelled'" ), 'A held announcement was sent after its fight began.' );
 	$subscriptions->unfollow( $importer, $fighter_ids[0] ); $subscriptions->unfollow( $held, $fighter_ids[0] );
 
 	// Leave the follower count of the first fixture fighter as the lookup check below expects it.

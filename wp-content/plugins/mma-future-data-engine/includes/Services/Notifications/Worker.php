@@ -203,7 +203,8 @@ final class Worker {
 		$wpdb->insert( $this->t['attempts'], array( 'message_id'=>$message_id,'attempt_no'=>$attempt,'status'=>$result['status'],'http_code'=>$result['http_code'] ?? null,'provider_id'=>$result['provider_id'] ?? null,'response_excerpt'=>substr( (string) ( $result['error'] ?? '' ), 0, 1000 ),'created_at'=>gmdate( 'Y-m-d H:i:s' ) ) );
 		if ( 'accepted' === $result['status'] ) {
 			$wpdb->update( $this->t['messages'], array( 'status'=>'accepted','provider_id'=>$result['provider_id'] ?? null,'accepted_at'=>gmdate( 'Y-m-d H:i:s' ),'updated_at'=>gmdate( 'Y-m-d H:i:s' ) ), array( 'id'=>$message_id ) );
-			$wpdb->query( $wpdb->prepare( "UPDATE {$this->t['items']} SET status='sent',updated_at=UTC_TIMESTAMP() WHERE message_id=%d", $message_id ) );
+			// Only what went into the email: items valid_items() dropped from this batch keep their 'cancelled'.
+			$wpdb->query( $wpdb->prepare( "UPDATE {$this->t['items']} SET status='sent',updated_at=UTC_TIMESTAMP() WHERE message_id=%d AND status='reserved'", $message_id ) );
 			// The daily slot belongs to announcements only.
 			if ( 'digest' === $channel ) { $zone = new \DateTimeZone( Config::timezone( $user_id ) ); $guard = ( new \DateTimeImmutable( 'tomorrow 00:00:00', $zone ) )->setTimezone( new \DateTimeZone( 'UTC' ) )->format( 'Y-m-d H:i:s' ); update_user_meta( $user_id, '_mmaf_notification_slot_guard_until', $guard ); }
 			foreach ( $items as $item ) { if ( 'reminder' === $item['kind'] ) { $wpdb->query( $wpdb->prepare( "UPDATE {$this->t['reminders']} SET last_sent_date=event_date_snapshot,status='sent',updated_at=UTC_TIMESTAMP() WHERE user_id=%d AND bout_id=%d", $user_id, (int) $item['bout_id'] ) ); } }
