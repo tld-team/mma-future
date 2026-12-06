@@ -186,13 +186,13 @@ final class CalendarService {
 
 	private function empty_message( \DateTimeImmutable $day, \DateTimeZone $zone, ?array $coverage, array $events ): ?string {
 		if ( $events ) {
-			return 'manual' === $this->day_state( $day, $zone, $coverage, $events ) ? 'Schedule may be updated.' : null;
+			return 'manual' === $this->day_state( $day, $zone, $coverage, $events ) ? 'The full schedule for this day is not imported yet, so details may still change.' : null;
 		}
 		$state = $this->day_state( $day, $zone, $coverage, $events );
 		if ( 'past' === $state ) {
-			return 'Past dates are not displayed.';
+			return 'This day has passed, so its events are no longer listed. Pick an upcoming day in the calendar.';
 		}
-		return in_array( $state, array( 'covered', 'partial' ), true ) ? 'No events announced.' : 'Schedule pending.';
+		return in_array( $state, array( 'covered', 'partial' ), true ) ? 'No professional MMA events are scheduled for this day.' : 'The schedule for this day has not been imported yet. Check back closer to the date.';
 	}
 
 	public static function month_label( \DateTimeImmutable $date ): string {

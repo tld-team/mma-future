@@ -7,6 +7,19 @@
   --cal-surface: #fff;
   --cal-hover: #fff7f7;
   --cal-link: #bd242c;
+  /* Filled red marks (selected day, event counts) carry white text. */
+  --cal-fill: #c62a30;
+  --cal-control: var(--cal-surface);
+  --cal-control-line: var(--cal-line);
+  --cal-today: var(--cal-ink);
+  --cal-today-ink: var(--cal-surface);
+  /* Days without a confirmed schedule, and the padding cells around the month. */
+  --cal-off: #f3f5f7;
+  --cal-off-ink: #7a8697;
+  --cal-blank: #fafbfc;
+  --cal-badge: #fff4e5;
+  --cal-badge-ink: #8a4b00;
+  --cal-badge-line: #f3c98b;
   max-width: 1080px;
   margin: 3.25rem auto;
   padding: 0 1.25rem;
@@ -48,9 +61,9 @@
   justify-content: center;
   align-items: center;
   min-height: 44px;
-  border: 1px solid var(--cal-line);
+  border: 1px solid var(--cal-control-line);
   border-radius: .7rem;
-  background: var(--cal-surface);
+  background: var(--cal-control);
   color: var(--cal-ink);
   font-size: .85rem;
   font-weight: 700;
@@ -65,7 +78,7 @@
 .mmaf-calendar__button--quiet { border-color: transparent; background: transparent; color: var(--cal-muted); }
 .mmaf-calendar__button:disabled { opacity: .65; cursor: wait; }
 .mmaf-calendar__timezone { display: flex; align-items: center; justify-content: space-between; gap: .5rem; color: var(--cal-muted); font-size: .75rem; font-weight: 700; }
-.mmaf-calendar__timezone select { max-width: 68%; min-height: 44px; padding: 0 1.75rem 0 .65rem; border: 1px solid var(--cal-line); border-radius: .7rem; background: var(--cal-surface); color: var(--cal-ink); }
+.mmaf-calendar__timezone select { max-width: 68%; min-height: 44px; padding: 0 1.75rem 0 .65rem; border: 1px solid var(--cal-control-line); border-radius: .7rem; background: var(--cal-control); color: var(--cal-ink); }
 .mmaf-calendar :focus-visible { outline: 3px solid var(--cal-link); outline-offset: 3px; }
 .mmaf-calendar__grid-wrap[aria-busy="true"] { opacity: .6; }
 .mmaf-calendar__grid { width: 100%; min-width: 0; margin: 0; border-collapse: collapse; table-layout: fixed; }
@@ -78,20 +91,23 @@
 .mmaf-calendar__cell button:hover { background: var(--cal-hover); }
 .mmaf-calendar__cell button:focus-visible { outline-offset: -3px; }
 .mmaf-calendar__number { display: inline-grid; width: 1.5rem; height: 1.5rem; place-items: center; border-radius: 50%; font-size: .75rem; font-weight: 800; }
-.mmaf-calendar__cell.is-today .mmaf-calendar__number { background: var(--cal-ink); color: var(--cal-surface); }
+.mmaf-calendar__cell.is-today .mmaf-calendar__number { background: var(--cal-today); color: var(--cal-today-ink); }
 .mmaf-calendar__cell.is-selected { box-shadow: inset 0 0 0 2px var(--cal-brand); }
-.mmaf-calendar__cell.is-selected .mmaf-calendar__number { background: var(--cal-brand); color: #fff; }
-.mmaf-calendar__cell.is-uncovered, .mmaf-calendar__cell.is-past { background: #f3f5f7; color: #7a8697; }
-.mmaf-calendar__cell.is-partial { background: linear-gradient(135deg, var(--cal-surface) 50%, var(--cal-soft) 50%); }
-.mmaf-calendar__mobile-count { position: absolute; right: .2rem; bottom: .15rem; display: grid; min-width: 1rem; height: 1rem; padding: 0 .15rem; place-items: center; border-radius: 1rem; background: var(--cal-link); color: #fff; font-size: .6rem; font-weight: 800; line-height: 1; }
+.mmaf-calendar__cell.is-selected .mmaf-calendar__number { background: var(--cal-fill); color: #fff; }
+.mmaf-calendar__cell.is-uncovered, .mmaf-calendar__cell.is-past { background: var(--cal-off); color: var(--cal-off-ink); }
+/* Partly imported (the day crosses the edge of the imported range) and hand-added days. */
+.mmaf-calendar .is-partial { background: linear-gradient(135deg, var(--cal-surface) 50%, var(--cal-soft) 50%); }
+.mmaf-calendar .is-manual { background-color: var(--cal-surface); background-image: radial-gradient(var(--cal-line) 1px, transparent 1.5px); background-size: 6px 6px; }
+.mmaf-calendar__mobile-count { position: absolute; right: .2rem; bottom: .15rem; display: grid; min-width: 1rem; height: 1rem; padding: 0 .15rem; place-items: center; border-radius: 1rem; background: var(--cal-fill); color: #fff; font-size: .6rem; font-weight: 800; line-height: 1; }
 .mmaf-calendar__mobile-count:empty { display: none; }
-.mmaf-calendar__blank { background: #fafbfc; }
+.mmaf-calendar__blank { background: var(--cal-blank); }
 .mmaf-calendar__legend { display: flex; flex-wrap: wrap; gap: .45rem .65rem; padding: .75rem .75rem .4rem; color: var(--cal-muted); font-size: .65rem; line-height: 1.4; }
 .mmaf-calendar__legend span { display: flex; align-items: center; gap: .3rem; }
-.mmaf-calendar__legend i { width: .65rem; height: .65rem; border: 1px solid var(--cal-line); border-radius: .15rem; background: var(--cal-surface); }
-.mmaf-calendar__legend i.is-today { border-radius: 50%; background: var(--cal-ink); }
+.mmaf-calendar__legend i { flex: 0 0 auto; width: .75rem; height: .75rem; border: 1px solid var(--cal-line); border-radius: .15rem; background-color: var(--cal-surface); }
+.mmaf-calendar__legend i.is-manual { background-size: 4px 4px; }
+.mmaf-calendar__legend i.is-today { border-radius: 50%; border-color: var(--cal-today); background: var(--cal-today); }
 .mmaf-calendar__legend i.is-selected { box-shadow: inset 0 0 0 2px var(--cal-brand); }
-.mmaf-calendar__legend i.is-uncovered { background: #eef1f4; }
+.mmaf-calendar__legend i.is-uncovered { background: var(--cal-off); }
 .mmaf-calendar__refreshed { margin: 0; padding: .2rem .75rem .75rem; color: var(--cal-muted); font-size: .65rem; line-height: 1.5; }
 .mmaf-calendar__day { min-width: 0; scroll-margin-top: 110px; }
 .mmaf-calendar__day-heading { margin-bottom: .9rem; }
@@ -100,7 +116,9 @@
 .mmaf-calendar__empty { margin: 0 0 .75rem; padding: 1rem; border: 1px dashed var(--cal-line); border-radius: .85rem; background: var(--cal-soft); color: var(--cal-muted); font-size: .9rem; line-height: 1.5; }
 .mmaf-calendar__empty p { margin-top: 0; }
 .mmaf-calendar__list { display: grid; gap: .65rem; }
-.mmaf-calendar__event { min-width: 0; border: 1px solid var(--cal-line); border-radius: .9rem; background: var(--cal-surface); }
+.mmaf-calendar__event { min-width: 0; border: 1px solid var(--cal-line); border-radius: .9rem; background: var(--cal-surface); scroll-margin-top: 110px; }
+/* The event a notification email links to. */
+.mmaf-calendar__event.is-target { border-color: var(--cal-brand); box-shadow: 0 0 0 1px var(--cal-brand); }
 .mmaf-calendar__summary { display: block; padding: .9rem 1rem; border-radius: inherit; list-style: none; cursor: pointer; }
 .mmaf-calendar__summary::-webkit-details-marker { display: none; }
 .mmaf-calendar__summary:hover { background: var(--cal-hover); }
@@ -109,6 +127,7 @@
 .mmaf-calendar__event-head > span { min-width: 0; }
 .mmaf-calendar__promotion { font-size: .62rem; letter-spacing: .07em; overflow-wrap: anywhere; }
 .mmaf-calendar__event-title { display: block; font-size: 1rem; font-weight: 800; line-height: 1.35; overflow-wrap: anywhere; }
+.mmaf-calendar__badge { display: inline-block; margin-top: .35rem; padding: .1rem .45rem; border: 1px solid var(--cal-badge-line); border-radius: .4rem; background: var(--cal-badge); color: var(--cal-badge-ink); font-size: .7rem; font-weight: 800; letter-spacing: .02em; line-height: 1.4; }
 .mmaf-calendar__event-head time { flex: 0 0 auto; padding: .25rem .45rem; border-radius: .45rem; background: var(--cal-soft); color: var(--cal-ink); font-size: .75rem; font-weight: 800; white-space: nowrap; }
 .mmaf-calendar__meta, .mmaf-calendar__note { color: var(--cal-muted); font-size: .8rem; line-height: 1.5; overflow-wrap: anywhere; }
 .mmaf-calendar__summary > .mmaf-calendar__meta { display: block; margin-top: .35rem; }
@@ -117,16 +136,49 @@
 .mmaf-calendar__when-open, .mmaf-calendar__event[open] .mmaf-calendar__when-closed { display: none; }
 .mmaf-calendar__event[open] .mmaf-calendar__when-open { display: inline; }
 .mmaf-calendar__event-body { padding: 0 1rem 1rem; border-top: 1px solid var(--cal-line); }
-.mmaf-calendar__note { font-style: italic; }
-.mmaf-calendar__bouts { margin: .75rem 0; padding: 0; list-style: none; }
-.mmaf-calendar__bouts li { display: grid; grid-template-columns: minmax(0, 1fr) 1.5rem minmax(0, 1fr); gap: .35rem; align-items: center; padding: .65rem 0; border-top: 1px solid var(--cal-line); font-size: .85rem; }
-.mmaf-calendar__bouts li > span { overflow-wrap: anywhere; }
-.mmaf-calendar__bouts li > span:last-of-type { text-align: right; }
-.mmaf-calendar__bouts b { color: var(--cal-link); font-size: .65rem; text-align: center; text-transform: uppercase; }
-.mmaf-calendar__bouts small { grid-column: 1 / -1; color: var(--cal-muted); text-align: center; }
+.mmaf-calendar__note { margin: .75rem 0 0; font-style: italic; }
+.mmaf-calendar__bouts { margin: .75rem 0 .25rem; padding: 0; list-style: none; }
+/* One bout per row: the matchup and weight class on the left, the reminder on the right (below the matchup on narrow screens).
+   Each Follow control sits beside its own fighter, so it is clear whom it follows. */
+.mmaf-calendar__bout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "matchup actions" "weight actions";
+  align-items: center;
+  gap: .15rem 1rem;
+  padding: .6rem 0;
+  border-top: 1px solid var(--cal-line);
+  font-size: .85rem;
+}
+.mmaf-calendar__bout:first-child { border-top: 0; }
+.mmaf-calendar__matchup { grid-area: matchup; display: flex; flex-wrap: wrap; align-items: center; gap: .1rem .5rem; min-width: 0; }
+.mmaf-calendar__fighter { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .1rem .25rem; min-width: 0; overflow-wrap: anywhere; }
+.mmaf-calendar__matchup > b { color: var(--cal-muted); font-size: .65rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.mmaf-calendar__weight { grid-area: weight; color: var(--cal-muted); font-size: .75rem; }
+.mmaf-calendar__bout-actions { grid-area: actions; display: flex; justify-content: flex-end; }
 .mmaf-calendar__bouts a, .mmaf-calendar__source { color: inherit; font-weight: 700; text-decoration: none; }
 .mmaf-calendar__bouts a:hover, .mmaf-calendar__source:hover { text-decoration: underline; }
 .mmaf-calendar__source { display: inline-flex; align-items: center; min-height: 44px; color: var(--cal-link); font-size: .8rem; }
+.mmaf-calendar__reminder {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 .85rem;
+  border: 1px solid var(--cal-control-line);
+  border-radius: .7rem;
+  background: var(--cal-control);
+  color: var(--cal-ink);
+  font-size: .8rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease;
+}
+.mmaf-calendar__reminder:hover { border-color: var(--cal-brand); background: var(--cal-hover); color: var(--cal-link); }
+.mmaf-calendar__reminder.is-set { border-color: var(--cal-soft); background: var(--cal-soft); color: var(--cal-muted); }
+.mmaf-calendar__reminder.is-set::before { content: "✓"; margin-right: .35rem; }
+.mmaf-calendar__reminder:disabled { opacity: .65; cursor: progress; }
 .mmaf-calendar__footer { margin-top: .85rem; }
 .mmaf-calendar__footer:empty { display: none; }
 .mmaf-calendar__count { margin: 0 0 .5rem; color: var(--cal-muted); font-size: .75rem; }
@@ -142,6 +194,10 @@
   .mmaf-calendar { margin: 2.5rem auto; padding: 0 .75rem; }
   .mmaf-calendar__summary { padding: .8rem; }
   .mmaf-calendar__event-body { padding: 0 .8rem .8rem; }
+}
+@media (max-width: 520px) {
+  /* The reminder drops to the weight-class line, still on the right. */
+  .mmaf-calendar__bout { grid-template-areas: "matchup matchup" "weight actions"; row-gap: .25rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   .mmaf-calendar * { scroll-behavior: auto !important; transition: none !important; }

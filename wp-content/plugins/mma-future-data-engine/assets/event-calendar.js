@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  const PAGE_SIZE = 3;
+  const PICK_DAY = 'Select an available day in the calendar to see its events.';
   const esc = value => String(value ?? '').replace(/[&<>'"]/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#039;','"':'&quot;'}[char]));
   const link = (url, label, external = false) => url ? `<a href="${esc(url)}"${external ? ' target="_blank" rel="noopener noreferrer"' : ''}>${esc(label)}</a>` : esc(label);
   const isoToday = timezone => new Intl.DateTimeFormat('en-CA', {timeZone: timezone, year:'numeric', month:'2-digit', day:'2-digit'}).format(new Date());
@@ -20,6 +20,8 @@
       this.month = root.dataset.month;
       this.selected = root.dataset.selected;
       this.timezone = root.dataset.timezone;
+      // The server owns the page size (Renderer::PAGE_SIZE) and passes it here.
+      this.pageSize = Number(root.dataset.pageSize) || 3;
       this.page = this.startPage = Number(this.dayRoot.dataset.page) || 1;
       this.total = Number(this.dayRoot.dataset.total) || 0;
       this.generation = 0;
@@ -30,14 +32,18 @@
       let saved;
       try { saved = localStorage.getItem('mmafCalendarTimezone'); } catch (_) { /* Storage is optional. */ }
       const timezoneSelect = root.querySelector('[data-calendar-timezone]');
-      if (!url.searchParams.has('calendar_tz') && [...timezoneSelect.options].some(option => option.value === saved)) this.timezone = saved;
+      // A link from an email opens one event: its card is server-rendered open (.is-target) and must survive enhancement.
+      this.target = this.dayRoot.querySelector('.mmaf-calendar__event.is-target');
+      if (!url.searchParams.has('calendar_tz') && !this.target && [...timezoneSelect.options].some(option => option.value === saved)) this.timezone = saved;
       timezoneSelect.value = this.timezone;
       root.addEventListener('click', event => this.click(event));
       root.addEventListener('keydown', event => this.keydown(event));
       root.addEventListener('toggle', event => {
         const details = event.target;
-        if (!details.matches('[data-calendar-event]') || !details.open) return;
-        this.dayRoot.querySelectorAll('[data-calendar-event][open]').forEach(other => { if (other !== details) other.open = false; });
+        if (!details.matches('[data-calendar-event]')) return;
+        if (details === this.target) { if (!details.open) this.releaseTarget(); return; }
+        if (!details.open) return;
+        this.dayRoot.querySelectorAll('[data-calendar-event][open]').forEach(other => { if (other !== details && other !== this.target) other.open = false; });
       }, true);
       timezoneSelect.addEventListener('change', event => {
         this.timezone = event.target.value;
@@ -48,6 +54,14 @@
       });
       this.renderFooter();
       if (this.timezone !== root.dataset.timezone) this.load();
+      else if (this.target) this.target.scrollIntoView?.({block:'start'});
+    }
+    // Once the reader closes the linked card it becomes an ordinary card again: back in the exclusive group.
+    releaseTarget() {
+      if (!this.target) return;
+      this.target.classList.remove('is-target');
+      this.target.setAttribute('name', `${this.root.id}-events`);
+      this.target = null;
     }
     announce(message) { this.root.querySelector('[data-calendar-status]').textContent = message; }
     resetRequests() {
@@ -76,7 +90,7 @@
         this.resetRequests();
         this.updateUrl();
         if (this.startPage === 1 && action === 'fewer') {
-          this.dayRoot.querySelectorAll('[data-calendar-event]').forEach((item, index) => { if (index >= PAGE_SIZE) item.remove(); else item.open = false; });
+          this.dayRoot.querySelectorAll('[data-calendar-event]').forEach((item, index) => { if (index >= this.pageSize) item.remove(); else if (item !== this.target) item.open = false; });
           this.page = 1;
           this.dayRoot.querySelector('[data-calendar-feedback]').textContent = '';
           this.renderFooter();
@@ -127,8 +141,8 @@
         this.gridRoot.removeAttribute('aria-busy');
         if (this.selected.slice(0, 7) === this.month) await this.loadDay();
         else {
-          this.dayRoot.innerHTML = '<p class="mmaf-calendar__empty">Select an available day.</p>';
-          this.announce(`${data.label}. Select an available day.`);
+          this.dayRoot.innerHTML = `<p class="mmaf-calendar__empty">${PICK_DAY}</p>`;
+          this.announce(`${data.label}. ${PICK_DAY}`);
         }
       } catch (error) {
         if (generation !== this.generation || error.name === 'AbortError') return;
@@ -168,7 +182,7 @@
         url.searchParams.set('date', date);
         url.searchParams.set('timezone', timezone);
         url.searchParams.set('page', page);
-        url.searchParams.set('per_page', PAGE_SIZE);
+        url.searchParams.set('per_page', this.pageSize);
         const response = await fetch(url, {headers:{Accept:'application/json'}, signal:this.dayRequest.signal});
         if (!response.ok) throw new Error('The daily schedule is currently unavailable.');
         const data = await response.json();
@@ -182,6 +196,7 @@
           this.dayRoot.querySelector('.mmaf-calendar__total').textContent = eventCount(this.total);
         } else {
           this.startPage = data.page;
+          this.target = null;
           this.dayRoot.innerHTML = this.day(data);
         }
         this.dayLoading = false;
@@ -218,13 +233,14 @@
       const footer = this.dayRoot.querySelector('[data-calendar-footer]');
       if (!footer) return;
       const count = this.count();
-      const remaining = Math.max(0, this.total - this.page * PAGE_SIZE);
-      const first = (this.startPage - 1) * PAGE_SIZE + 1;
+      const size = this.pageSize;
+      const remaining = Math.max(0, this.total - this.page * size);
+      const first = (this.startPage - 1) * size + 1;
       const range = this.startPage === 1 ? count : `${first}–${first + count - 1}`;
       const disabled = this.dayLoading ? ' disabled' : '';
       let actions = '';
-      if (remaining) actions += `<button type="button" class="mmaf-calendar__button" data-calendar-action="more"${disabled}>${this.dayLoading ? 'Loading…' : `Show ${Math.min(PAGE_SIZE, remaining)} more`}</button>`;
-      if (count > PAGE_SIZE || this.startPage > 1) actions += `<button type="button" class="mmaf-calendar__button mmaf-calendar__button--quiet" data-calendar-action="${this.startPage > 1 ? 'first' : 'fewer'}"${disabled}>${this.startPage > 1 ? 'Show first 3' : 'Show fewer'}</button>`;
+      if (remaining) actions += `<button type="button" class="mmaf-calendar__button" data-calendar-action="more"${disabled}>${this.dayLoading ? 'Loading…' : `Show ${Math.min(size, remaining)} more`}</button>`;
+      if (count > size || this.startPage > 1) actions += `<button type="button" class="mmaf-calendar__button mmaf-calendar__button--quiet" data-calendar-action="${this.startPage > 1 ? 'first' : 'fewer'}"${disabled}>${this.startPage > 1 ? `Show first ${size}` : 'Show fewer'}</button>`;
       footer.innerHTML = this.total ? `<p class="mmaf-calendar__count">Showing ${range} of ${this.total}</p><div class="mmaf-calendar__actions">${actions}</div>` : '';
     }
     markSelected() {
@@ -240,6 +256,9 @@
       url.searchParams.set('calendar_date', this.selected);
       url.searchParams.set('calendar_tz', this.timezone);
       url.searchParams.delete('calendar_page');
+      // The email's event link only describes the first view; after the reader moves on it would reopen a stale card.
+      url.searchParams.delete('calendar_event');
+      if (url.hash.startsWith('#mmaf-event-')) url.hash = '';
       history.replaceState({}, '', url);
     }
     grid(data) {
@@ -267,10 +286,13 @@
       const place = [event.venue, event.location].filter(Boolean).join(' · ') || 'Location TBC';
       const count = event.bouts.length;
       const notifications = !!window.mmafNotifications?.featureEnabled;
-      const follow = fighter => `${link(fighter.profile_url || fighter.source_url, fighter.name, !fighter.profile_url)}${notifications && fighter.id ? `<button type="button" class="mmaf-follow" data-mmaf-follow="${esc(fighter.id)}" data-mmaf-label-off="Follow" aria-pressed="false"><svg class="mmaf-follow__bell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span data-mmaf-follow-label>Follow</span></button>` : ''}`;
-      const bouts = event.bouts.map(bout => `<li><span>${follow(bout.fighter_a)}</span><b>vs</b><span>${follow(bout.fighter_b)}</span>${bout.weight_class ? `<small>${esc(bout.weight_class)}</small>` : ''}${notifications && bout.reminder_available ? `<button type="button" class="mmaf-calendar__reminder" data-mmaf-reminder="${esc(bout.id)}">Remind me</button>` : ''}</li>`).join('');
+      // Same markup as Renderer::render_day() and Renderer::fighter(); the Follow button mirrors Notifications\Module::button().
+      const fighter = person => `<span class="mmaf-calendar__fighter">${person.profile_url || person.source_url ? link(person.profile_url || person.source_url, person.name, !person.profile_url) : `<span>${esc(person.name)}</span>`}${notifications && person.id ? `<button type="button" class="mmaf-follow" data-mmaf-follow="${esc(person.id)}" data-mmaf-label-off="Follow" aria-pressed="false"><svg class="mmaf-follow__bell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span data-mmaf-follow-label>Follow</span></button>` : ''}</span>`;
+      const reminder = bout => notifications && bout.reminder_available ? `<span class="mmaf-calendar__bout-actions"><button type="button" class="mmaf-calendar__reminder" data-mmaf-reminder="${esc(bout.id)}" aria-pressed="false"><span data-mmaf-reminder-label>Remind me</span></button></span>` : '';
+      const bouts = event.bouts.map(bout => `<li class="mmaf-calendar__bout"><span class="mmaf-calendar__matchup">${fighter(bout.fighter_a)}<b>vs</b>${fighter(bout.fighter_b)}</span>${bout.weight_class ? `<small class="mmaf-calendar__weight">${esc(bout.weight_class)}</small>` : ''}${reminder(bout)}</li>`).join('');
       const datetime = event.date + (/^\d{2}:\d{2}$/.test(event.time || '') ? `T${event.time}` : '');
-      return `<details class="mmaf-calendar__event" name="${esc(this.root.id)}-events" data-calendar-event="${esc(event.id)}"><summary class="mmaf-calendar__summary"><span class="mmaf-calendar__event-head"><span><span class="mmaf-calendar__promotion">${esc(event.promotion || 'MMA event')}</span><span class="mmaf-calendar__event-title">${esc(event.title)}</span></span><time datetime="${esc(datetime)}">${esc(event.time || 'Time TBC')}</time></span><span class="mmaf-calendar__meta">${esc(event.location || event.venue || 'Location TBC')}</span><span class="mmaf-calendar__summary-bottom"><span>${count ? `${count} ${count === 1 ? 'bout' : 'bouts'}` : 'Fight card TBC'}</span><span class="mmaf-calendar__disclosure"><span class="mmaf-calendar__when-closed">View fight card</span><span class="mmaf-calendar__when-open">Hide fight card</span></span></span></summary><div class="mmaf-calendar__event-body"><p class="mmaf-calendar__meta">${esc(place)}</p>${event.time_note ? `<p class="mmaf-calendar__note">${esc(event.time_note)}</p>` : ''}${count ? '' : '<p class="mmaf-calendar__note">Fight card to be confirmed.</p>'}<ol class="mmaf-calendar__bouts">${bouts}</ol>${event.source_url ? `<a class="mmaf-calendar__source" href="${esc(event.source_url)}" target="_blank" rel="noopener noreferrer">View on Tapology ↗</a>` : ''}</div></details>`;
+      const badge = event.status === 'postponed' ? '<span class="mmaf-calendar__badge">Postponed</span>' : '';
+      return `<details id="mmaf-event-${esc(event.id)}" class="mmaf-calendar__event" name="${esc(this.root.id)}-events" data-calendar-event="${esc(event.id)}"><summary class="mmaf-calendar__summary"><span class="mmaf-calendar__event-head"><span><span class="mmaf-calendar__promotion">${esc(event.promotion || 'MMA event')}</span><span class="mmaf-calendar__event-title">${esc(event.title)}</span>${badge}</span><time datetime="${esc(datetime)}">${esc(event.time || 'Time TBC')}</time></span><span class="mmaf-calendar__meta">${esc(place)}</span><span class="mmaf-calendar__summary-bottom"><span>${count ? `${count} ${count === 1 ? 'bout' : 'bouts'}` : 'Fight card TBC'}</span><span class="mmaf-calendar__disclosure"><span class="mmaf-calendar__when-closed">View fight card</span><span class="mmaf-calendar__when-open">Hide fight card</span></span></span></summary><div class="mmaf-calendar__event-body">${event.time_note ? `<p class="mmaf-calendar__note">${esc(event.time_note)}</p>` : ''}${count ? `<ol class="mmaf-calendar__bouts">${bouts}</ol>` : '<p class="mmaf-calendar__note">Fight card to be confirmed.</p>'}${event.source_url ? `<a class="mmaf-calendar__source" href="${esc(event.source_url)}" target="_blank" rel="noopener noreferrer">View on Tapology ↗</a>` : ''}</div></details>`;
     }
   }
   document.querySelectorAll('.mmaf-calendar').forEach(root => new Calendar(root));

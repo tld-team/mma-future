@@ -130,7 +130,7 @@ try {
 	assert_calendar( $manual_bout_id === (int) $manual_event['bouts'][0]['id'], 'Editing a manual bout replaced its stable database identity.' );
 	$day = ( new CalendarService() )->day( $manual_date, 'Europe/Belgrade' );
 	assert_calendar( 'manual' === $day['state'] && 1 === count( $day['events'] ), 'Manual event outside coverage is not selectable.' );
-	assert_calendar( 'Schedule may be updated.' === $day['message'], 'Manual uncovered day lacks the supplementation note.' );
+	assert_calendar( 'The full schedule for this day is not imported yet, so details may still change.' === $day['message'], 'Manual uncovered day lacks the supplementation note.' );
 
 	$after = array(
 		'fighters' => (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$canonical['fighters']}" ),
