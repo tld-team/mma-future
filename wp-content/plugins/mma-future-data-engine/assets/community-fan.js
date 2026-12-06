@@ -14,7 +14,7 @@
         chips.forEach(function (chip) {
           var score = data.scores[chip.getAttribute('data-mmafc-fan-chip')];
           if (!score || !score.rank) return;
-          chip.textContent = 'Fan rank #' + score.rank + ' · in ' + score.picks + (score.picks === 1 ? ' Top 10' : ' Top 10s');
+          chip.textContent = 'Fan rank #' + score.rank + ' · on ' + score.picks + (score.picks === 1 ? ' fan list' : ' fan lists');
           chip.className = chip.getAttribute('data-mmafc-class') || '';
           chip.hidden = false;
         });

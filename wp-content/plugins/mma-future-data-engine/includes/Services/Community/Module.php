@@ -11,6 +11,8 @@ final class Module {
 	public static function register(): void {
 		add_action( 'init', array( Routes::class, 'rewrites' ), 9 );
 		add_action( 'init', array( Routes::class, 'maybe_flush' ), 11 );
+		// Once, after the update to 2.26.0: the mixed Top 10 of each reader becomes a men's and a women's list.
+		add_action( 'init', array( FanLists::class, 'maybe_convert' ), 12 );
 		add_filter( 'query_vars', array( Routes::class, 'query_vars' ) );
 		add_action( 'template_redirect', array( Routes::class, 'guard' ), 0 );
 		add_action( 'template_redirect', array( FanBoard::class, 'no_cache' ), 0 );
@@ -70,7 +72,13 @@ final class Module {
 		wp_enqueue_style( 'mmaf-community' );
 		if ( '' === $view ) { return; }
 		wp_enqueue_script( 'mmaf-community' );
-		if ( 'account-top-10' === $view ) { wp_enqueue_script( 'mmaf-community-editor', plugins_url( 'assets/community-editor.js', MMAF_PLUGIN_FILE ), array( 'mmaf-community' ), $version( 'community-editor.js' ), true ); }
+		if ( 'account-top-10' === $view ) {
+			// The poster is drawn in the browser; the editor hands it the saved list.
+			wp_enqueue_script( 'mmaf-community-poster', plugins_url( 'assets/community-poster.js', MMAF_PLUGIN_FILE ), array(), $version( 'community-poster.js' ), true );
+			// `name` signs the poster of a reader who has no profile handle yet.
+			wp_localize_script( 'mmaf-community-poster', 'mmafPosterConfig', array( 'logoUrl' => FanBoard::poster_logo_url(), 'site' => (string) wp_parse_url( home_url( '/' ), PHP_URL_HOST ), 'name' => (string) wp_get_current_user()->display_name ) );
+			wp_enqueue_script( 'mmaf-community-editor', plugins_url( 'assets/community-editor.js', MMAF_PLUGIN_FILE ), array( 'mmaf-community', 'mmaf-community-poster' ), $version( 'community-editor.js' ), true );
+		}
 	}
 
 	public static function session(): void {
@@ -78,7 +86,7 @@ final class Module {
 		header( 'Cache-Control: no-store, private, max-age=0' );
 		$user_id = get_current_user_id();
 		$profile = $user_id && Config::area_enabled( 'profiles' ) ? ( new Profiles() )->find_by_user( $user_id ) : null;
-		// `key` names this reader's browser storage (an unsaved Top 10 draft) without revealing the account id.
+		// `key` names this reader's browser storage (an unsaved list draft) without revealing the account id.
 		wp_send_json_success( array( 'loggedIn' => $user_id > 0, 'nonce' => $user_id ? wp_create_nonce( 'wp_rest' ) : null, 'handle' => $profile ? (string) $profile['handle'] : null, 'key' => $user_id ? substr( wp_hash( 'mmafc-reader-' . $user_id ), 0, 16 ) : null ) );
 	}
 
@@ -90,7 +98,7 @@ final class Module {
 	public static function account_nav( $current = '' ): void {
 		if ( ! Config::area_enabled( 'profiles' ) ) { return; }
 		$tabs = array( 'profile' => array( 'Profile', home_url( '/account/profile/' ) ) );
-		if ( Config::area_enabled( 'fan' ) ) { $tabs['top-10'] = array( 'My Top 10', FanBoard::editor_url() ); }
+		if ( Config::area_enabled( 'fan' ) ) { $tabs['top-10'] = array( 'My rankings', FanBoard::editor_url() ); }
 		$tabs['notifications'] = array( 'Notifications', home_url( '/account/' ) );
 		echo '<nav class="mmafc-tabs" aria-label="Account">';
 		foreach ( $tabs as $key => $tab ) {
@@ -100,7 +108,7 @@ final class Module {
 		echo '</nav>';
 		// The notifications page is where every sign-in lands by default, including Google's, so it carries the invitation.
 		if ( 'notifications' === $current && ! ( new Profiles() )->find_by_user( get_current_user_id() ) ) {
-			echo '<div class="mmafc-callout"><p class="mmafc-callout__text"><strong>Set up your profile.</strong> Pick a handle and a photo' . ( Config::area_enabled( 'fan' ) ? ', then rank your Top 10 prospects for the fan ranking' : ' for your public fan page' ) . '.</p><a class="mmafc-callout__button" href="' . esc_url( home_url( '/account/profile/' ) ) . '">Set up profile</a></div>';
+			echo '<div class="mmafc-callout"><p class="mmafc-callout__text"><strong>Set up your profile.</strong> Pick a handle and a photo' . ( Config::area_enabled( 'fan' ) ? ', then rank the prospects you rate highest for the fan ranking' : ' for your public fan page' ) . '.</p><a class="mmafc-callout__button" href="' . esc_url( home_url( '/account/profile/' ) ) . '">Set up profile</a></div>';
 		}
 	}
 

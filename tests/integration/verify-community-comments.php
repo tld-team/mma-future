@@ -60,10 +60,10 @@ try {
 		$profiles->save( $u[ $mmafm_label ], array( 'handle' => 'cm' . substr( $mmafm_label, 0, 3 ) . '_' . $mmafm_suffix, 'display_name' => ucfirst( $mmafm_label ) . ' Fan', 'bio' => 'Bio.' ) );
 		$profiles->set_avatar( $u[ $mmafm_label ], 'cm-' . $u[ $mmafm_label ] . '.webp' );
 		$now = gmdate( 'Y-m-d H:i:s' );
-		$wpdb->insert( $mmafm_tables['fan_lists'], array( 'user_id' => $u[ $mmafm_label ], 'revision' => 1, 'status' => 'active', 'created_at' => $now, 'updated_at' => $now ) );
+		$wpdb->insert( $mmafm_tables['fan_lists'], array( 'user_id' => $u[ $mmafm_label ], 'board_key' => 'male', 'revision' => 1, 'status' => 'active', 'created_at' => $now, 'updated_at' => $now ) );
 		$mmafm_list_id = (int) $wpdb->insert_id;
 		$mmafm_lists[] = $mmafm_list_id;
-		for ( $p = 1; $p <= FanLists::SIZE; $p++ ) { $wpdb->insert( $mmafm_tables['fan_list_items'], array( 'list_id' => $mmafm_list_id, 'position' => $p, 'fighter_id' => 870000000 + $p, 'picked_at' => $now ) ); }
+		for ( $p = 1; $p <= FanLists::AWARD_SIZE; $p++ ) { $wpdb->insert( $mmafm_tables['fan_list_items'], array( 'list_id' => $mmafm_list_id, 'position' => $p, 'fighter_id' => 870000000 + $p, 'picked_at' => $now ) ); }
 		do_action( 'mmafc_top10_saved', $u[ $mmafm_label ] );
 	}
 	$profiles->save( $u['newcomer'], array( 'handle' => 'cmnew_' . $mmafm_suffix ) );

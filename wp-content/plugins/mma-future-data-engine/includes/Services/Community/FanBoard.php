@@ -13,9 +13,8 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 final class FanBoard {
 	public const QUERY_VAR  = 'mmaf_ranking';
 	public const BOARD_VAR  = 'mmaf_fan_board';
-	public const PAGE_VAR   = 'mmaf_fan_page';
-	/** The first page is the Top 10 as cards and 11–30 as rows; later pages continue the rows. */
-	public const PER_PAGE   = 30;
+	/** The Top 10 as cards and 11–30 as rows. Nothing deeper is shown: a few lists decide the lower places. */
+	public const LIMIT      = 30;
 	public const FEATURED   = 10;
 	/** The same tag style as the fighter hero's own "#N Overall" tag, so no extra stylesheet loads on fighter pages. */
 	private const CHIP_CLASS = 'inline-flex items-center px-3 xs:px-4 py-1.5 xs:py-2 rounded-full bg-white/10 border border-white/20 text-white/90 text-xs xs:text-sm font-semibold uppercase tracking-wide backdrop-blur-sm';
@@ -51,9 +50,9 @@ final class FanBoard {
 	/** The whole fan view, in place of the official rankings section. */
 	public static function render(): void {
 		$labels = PublicReadService::board_labels();
-		$board  = PublicReadService::board( sanitize_text_field( wp_unslash( $_GET[ self::BOARD_VAR ] ?? FanRanking::BOARD ) ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$board  = isset( $labels[ $board ] ) ? $board : FanRanking::BOARD;
-		$data   = ( new FanRanking() )->board( $board, max( 1, absint( $_GET[ self::PAGE_VAR ] ?? 1 ) ), self::PER_PAGE ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$board  = PublicReadService::board( sanitize_text_field( wp_unslash( $_GET[ self::BOARD_VAR ] ?? FanRanking::MALE ) ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$board  = isset( $labels[ $board ] ) ? $board : FanRanking::MALE;
+		$data   = ( new FanRanking() )->board( $board, self::LIMIT );
 		wp_enqueue_style( 'mmaf-community' );
 		include MMAF_PLUGIN_DIR . 'templates/community-fan-board.php';
 	}
@@ -74,7 +73,17 @@ final class FanBoard {
 		return $fans ? add_query_arg( array( self::QUERY_VAR => 'fans' ) + $args, $base ) : $base;
 	}
 
-	public static function editor_url(): string {
-		return home_url( '/account/top-10/' );
+	/** The reader's own lists; with a board, that list opened in the editor. */
+	public static function editor_url( string $board = '' ): string {
+		$url = home_url( '/account/my-rankings/' );
+		return '' !== $board && FanLists::is_board( $board ) ? add_query_arg( 'list', $board, $url ) : $url;
+	}
+
+	/** The light logo for dark backgrounds, drawn on the poster: the one set in the Customizer, else the theme's own. */
+	public static function poster_logo_url(): string {
+		$custom = (int) get_theme_mod( 'mmaf_dark_logo', 0 );
+		$url    = $custom ? (string) wp_get_attachment_image_url( $custom, 'full' ) : '';
+		if ( '' === $url && is_file( get_template_directory() . '/assets/dist/images/logo-dark.png' ) ) { $url = get_template_directory_uri() . '/assets/dist/images/logo-dark.png'; }
+		return (string) apply_filters( 'mmaf_community_poster_logo_url', $url );
 	}
 }

@@ -399,6 +399,47 @@
 .mmafc-page .mmafc-fightcard__pick--card .mmafc-board__share { max-width: 14rem; }
 .mmafc-page .mmafc-board__section { display: flex; align-items: baseline; gap: .5rem; margin: 0 0 .75rem; color: var(--mmafc-text); font-family: "Sora", "Inter", ui-sans-serif, system-ui, sans-serif; font-size: 1.125rem; font-weight: 700; }
 .mmafc-page .mmafc-board__section span { color: var(--mmafc-muted); font-family: "Inter", ui-sans-serif, system-ui, sans-serif; font-size: .875rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* My rankings: the men's and the women's list, and a private list per division. */
+.mmafc-lists { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1rem; margin: 0 0 1rem; }
+.mmafc-page button.mmafc-filter__link { gap: .375rem; font-family: inherit; line-height: 1.2; cursor: pointer; }
+.mmafc-page .mmafc-filter__link.is-stale { border-color: var(--mmafc-warning-text); }
+.mmafc-page .mmafc-lists__count { color: inherit; font-size: .75rem; font-weight: 600; font-variant-numeric: tabular-nums; opacity: .8; }
+.mmafc-page .mmafc-lists__count:empty { display: none; }
+.mmafc-page .mmafc-lists__private { display: flex; align-items: center; gap: .5rem; margin: 0; }
+.mmafc-page .mmafc-lists__label { color: var(--mmafc-muted); font-size: .8125rem; font-weight: 600; white-space: nowrap; }
+.mmafc-page .mmafc-lists__select { width: auto; min-width: 12rem; min-height: 2.25rem; padding-top: .25rem; padding-bottom: .25rem; }
+.mmafc-page .mmafc-lists__select.is-current { border-color: var(--mmafc-brand); box-shadow: 0 0 0 1px var(--mmafc-brand); }
+.mmafc-page .mmafc-stale { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1rem; }
+.mmafc-page .mmafc-stale[hidden] { display: none; }
+.mmafc-page .mmafc-stale__text { flex: 1 1 18rem; margin: 0; }
+.mmafc-page .mmafc-fill { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.mmafc-page .mmafc-fill[hidden] { display: none; }
+.mmafc-page .mmafc-fill__label { color: var(--mmafc-muted); font-size: .8125rem; font-weight: 600; }
+.mmafc-page .mmafc-button--small { min-height: 2rem; padding: .25rem .75rem; font-size: .8125rem; }
+.mmafc-page .mmafc-button:disabled { opacity: .5; cursor: not-allowed; }
+.mmafc-page .mmafc-rows--picks .mmafc-row--empty { border-style: dashed; }
+
+/* The poster panel: size, create, then download or share. */
+.mmafc-page .mmafc-poster { display: grid; gap: .75rem; margin: 1.5rem 0 0; padding: 1.25rem 0 0; border-top: 1px solid var(--mmafc-border); }
+.mmafc-page .mmafc-poster[hidden] { display: none; }
+.mmafc-page .mmafc-poster__sizes { display: flex; flex-wrap: wrap; gap: .375rem; margin: 0; padding: 0; border: 0; }
+.mmafc-page .mmafc-poster__size { position: relative; display: inline-flex; }
+.mmafc-page .mmafc-poster__size input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.mmafc-page .mmafc-poster__size span { display: inline-flex; align-items: center; min-height: 2.25rem; padding: .375rem .875rem; border: 1px solid var(--mmafc-border); border-radius: 10px; background: var(--mmafc-surface); color: var(--mmafc-secondary); font-size: .875rem; font-weight: 500; }
+.mmafc-page .mmafc-poster__size input:checked + span { border-color: var(--mmafc-brand); background: var(--mmafc-brand); color: var(--mmafc-on-brand); font-weight: 600; }
+.mmafc-page .mmafc-poster__size input:focus-visible + span { box-shadow: 0 0 0 3px var(--mmafc-ring); }
+.mmafc-page .mmafc-poster__size input:disabled, .mmafc-page .mmafc-poster__size input:disabled + span { opacity: .45; cursor: not-allowed; }
+.mmafc-page .mmafc-poster__actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.mmafc-page .mmafc-poster__preview:empty { display: none; }
+.mmafc-page .mmafc-poster__image { display: block; width: 100%; max-width: 22rem; height: auto; border: 1px solid var(--mmafc-border); border-radius: 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, .25); }
+
+/* Public profile and fan board: the rest of a list past the top ten. */
+.mmafc-page .mmafc-more { margin: .75rem 0 0; }
+.mmafc-page .mmafc-more__toggle { display: inline-flex; align-items: center; gap: .375rem; padding: .375rem 0; color: var(--mmafc-brand); font-size: .875rem; font-weight: 600; cursor: pointer; }
+.mmafc-page .mmafc-more[open] .mmafc-more__toggle { margin-bottom: .5rem; }
+.mmafc-page .mmafc-rows--compact .mmafc-row { min-height: 0; padding-top: .375rem; padding-bottom: .375rem; }
+.mmafc-page .mmafc-rows--compact .mmafc-row__meta { font-size: .75rem; }
+.mmafc-page .mmafc-board__more { margin: .75rem 0 0; color: var(--mmafc-muted); font-size: .8125rem; text-align: center; }
 @media (max-width: 520px) {
   .mmafc-page .mmafc-fightcard__pick--co .mmafc-board__score { padding-left: 0; }
   .mmafc-page .mmafc-fightcard__pick--main .mmafc-board__score { flex-basis: 100%; display: flex; align-items: center; justify-content: space-between; }
@@ -409,6 +450,8 @@
 
 /* On a phone the board becomes one block per fighter: rank and fighter on top, the numbers labelled below. */
 @media (max-width: 640px) {
+  .mmafc-page .mmafc-lists__private { flex: 1 1 100%; }
+  .mmafc-page .mmafc-lists__select { flex: 1 1 auto; min-width: 0; }
   .mmafc-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
   .mmafc-table, .mmafc-table tbody { display: block; }
   .mmafc-table tr { display: grid; grid-template-columns: 2.5rem repeat(4, minmax(0, 1fr)); gap: .5rem .5rem; padding: .875rem 1rem; border-bottom: 1px solid var(--mmafc-border); }

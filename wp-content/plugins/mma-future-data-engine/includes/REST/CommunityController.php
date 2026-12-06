@@ -17,7 +17,7 @@ use MMAF\DataEngine\Services\Community\ValidationFailed;
 
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
-/** The signed-in reader's own profile and Top 10, plus the public fan scores. No route takes a user id. */
+/** The signed-in reader's own profile and fan lists, plus the public fan scores. No route takes a user id. */
 final class CommunityController extends \WP_REST_Controller {
 	public function __construct() { $this->namespace = RestServiceProvider::NAMESPACE; $this->rest_base = 'community'; }
 
@@ -31,12 +31,18 @@ final class CommunityController extends \WP_REST_Controller {
 			array( 'methods' => \WP_REST_Server::CREATABLE, 'callback' => array( $this, 'upload_avatar' ), 'permission_callback' => array( $this, 'profile_permission' ) ),
 			array( 'methods' => \WP_REST_Server::DELETABLE, 'callback' => array( $this, 'remove_avatar' ), 'permission_callback' => array( $this, 'profile_permission' ) ),
 		) );
+		register_rest_route( $this->namespace, '/' . $this->rest_base . '/lists/(?P<board>[a-z_]+)', array(
+			array( 'methods' => \WP_REST_Server::READABLE, 'callback' => array( $this, 'fan_list' ), 'permission_callback' => array( $this, 'fan_permission' ) ),
+			array( 'methods' => \WP_REST_Server::CREATABLE, 'callback' => array( $this, 'save_fan_list' ), 'permission_callback' => array( $this, 'fan_permission' ) ),
+		) );
+		register_rest_route( $this->namespace, '/' . $this->rest_base . '/lists/(?P<board>[a-z_]+)/confirm', array( 'methods' => \WP_REST_Server::CREATABLE, 'callback' => array( $this, 'confirm_fan_list' ), 'permission_callback' => array( $this, 'fan_permission' ) ) );
+		// The route of releases before 2.26.0, kept for a tab left open across the update: it is the men's list now.
 		register_rest_route( $this->namespace, '/' . $this->rest_base . '/top-10', array(
-			array( 'methods' => \WP_REST_Server::READABLE, 'callback' => array( $this, 'top_10' ), 'permission_callback' => array( $this, 'fan_permission' ) ),
-			array( 'methods' => \WP_REST_Server::CREATABLE, 'callback' => array( $this, 'save_top_10' ), 'permission_callback' => array( $this, 'fan_permission' ) ),
+			array( 'methods' => \WP_REST_Server::READABLE, 'callback' => array( $this, 'fan_list' ), 'permission_callback' => array( $this, 'fan_permission' ) ),
+			array( 'methods' => \WP_REST_Server::CREATABLE, 'callback' => array( $this, 'save_fan_list' ), 'permission_callback' => array( $this, 'fan_permission' ) ),
 		) );
 		register_rest_route( $this->namespace, '/' . $this->rest_base . '/reputation', array( 'methods' => \WP_REST_Server::READABLE, 'callback' => array( $this, 'reputation' ), 'permission_callback' => static fn(): bool => is_user_logged_in() && Config::area_enabled( 'reputation' ) ) );
-		// Props need both areas: they are given to a Top 10.
+		// Props need both areas: they are given to a reader's rankings.
 		register_rest_route( $this->namespace, '/' . $this->rest_base . '/props', array(
 			array( 'methods' => \WP_REST_Server::READABLE, 'callback' => array( $this, 'props' ), 'permission_callback' => array( $this, 'props_permission' ) ),
 			array( 'methods' => \WP_REST_Server::CREATABLE, 'callback' => array( $this, 'give_props' ), 'permission_callback' => array( $this, 'props_write_permission' ) ),
@@ -100,16 +106,43 @@ final class CommunityController extends \WP_REST_Controller {
 
 	public function fan_permission(): bool { return is_user_logged_in() && Config::area_enabled( 'fan' ); }
 
-	public function top_10(): \WP_REST_Response { return $this->response( ( new FanLists() )->editable( get_current_user_id() ) ); }
+	/** The board in the route, or the men's list for the old `top-10` route. Null for a list that doesn't exist. */
+	private function board( \WP_REST_Request $request ): ?string {
+		$board = $request->has_param( 'board' ) ? sanitize_key( (string) $request['board'] ) : FanRanking::MALE;
+		return FanLists::is_board( $board ) ? $board : null;
+	}
 
-	public function save_top_10( \WP_REST_Request $request ) {
+	private function no_such_list(): \WP_Error {
+		return new \WP_Error( 'mmafc_not_found', 'That list doesn’t exist.', array( 'status' => 404 ) );
+	}
+
+	public function fan_list( \WP_REST_Request $request ) {
+		$board = $this->board( $request );
+		return null === $board ? $this->no_such_list() : $this->response( ( new FanLists() )->editable( get_current_user_id(), $board ) );
+	}
+
+	public function save_fan_list( \WP_REST_Request $request ) {
 		$user_id = get_current_user_id();
-		if ( ! RateLimit::allow( 'top10', $user_id, 30, 10 * MINUTE_IN_SECONDS ) ) { return $this->slow_down(); }
-		try { ( new FanLists() )->save( $user_id, $request->get_param( 'fighter_ids' ), absint( $request->get_param( 'revision' ) ) ); }
+		$board   = $this->board( $request );
+		if ( null === $board ) { return $this->no_such_list(); }
+		// A reader keeps up to fourteen lists now, so the limit is wider than for the single Top 10 it replaced.
+		if ( ! RateLimit::allow( 'top10', $user_id, 60, 10 * MINUTE_IN_SECONDS ) ) { return $this->slow_down(); }
+		try { ( new FanLists() )->save( $user_id, $board, $request->get_param( 'fighter_ids' ), absint( $request->get_param( 'revision' ) ) ); }
 		catch ( ValidationFailed $e ) { return $this->invalid( $e ); }
-		catch ( Conflict $e ) { return new \WP_Error( 'mmafc_conflict', 'Your Top 10 was changed in another tab or on another device. Reload to see the latest version.', array( 'status' => 409 ) ); }
-		catch ( \Throwable $e ) { return new \WP_Error( 'mmafc_top10_failed', 'Your Top 10 couldn’t be saved. Try again.', array( 'status' => 500 ) ); }
-		return $this->top_10();
+		catch ( Conflict $e ) { return new \WP_Error( 'mmafc_conflict', 'This list was changed in another tab or on another device. Reload to see the latest version.', array( 'status' => 409 ) ); }
+		catch ( \Throwable $e ) { return new \WP_Error( 'mmafc_top10_failed', 'Your list couldn’t be saved. Try again.', array( 'status' => 500 ) ); }
+		return $this->response( ( new FanLists() )->editable( $user_id, $board ) );
+	}
+
+	/** "Still current": a list kept unchanged for a year counts again without being edited. */
+	public function confirm_fan_list( \WP_REST_Request $request ) {
+		$user_id = get_current_user_id();
+		$board   = $this->board( $request );
+		if ( null === $board ) { return $this->no_such_list(); }
+		if ( ! RateLimit::allow( 'top10', $user_id, 60, 10 * MINUTE_IN_SECONDS ) ) { return $this->slow_down(); }
+		try { ( new FanLists() )->confirm( $user_id, $board ); }
+		catch ( ValidationFailed $e ) { return $this->invalid( $e ); }
+		return $this->response( ( new FanLists() )->editable( $user_id, $board ) );
 	}
 
 	/** The reader's own level and where their XP came from. Grants any award they earned before levels existed. */
@@ -183,7 +216,9 @@ final class CommunityController extends \WP_REST_Controller {
 	public function fan_scores( \WP_REST_Request $request ): \WP_REST_Response {
 		$ids      = array_slice( array_values( array_unique( array_filter( array_map( 'absint', explode( ',', (string) $request->get_param( 'fighter_ids' ) ) ) ) ) ), 0, 100 );
 		$ranking  = new FanRanking();
-		$response = new \WP_REST_Response( array( 'lists' => $ranking->standings()['lists'], 'scores' => (object) $ranking->scores( $ids ) ), 200 );
+		$scores   = array();
+		foreach ( $ranking->scores( $ids ) as $id => $score ) { $scores[ $id ] = array( 'points' => (float) FanRanking::format_points( (int) $score['points'] ) ) + $score; }
+		$response = new \WP_REST_Response( array( 'lists' => $ranking->lists(), 'scores' => (object) $scores ), 200 );
 		$response->header( 'Cache-Control', 'public, max-age=60' );
 		return $response;
 	}

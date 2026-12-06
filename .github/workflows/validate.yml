@@ -30,6 +30,7 @@ jobs:
           node --check wp-content/plugins/mma-future-data-engine/assets/community.js
           node --check wp-content/plugins/mma-future-data-engine/assets/community-editor.js
           node --check wp-content/plugins/mma-future-data-engine/assets/community-fan.js
+          node --check wp-content/plugins/mma-future-data-engine/assets/community-poster.js
           node --check wp-content/plugins/mma-future-data-engine/assets/community-comments.js
           node --check wp-content/plugins/mma-future-data-engine/assets/admin-calendar-linking.js
           node --check wp-content/plugins/mma-future-data-engine/assets/event-calendar.js
@@ -56,6 +57,7 @@ jobs:
           php tests/unit/public-cache.php
           php tests/unit/community-handles.php
           php tests/unit/community-fan-points.php
+          php tests/unit/community-fan-lists.php
           php tests/unit/community-levels.php
           php tests/unit/account-passwords.php
           php wp-content/plugins/mma-future-data-engine/tests/verify-formula-v14.php

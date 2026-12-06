@@ -23,14 +23,15 @@ final class CommunityPage {
 	/** What each area turns on, in the order they build on each other. */
 	private const AREA_LABELS = array(
 		'profiles' => array( 'Profili', 'Profil čitaoca, javna strana /fan/{handle}/ i tabovi naloga.' ),
-		'fan'        => array( 'Fan Top 10', 'My Top 10, prikaz Fans na rang listi i fan rang na strani borca. Traži profile.' ),
-		'reputation' => array( 'Kredibilitet i nivoi', 'XP, Scout nivoi i bedž na profilu; uz Fan Top 10 i props na liste. Traži šemu 1.21.0.' ),
+		'fan'        => array( 'Fan liste', 'My rankings (muški i ženski Top 100 koji se boduju, privatne liste po kategorijama, poster), prikaz Fans na rang listi i fan rang na strani borca. Traži profile.' ),
+		'reputation' => array( 'Kredibilitet i nivoi', 'XP, Scout nivoi i bedž na profilu; uz fan liste i props na liste. Traži šemu 1.21.0.' ),
 		'comments'   => array( 'Komentari', 'Diskusija ispod članaka, sa glasovima gore/dole i prijavom. Pišu samo čitaoci sa profilom; stari WordPress obrazac je tada zatvoren za sve osim moderatora.' ),
 	);
 	private const EXPORT_ACTION = 'mmafc_community_export';
 	private const SETTINGS_ACTION = 'mmafc_community_settings';
 	private const RECHECK_ACTION  = 'mmafc_fan_recheck';
-	/** Why a reader's Top 10 does or does not count, as FanLists::standing() names it. */
+	private const CONVERT_ACTION  = 'mmafc_fan_convert';
+	/** Why a reader's list does or does not count, as FanLists::standing() names it. */
 	private const STANDING_LABELS = array(
 		'counts'  => 'Računa se',
 		'waiting' => 'Čeka starost naloga',
@@ -40,6 +41,8 @@ final class CommunityPage {
 		'hidden'  => 'Skriven profil',
 		'shadow'  => 'Isključen iz rangiranja',
 		'recheck' => 'Sačuvana pre nego što je nalog ispunio uslove: pokrenite proveru lista',
+		'stale'   => 'Nije menjana godinu dana (ne računa se dok je vlasnik ne osveži)',
+		'private' => 'Privatna lista kategorije',
 	);
 
 	public static function register(): void {
@@ -48,6 +51,7 @@ final class CommunityPage {
 		add_action( 'admin_post_' . self::EXPORT_ACTION, array( self::class, 'export' ) );
 		add_action( 'admin_post_' . self::SETTINGS_ACTION, array( self::class, 'save_settings' ) );
 		add_action( 'admin_post_' . self::RECHECK_ACTION, array( self::class, 'recheck' ) );
+		add_action( 'admin_post_' . self::CONVERT_ACTION, array( self::class, 'convert' ) );
 	}
 
 	public static function render(): void {
@@ -57,6 +61,7 @@ final class CommunityPage {
 		if ( ! Config::feature_enabled() ) { self::render_disabled(); }
 		elseif ( ! Config::area_enabled( 'profiles' ) ) { echo '<div class="notice notice-info"><p>Profili su isključeni prekidačem ispod.</p></div>'; }
 		if ( ! empty( $_GET['mmafc_done'] ) ) { echo '<div class="notice notice-success is-dismissible"><p>Izmena je sačuvana.</p></div>'; }
+		if ( isset( $_GET['mmafc_converted'] ) ) { $left = absint( $_GET['mmafc_converted'] ); echo '<div class="notice notice-success is-dismissible"><p>' . esc_html( $left ? 'Podela starih Top 10 lista je u toku; ostalo je još ' . $left . '. Pokrenite je ponovo.' : 'Sve stare Top 10 liste su podeljene na mušku i žensku listu.' ) . '</p></div>'; }
 		if ( isset( $_GET['mmafc_rechecked'] ) ) { $changed = absint( $_GET['mmafc_rechecked'] ); echo '<div class="notice notice-success is-dismissible"><p>' . esc_html( $changed ? 'Provera lista je izmenila ' . $changed . ( 1 === $changed ? ' listu.' : ' lista.' ) : 'Provera lista: sve liste su već imale tačan status.' ) . '</p></div>'; }
 		self::render_areas();
 		self::render_settings();
@@ -80,7 +85,7 @@ final class CommunityPage {
 		$summary   = $wpdb->get_row( "SELECT COUNT(*) AS profiles, SUM(avatar_path<>'') AS photos, SUM(bio<>'') AS bios, SUM(status='hidden') AS hidden FROM {$table}", ARRAY_A ) ?: array();
 		// phpcs:enable
 		?>
-		<p>Javni profili čitalaca. Skriven profil se ne prikazuje posetiocima, a vlasnik i dalje može da ga uređuje. Profil isključen iz rangiranja ostaje javan i vlasnik ništa ne primećuje, ali se njegov Top 10 i props koje daje ne računaju.</p>
+		<p>Javni profili čitalaca. Skriven profil se ne prikazuje posetiocima, a vlasnik i dalje može da ga uređuje. Profil isključen iz rangiranja ostaje javan i vlasnik ništa ne primećuje, ali se njegove liste i props koje daje ne računaju.</p>
 		<p><a class="button" href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=' . self::EXPORT_ACTION ), self::EXPORT_ACTION ) ); ?>">Izvezi profile (CSV)</a></p>
 		<div style="display:grid;grid-template-columns:repeat(4,minmax(150px,1fr));gap:12px;max-width:960px;margin:16px 0">
 			<?php foreach ( array( 'Profila' => $summary['profiles'] ?? 0, 'Sa fotografijom' => $summary['photos'] ?? 0, 'Sa biografijom' => $summary['bios'] ?? 0, 'Skrivenih' => $summary['hidden'] ?? 0 ) as $label => $value ) : ?>
@@ -95,10 +100,10 @@ final class CommunityPage {
 			<?php if ( '' !== $search ) : ?><a class="button-link" style="margin-left:8px" href="<?php echo esc_url( self::page_url() ); ?>">Poništi</a><?php endif; ?>
 		</form>
 		<table class="widefat striped">
-			<thead><tr><th style="width:56px">Foto</th><th>Handle</th><th>Ime</th><th>Email</th><?php if ( $levels ) : ?><th>Nivo</th><?php endif; ?><th>Top 10</th><th>Status</th><th>Napravljen</th><th>Akcije</th></tr></thead>
+			<thead><tr><th style="width:56px">Foto</th><th>Handle</th><th>Ime</th><th>Email</th><?php if ( $levels ) : ?><th>Nivo</th><?php endif; ?><th>Muška lista</th><th>Ženska lista</th><th>Status</th><th>Napravljen</th><th>Akcije</th></tr></thead>
 			<tbody>
 			<?php if ( ! $rows ) : ?>
-				<tr><td colspan="<?php echo $levels ? 9 : 8; ?>"><?php echo '' !== $search ? 'Nema profila za ovu pretragu.' : 'Još nema profila.'; ?></td></tr>
+				<tr><td colspan="<?php echo $levels ? 10 : 9; ?>"><?php echo '' !== $search ? 'Nema profila za ovu pretragu.' : 'Još nema profila.'; ?></td></tr>
 			<?php endif; ?>
 			<?php $fan_lists = new FanLists(); foreach ( $rows as $row ) : $hidden = 'hidden' === $row['status']; $shadow = 'shadow' === $row['status']; ?>
 				<tr>
@@ -107,7 +112,7 @@ final class CommunityPage {
 					<td><?php echo esc_html( $row['display_name'] ); ?><?php if ( '' !== (string) $row['bio'] ) : ?><br><span class="description"><?php echo esc_html( wp_html_excerpt( (string) $row['bio'], 120, '…' ) ); ?></span><?php endif; ?></td>
 					<td><?php echo esc_html( (string) ( $row['user_email'] ?? '—' ) ); ?></td>
 					<?php if ( $levels ) : $lv = Reputation::summary( (int) $row['user_id'], $row ); ?><td><?php echo (int) $lv['level']['level']; ?> · <?php echo esc_html( $lv['level']['name'] ); ?><br><span class="description"><?php echo (int) $lv['xp']; ?> XP</span></td><?php endif; ?>
-					<td><?php self::standing_cell( $fan_lists->standing( (int) $row['user_id'], $row ) ); ?></td>
+					<?php foreach ( FanRanking::SCORING as $board ) : ?><td><?php self::standing_cell( $fan_lists->standing( (int) $row['user_id'], $board, $row ) ); ?></td><?php endforeach; ?>
 					<td><?php echo $hidden ? '<strong>Skriven</strong>' : ( $shadow ? '<strong>Isključen iz rangiranja</strong>' : 'Aktivan' ); ?></td>
 					<td><?php echo esc_html( mysql2date( 'Y-m-d', (string) $row['created_at'] ) ); ?></td>
 					<td>
@@ -129,25 +134,42 @@ final class CommunityPage {
 		echo '</div>';
 	}
 
-	/** The top of the fan ranking as it stands, with the number of lists behind it. */
+	/** The top of the men's and the women's fan ranking as they stand, with the lists behind each. */
 	private static function render_fan_ranking(): void {
+		global $wpdb;
 		$ranking   = new FanRanking();
 		$standings = $ranking->standings();
-		$top       = array_slice( $standings['rows'], 0, 20 );
-		$fighters  = $ranking->fighters( array_column( $top, 'fighter_id' ) );
-		echo '<h2>Fan ranking</h2><p>Na osnovu ' . (int) $standings['lists'] . ' lista koje se računaju (čitalac, potvrđen email, nalog stariji od ' . (int) Config::fan_min_account_hours() . 'h, profil nije skriven ni isključen).';
-		if ( $standings['waiting'] > 0 ) { echo ' Još <strong>' . (int) $standings['waiting'] . '</strong> čeka starost naloga; prva počinje da se računa ' . esc_html( self::when( (string) $standings['next_counts_at'] ) ) . '.'; }
-		echo '</p>';
+		$t         = Schema::tables();
+		echo '<h2>Fan ranking</h2><p>Poene daju samo muški i ženski Top 100. Lista se računa kada je vlasnik čitalac sa potvrđenim emailom, nalog je stariji od ' . (int) Config::fan_min_account_hours() . 'h, profil nije skriven ni isključen, i lista je sačuvana ili potvrđena u poslednjih ' . (int) FanLists::stale_days() . ' dana. Liste po kategorijama su privatne i ne boduju se.</p>';
+		$legacy = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$t['fan_lists']} WHERE board_key=%s", FanRanking::BOARD ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name only.
+		if ( $legacy > 0 ) {
+			echo '<div class="notice notice-warning inline"><p>Još <strong>' . (int) $legacy . '</strong> starih Top 10 lista čeka podelu na mušku i žensku listu. Dele se same pri sledećim posetama sajtu; dok se ne podele, ne računaju se.</p><form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="margin:0 0 8px"><input type="hidden" name="action" value="' . esc_attr( self::CONVERT_ACTION ) . '">';
+			wp_nonce_field( self::CONVERT_ACTION );
+			echo '<button class="button">Podeli stare liste sada</button></form></div>';
+		}
 		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="margin:0 0 12px"><input type="hidden" name="action" value="' . esc_attr( self::RECHECK_ACTION ) . '">';
 		wp_nonce_field( self::RECHECK_ACTION );
 		echo '<button class="button">Proveri liste ponovo</button> <span class="description">Ponovo utvrđuje koje se liste računaju (uloga i potvrđen email). Potrebno samo za liste sačuvane pre izdanja 2.23.0; posle toga se status menja sam.</span></form>';
-		echo '<table class="widefat striped" style="max-width:960px"><thead><tr><th>#</th><th>Borac</th><th>Poeni</th><th>Na listama</th><th>Prvo mesto</th></tr></thead><tbody>';
-		if ( ! $top ) { echo '<tr><td colspan="5">Još nema lista koje se računaju.</td></tr>'; }
-		foreach ( $top as $index => $row ) {
-			$name = (string) ( $fighters[ $row['fighter_id'] ]['display_name'] ?? ( 'Borac #' . $row['fighter_id'] ) );
-			echo '<tr><td>' . (int) ( $index + 1 ) . '</td><td>' . esc_html( $name ) . '</td><td>' . (int) $row['points'] . '</td><td>' . (int) $row['picks'] . '</td><td>' . (int) $row['firsts'] . '</td></tr>';
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table names and fixed board keys.
+		$private = (int) $wpdb->get_var( "SELECT COUNT(DISTINCT l.id) FROM {$t['fan_lists']} l JOIN {$t['fan_list_items']} i ON i.list_id=l.id WHERE l.board_key NOT IN ('" . FanRanking::MALE . "','" . FanRanking::FEMALE . "','" . FanRanking::BOARD . "')" );
+		echo '<p class="description">Privatnih lista po kategorijama: ' . (int) $private . '.</p>';
+		echo '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:16px;max-width:1400px">';
+		foreach ( array( FanRanking::MALE => 'Muškarci', FanRanking::FEMALE => 'Žene' ) as $board => $label ) {
+			$standing = $standings[ $board ] ?? array( 'lists' => 0, 'waiting' => 0, 'stale' => 0, 'next_counts_at' => null, 'rows' => array() );
+			$top      = array_slice( $standing['rows'], 0, 20 );
+			$fighters = $ranking->fighters( array_column( $top, 'fighter_id' ), $board );
+			echo '<div><h3>' . esc_html( $label ) . '</h3><p>Računa se <strong>' . (int) $standing['lists'] . '</strong> lista.';
+			if ( $standing['waiting'] > 0 ) { echo ' Još ' . (int) $standing['waiting'] . ' čeka starost naloga; prva počinje da se računa ' . esc_html( self::when( (string) $standing['next_counts_at'] ) ) . '.'; }
+			if ( $standing['stale'] > 0 ) { echo ' Zastarelih (ne računaju se): ' . (int) $standing['stale'] . '.'; }
+			echo '</p><table class="widefat striped"><thead><tr><th>#</th><th>Borac</th><th>Poeni</th><th>Na listama</th><th>Prvo mesto</th></tr></thead><tbody>';
+			if ( ! $top ) { echo '<tr><td colspan="5">Još nema lista koje se računaju.</td></tr>'; }
+			foreach ( $top as $index => $row ) {
+				$name = (string) ( $fighters[ $row['fighter_id'] ]['display_name'] ?? ( 'Borac #' . $row['fighter_id'] ) );
+				echo '<tr><td>' . (int) ( $index + 1 ) . '</td><td>' . esc_html( $name ) . '</td><td>' . esc_html( FanRanking::format_points( (int) $row['points'] ) ) . '</td><td>' . (int) $row['picks'] . '</td><td>' . (int) $row['firsts'] . '</td></tr>';
+			}
+			echo '</tbody></table></div>';
 		}
-		echo '</tbody></table>';
+		echo '</div>';
 	}
 
 	/**
@@ -158,13 +180,13 @@ final class CommunityPage {
 		global $wpdb;
 		$t = Schema::tables();
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table names only.
-		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT l.user_id, l.updated_at, u.user_email FROM {$t['fan_lists']} l LEFT JOIN {$t['profiles']} p ON p.user_id=l.user_id LEFT JOIN {$wpdb->users} u ON u.ID=l.user_id WHERE l.board_key=%s AND p.id IS NULL ORDER BY l.updated_at DESC LIMIT 50", FanRanking::BOARD ), ARRAY_A ) ?: array();
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT l.user_id, l.board_key, l.updated_at, u.user_email FROM {$t['fan_lists']} l LEFT JOIN {$t['profiles']} p ON p.user_id=l.user_id LEFT JOIN {$wpdb->users} u ON u.ID=l.user_id WHERE l.board_key IN (%s,%s) AND p.id IS NULL ORDER BY l.updated_at DESC LIMIT 50", FanRanking::MALE, FanRanking::FEMALE ), ARRAY_A ) ?: array();
 		if ( ! $rows ) { return; }
 		$lists = new FanLists();
-		echo '<h3>Top 10 liste naloga bez profila</h3><table class="widefat striped" style="max-width:960px"><thead><tr><th>Email</th><th>Top 10</th><th>Poslednja izmena</th></tr></thead><tbody>';
+		echo '<h3>Liste naloga bez profila</h3><table class="widefat striped" style="max-width:960px"><thead><tr><th>Email</th><th>Lista</th><th>Računa se</th><th>Poslednja izmena</th></tr></thead><tbody>';
 		foreach ( $rows as $row ) {
-			echo '<tr><td>' . esc_html( (string) ( $row['user_email'] ?? ( 'Nalog #' . (int) $row['user_id'] ) ) ) . '</td><td>';
-			self::standing_cell( $lists->standing( (int) $row['user_id'] ) );
+			echo '<tr><td>' . esc_html( (string) ( $row['user_email'] ?? ( 'Nalog #' . (int) $row['user_id'] ) ) ) . '</td><td>' . esc_html( FanLists::label( (string) $row['board_key'] ) ) . '</td><td>';
+			self::standing_cell( $lists->standing( (int) $row['user_id'], (string) $row['board_key'] ) );
 			echo '</td><td>' . esc_html( mysql2date( 'Y-m-d H:i', (string) $row['updated_at'] ) ) . '</td></tr>';
 		}
 		echo '</tbody></table>';
@@ -173,7 +195,7 @@ final class CommunityPage {
 	/** @param array{counts:bool,reason:string,from:?string} $standing */
 	private static function standing_cell( array $standing ): void {
 		$label = self::STANDING_LABELS[ $standing['reason'] ] ?? $standing['reason'];
-		if ( 'waiting' === $standing['reason'] && $standing['from'] ) { $label .= ' (od ' . self::when( $standing['from'] ) . ')'; }
+		if ( in_array( $standing['reason'], array( 'waiting', 'stale' ), true ) && $standing['from'] ) { $label .= ' (od ' . self::when( $standing['from'] ) . ')'; }
 		echo $standing['counts'] ? '<strong>' . esc_html( $label ) . '</strong>' : esc_html( $label );
 	}
 
@@ -186,7 +208,7 @@ final class CommunityPage {
 	private static function render_settings(): void {
 		$hours    = Config::fan_min_account_hours();
 		$filtered = has_filter( 'mmaf_community_fan_min_account_hours' );
-		echo '<h2>Fan Top 10</h2><form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="' . esc_attr( self::SETTINGS_ACTION ) . '">';
+		echo '<h2>Fan liste</h2><form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="' . esc_attr( self::SETTINGS_ACTION ) . '">';
 		wp_nonce_field( self::SETTINGS_ACTION );
 		echo '<p><label for="mmafc-fan-hours"><strong>Starost naloga pre nego što se lista računa</strong></label><br><input type="number" id="mmafc-fan-hours" name="fan_min_account_hours" min="0" max="720" step="1" value="' . esc_attr( (string) $hours ) . '" style="width:6em"> sati ';
 		submit_button( 'Sačuvaj', 'secondary', 'submit', false );
@@ -199,6 +221,16 @@ final class CommunityPage {
 		Config::save_fan_min_account_hours( (int) wp_unslash( $_POST['fan_min_account_hours'] ?? 24 ) );
 		FanRanking::changed();
 		wp_safe_redirect( self::page_url( array( 'mmafc_done' => 1 ) ) );
+		exit;
+	}
+
+	/** Split the remaining mixed lists of earlier releases now, instead of waiting for visits to do it. */
+	public static function convert(): void {
+		if ( ! current_user_can( Capabilities::MANAGE ) ) { wp_die( 'Forbidden', '', array( 'response' => 403 ) ); }
+		check_admin_referer( self::CONVERT_ACTION );
+		$left = ( new FanLists() )->convert_legacy( 1000 );
+		if ( 0 === $left ) { update_option( FanLists::LAYOUT_OPTION, FanLists::LAYOUT, true ); }
+		wp_safe_redirect( self::page_url( array( 'mmafc_converted' => $left ) ) );
 		exit;
 	}
 
@@ -231,7 +263,7 @@ final class CommunityPage {
 		foreach ( $raters as $row ) {
 			echo '<tr><td>' . ( null !== $row['handle'] ? '@' . esc_html( (string) $row['handle'] ) : 'Nalog #' . (int) $row['rater_user_id'] ) . ( null !== $row['status'] && 'active' !== $row['status'] ? ' <span class="description">(' . esc_html( (string) $row['status'] ) . ')</span>' : '' ) . '</td><td>' . (int) $row['given'] . '</td><td>' . (int) $row['elite'] . '</td><td>' . (int) $row['owners'] . '</td></tr>';
 		}
-		echo '</tbody></table><p class="description">Mnogo Elite ocena malom broju lista može značiti dogovor naloga. Takav nalog isključite iz rangiranja: profil ostaje, a njegove ocene i Top 10 prestaju da se računaju.</p></div></div>';
+		echo '</tbody></table><p class="description">Mnogo Elite ocena malom broju lista može značiti dogovor naloga. Takav nalog isključite iz rangiranja: profil ostaje, a njegove ocene i liste prestaju da se računaju.</p></div></div>';
 	}
 
 	/** Every profile as CSV, for Excel; cells a spreadsheet would run as a formula are neutralised. */
@@ -269,7 +301,7 @@ final class CommunityPage {
 			'accounts'         => 'Nalozi čitalaca su isključeni: zajednica traži i <code>MMAF_NOTIFICATIONS_ENABLED</code> = <code>true</code>.',
 			'filter'           => 'Isključuje je filter <code>mmaf_community_feature_enabled</code> (kod u nekom pluginu ili temi).',
 		);
-		echo '<div class="notice notice-warning"><p><strong>Zajednica je isključena, pa čitaoci ne vide ništa od nje</strong> (profil, Top 10, nivoi). Prekidači oblasti ispod počinju da važe tek kada se ovo reši:</p><ul style="list-style:disc;margin-left:20px">';
+		echo '<div class="notice notice-warning"><p><strong>Zajednica je isključena, pa čitaoci ne vide ništa od nje</strong> (profil, fan liste, nivoi). Prekidači oblasti ispod počinju da važe tek kada se ovo reši:</p><ul style="list-style:disc;margin-left:20px">';
 		foreach ( Config::disabled_reasons() as $reason ) { echo '<li>' . ( $texts[ $reason ] ?? esc_html( $reason ) ) . '</li>'; } // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- fixed markup, dynamic parts escaped above.
 		echo '</ul>';
 		if ( array_intersect( array( 'constant_missing', 'constant_value' ), Config::disabled_reasons() ) ) {

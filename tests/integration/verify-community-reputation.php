@@ -57,13 +57,13 @@ try {
 	$h = static fn( string $label ): string => 'rep' . substr( $label, 0, 4 ) . '_' . $mmafr_suffix;
 	$profiles = new Profiles();
 
-	/** A full Top 10 written straight to the tables: the list rules are verify-community-fan.php's business. */
+	/** Ten men's picks written straight to the tables: the list rules are verify-community-fan.php's business. */
 	$mmafr_list = static function ( int $user_id ) use ( $wpdb, $mmafr_tables, &$mmafr_lists ): void {
 		$now = gmdate( 'Y-m-d H:i:s' );
-		$wpdb->insert( $mmafr_tables['fan_lists'], array( 'user_id' => $user_id, 'revision' => 1, 'status' => 'active', 'created_at' => $now, 'updated_at' => $now ) );
+		$wpdb->insert( $mmafr_tables['fan_lists'], array( 'user_id' => $user_id, 'board_key' => 'male', 'revision' => 1, 'status' => 'active', 'created_at' => $now, 'updated_at' => $now ) );
 		$list_id = (int) $wpdb->insert_id;
 		$mmafr_lists[] = $list_id;
-		for ( $position = 1; $position <= FanLists::SIZE; $position++ ) { $wpdb->insert( $mmafr_tables['fan_list_items'], array( 'list_id' => $list_id, 'position' => $position, 'fighter_id' => 880000000 + $position, 'picked_at' => $now ) ); }
+		for ( $position = 1; $position <= FanLists::AWARD_SIZE; $position++ ) { $wpdb->insert( $mmafr_tables['fan_list_items'], array( 'list_id' => $list_id, 'position' => $position, 'fighter_id' => 880000000 + $position, 'picked_at' => $now ) ); }
 	};
 	$mmafr_complete = static function ( int $user_id, string $name ) use ( $profiles ): void {
 		$profiles->save( $user_id, array( 'display_name' => $name, 'bio' => 'Calls prospects early.' ) );
@@ -94,7 +94,7 @@ try {
 	assert_rep( str_contains( rep_rate( $u['owner'], $h( 'owner' ), 3 ), 'your own' ), 'A reader could give props to their own Top 10.' );
 	assert_rep( str_contains( rep_rate( $u['staff'], $h( 'owner' ), 3 ), 'Staff' ), 'A staff account could give props.' );
 	assert_rep( str_contains( rep_rate( $u['rater'], $h( 'staff' ), 3 ), 'can’t receive' ), 'A staff list could receive props.' );
-	assert_rep( str_contains( rep_rate( $u['rater'], $h( 'newcomer' ), 3 ), 'no Top 10' ), 'An empty list could receive props.' );
+	assert_rep( str_contains( rep_rate( $u['rater'], $h( 'newcomer' ), 3 ), 'no rankings' ), 'An empty list could receive props.' );
 	assert_rep( '' !== rep_rate( $u['rater'], $h( 'owner' ), 5 ) && '' !== rep_rate( $u['rater'], 'nobody_' . $mmafr_suffix, 2 ), 'An unknown value or profile was accepted.' );
 	$mmafr_age = static fn(): int => 24 * 30;
 	add_filter( 'mmaf_community_fan_min_account_hours', $mmafr_age );

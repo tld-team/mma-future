@@ -6,12 +6,13 @@ use MMAF\DataEngine\Services\Notifications\Module as Accounts;
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 /**
- * /account/profile/ and /account/top-10/ (the reader's own pages) and /fan/{handle}/ (the public profile).
+ * /account/profile/ and /account/my-rankings/ (the reader's own pages) and /fan/{handle}/ (the public profile).
+ * /account/top-10/, the editor's address before 2.26.0, redirects to /account/my-rankings/.
  * Neither has a post behind it, so this class also owns their status, caching, title and robots.
  */
 final class Routes {
 	/** Bump when the rules below change, so they are flushed once on the next request. */
-	public const REWRITE_VERSION = '2';
+	public const REWRITE_VERSION = '3';
 
 	/** View => the area that must be on for it to exist. */
 	private const VIEWS = array( 'account-profile' => 'profiles', 'account-top-10' => 'fan', 'profile' => 'profiles' );
@@ -27,7 +28,8 @@ final class Routes {
 	 */
 	public static function rewrites(): void {
 		add_rewrite_rule( '^account/profile/?$', 'index.php?mmaf_community_page=account-profile', 'top' );
-		add_rewrite_rule( '^account/top-10/?$', 'index.php?mmaf_community_page=account-top-10', 'top' );
+		add_rewrite_rule( '^account/my-rankings/?$', 'index.php?mmaf_community_page=account-top-10', 'top' );
+		add_rewrite_rule( '^account/top-10/?$', 'index.php?mmaf_community_page=account-top-10&mmaf_community_moved=1', 'top' );
 		add_rewrite_rule( '^fan/([A-Za-z0-9_]{' . Handles::MIN . ',' . Handles::MAX . '})/?$', 'index.php?mmaf_community_page=profile&mmaf_community_handle=$matches[1]', 'top' );
 	}
 
@@ -40,6 +42,7 @@ final class Routes {
 	public static function query_vars( array $vars ): array {
 		$vars[] = 'mmaf_community_page';
 		$vars[] = 'mmaf_community_handle';
+		$vars[] = 'mmaf_community_moved';
 		return $vars;
 	}
 
@@ -63,7 +66,8 @@ final class Routes {
 		self::no_cache();
 		if ( ! Config::area_enabled( self::VIEWS[ $view ] ) ) { self::not_found(); return; }
 		if ( 'profile' !== $view ) {
-			$own = 'account-top-10' === $view ? '/account/top-10/' : '/account/profile/';
+			if ( '' !== (string) get_query_var( 'mmaf_community_moved' ) ) { wp_safe_redirect( FanBoard::editor_url(), 301 ); exit; }
+			$own = 'account-top-10' === $view ? '/account/my-rankings/' : '/account/profile/';
 			if ( ! is_user_logged_in() ) { wp_safe_redirect( Accounts::login_url( array( 'return_to' => home_url( $own ) ) ) ); exit; }
 			return;
 		}
@@ -100,7 +104,7 @@ final class Routes {
 		$view = self::view();
 		if ( '' === $view || self::$missing ) { return ''; }
 		if ( 'account-profile' === $view ) { return 'Your profile'; }
-		if ( 'account-top-10' === $view ) { return 'My Top 10'; }
+		if ( 'account-top-10' === $view ) { return 'My rankings'; }
 		$row = self::public_profile();
 		if ( ! $row ) { return ''; }
 		$name = '' !== (string) $row['display_name'] ? (string) $row['display_name'] : (string) $row['handle'];
