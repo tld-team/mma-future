@@ -48,15 +48,30 @@ get_header();
 				<div class="mmafc-editor__head">
 					<h2 class="mmafc-editor__title" id="mmafc-picks-title" data-mmafc-list-title>Men’s Top <?php echo (int) FanLists::SIZE; ?></h2>
 					<p class="mmafc-editor__total" data-mmafc-total></p>
+					<button type="button" class="mmafc-button mmafc-button--secondary mmafc-poster__open" data-mmafc-poster-open aria-controls="mmafc-poster" aria-expanded="false" hidden>Share as image</button>
 				</div>
 				<ol class="mmafc-rows mmafc-rows--picks" data-mmafc-picks aria-describedby="mmafc-picks-help"></ol>
 				<p class="mmafc-hint" id="mmafc-picks-help">Drag a fighter by the handle, or use the arrows. With a keyboard, focus a handle and press the up and down arrow keys; Page Up and Page Down move ten places, Home and End to the top or the bottom.</p>
-				<div class="mmafc-fill" data-mmafc-fill hidden>
-					<span class="mmafc-fill__label" data-mmafc-fill-label>Start from the official order:</span>
-					<?php foreach ( array( 10, 30, 50, 100 ) as $mmafc_n ) : ?>
-						<button type="button" class="mmafc-button mmafc-button--secondary mmafc-button--small" data-mmafc-fill-to="<?php echo (int) $mmafc_n; ?>">Top <?php echo (int) $mmafc_n; ?></button>
-					<?php endforeach; ?>
-				</div>
+				<section class="mmafc-poster" id="mmafc-poster" data-mmafc-poster aria-labelledby="mmafc-poster-title" hidden>
+					<div class="mmafc-editor__head">
+						<h3 class="mmafc-editor__title" id="mmafc-poster-title">Share as an image</h3>
+					</div>
+					<p class="mmafc-hint">A picture of your saved list to post or send, marked as your personal fan ranking with the date it was made.</p>
+					<fieldset class="mmafc-poster__sizes">
+						<legend class="mmafc-visually-hidden">How many fighters</legend>
+						<?php foreach ( array( '10' => 'Top 10', '30' => 'Top 30', '50' => 'Top 50', 'all' => 'Whole list' ) as $mmafc_value => $mmafc_label ) : ?>
+							<label class="mmafc-poster__size"><input type="radio" name="mmafc-poster-size" value="<?php echo esc_attr( $mmafc_value ); ?>" data-mmafc-poster-size<?php checked( '10', $mmafc_value ); ?>> <span data-mmafc-poster-size-label><?php echo esc_html( $mmafc_label ); ?></span></label>
+						<?php endforeach; ?>
+					</fieldset>
+					<div class="mmafc-poster__actions">
+						<button type="button" class="mmafc-button" data-mmafc-poster-make>Create image</button>
+						<button type="button" class="mmafc-button mmafc-button--secondary" data-mmafc-poster-png hidden>Download PNG</button>
+						<button type="button" class="mmafc-button mmafc-button--secondary" data-mmafc-poster-jpg hidden>Download JPG</button>
+						<button type="button" class="mmafc-button mmafc-button--quiet" data-mmafc-poster-share hidden>Share</button>
+					</div>
+					<p class="mmafc-status" data-mmafc-poster-status role="status" aria-live="polite"></p>
+					<div class="mmafc-poster__preview" data-mmafc-poster-preview></div>
+				</section>
 			</section>
 
 			<section class="mmafc-editor__zone mmafc-editor__zone--field" data-mmafc-field-zone aria-labelledby="mmafc-field-title">
@@ -82,27 +97,6 @@ get_header();
 				</div>
 				<p class="mmafc-status" data-mmafc-share-status role="status" aria-live="polite"></p>
 			</div>
-
-			<section class="mmafc-poster" data-mmafc-poster aria-labelledby="mmafc-poster-title" hidden>
-				<div class="mmafc-editor__head">
-					<h2 class="mmafc-editor__title" id="mmafc-poster-title">Share as an image</h2>
-				</div>
-				<p class="mmafc-hint">A picture of your saved list to post or send, marked as your personal fan ranking with the date it was made.</p>
-				<fieldset class="mmafc-poster__sizes">
-					<legend class="mmafc-visually-hidden">How many fighters</legend>
-					<?php foreach ( array( '10' => 'Top 10', '30' => 'Top 30', '50' => 'Top 50', 'all' => 'Whole list' ) as $mmafc_value => $mmafc_label ) : ?>
-						<label class="mmafc-poster__size"><input type="radio" name="mmafc-poster-size" value="<?php echo esc_attr( $mmafc_value ); ?>" data-mmafc-poster-size<?php checked( '10', $mmafc_value ); ?>> <span data-mmafc-poster-size-label><?php echo esc_html( $mmafc_label ); ?></span></label>
-					<?php endforeach; ?>
-				</fieldset>
-				<div class="mmafc-poster__actions">
-					<button type="button" class="mmafc-button" data-mmafc-poster-make>Create image</button>
-					<button type="button" class="mmafc-button mmafc-button--secondary" data-mmafc-poster-png hidden>Download PNG</button>
-					<button type="button" class="mmafc-button mmafc-button--secondary" data-mmafc-poster-jpg hidden>Download JPG</button>
-					<button type="button" class="mmafc-button mmafc-button--quiet" data-mmafc-poster-share hidden>Share</button>
-				</div>
-				<p class="mmafc-status" data-mmafc-poster-status role="status" aria-live="polite"></p>
-				<div class="mmafc-poster__preview" data-mmafc-poster-preview></div>
-			</section>
 
 			<div class="mmafc-savebar">
 				<p class="mmafc-savebar__status" data-mmafc-save-status role="status" aria-live="polite"></p>

@@ -412,15 +412,13 @@
 .mmafc-page .mmafc-stale { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1rem; }
 .mmafc-page .mmafc-stale[hidden] { display: none; }
 .mmafc-page .mmafc-stale__text { flex: 1 1 18rem; margin: 0; }
-.mmafc-page .mmafc-fill { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
-.mmafc-page .mmafc-fill[hidden] { display: none; }
-.mmafc-page .mmafc-fill__label { color: var(--mmafc-muted); font-size: .8125rem; font-weight: 600; }
-.mmafc-page .mmafc-button--small { min-height: 2rem; padding: .25rem .75rem; font-size: .8125rem; }
 .mmafc-page .mmafc-button:disabled { opacity: .5; cursor: not-allowed; }
 .mmafc-page .mmafc-rows--picks .mmafc-row--empty { border-style: dashed; }
 
 /* The poster panel: size, create, then download or share. */
-.mmafc-page .mmafc-poster { display: grid; gap: .75rem; margin: 1.5rem 0 0; padding: 1.25rem 0 0; border-top: 1px solid var(--mmafc-border); }
+.mmafc-page .mmafc-poster { display: grid; gap: .75rem; margin: .5rem 0 0; padding: 1rem; border: 1px solid var(--mmafc-border); border-radius: 12px; background: var(--mmafc-raised); }
+.mmafc-page .mmafc-poster__open { margin-left: auto; }
+.mmafc-page .mmafc-poster__open[aria-expanded="true"] { border-color: var(--mmafc-brand); color: var(--mmafc-brand); }
 .mmafc-page .mmafc-poster[hidden] { display: none; }
 .mmafc-page .mmafc-poster__sizes { display: flex; flex-wrap: wrap; gap: .375rem; margin: 0; padding: 0; border: 0; }
 .mmafc-page .mmafc-poster__size { position: relative; display: inline-flex; }
