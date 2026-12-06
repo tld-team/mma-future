@@ -17,7 +17,8 @@ namespace {
 	function get_userdata( $id ) { return (object) array( 'user_email' => 'reader@example.test' ); }
 	function get_theme_mod( $name ) { return 0; }
 	function get_template_directory() { return '/nowhere'; }
-	function apply_filters( $hook, $value ) { return $value; }
+	function apply_filters( $hook, $value ) { return 'mmaf_calendar_page_url' === $hook ? 'https://example.test/calendar/' : $value; }
+	function add_query_arg( array $args, string $url ) { return $url . '?' . http_build_query( $args ); }
 	function wp_get_attachment_image_url( $id, $size ) { return ''; }
 	function get_option( $name, $default = false ) { return 'mmaf_db_version' === $name ? '1.19.0' : $default; }
 	function wp_json_encode( $value ) { return json_encode( $value ); }
@@ -39,6 +40,8 @@ namespace MMAF\DataEngine\Services\Notifications {
 		public function action_url( string $purpose, string $token ): string { return 'https://example.test/notification-action/?purpose=' . $purpose; }
 	}
 	final class Schema { public static function tables(): array { return array( 'changes' => 'changes', 'reminders' => 'reminders' ); } }
+	require MMAF_PLUGIN_DIR . 'includes/Services/Upcoming/CalendarService.php';
+	require MMAF_PLUGIN_DIR . 'includes/Services/Upcoming/Links.php';
 	require MMAF_PLUGIN_DIR . 'includes/Services/Notifications/Reminders.php';
 	require MMAF_PLUGIN_DIR . 'includes/Services/Notifications/EmailComposer.php';
 	require MMAF_PLUGIN_DIR . 'includes/Services/Notifications/EventChanges.php';
@@ -80,15 +83,24 @@ namespace {
 	// One fight.
 	$mail = $compose( array( 11 ), array( $item( $march, 'new_bout', 101, $alpha, $beta ) ) );
 	email_check( 'New fight announced: Alpha One vs Beta Two' === $mail['subject'], 'One new fight is named in the subject' );
-	email_check( str_starts_with( $mail['preheader'], 'Fixture Night 1 · ' ) && str_contains( $mail['preheader'], '19:00 CET' ), 'One fight previews the event and its start in the reader\'s timezone' );
-	email_check( str_contains( $mail['html'], '<a href="https://example.test/calendar/" style="color:#0f172a;text-decoration:none;">Fixture Night 1</a>' ), 'The event title opens the calendar' );
-	email_check( 1 === substr_count( $mail['html'], 'Remind me 24h before' ), 'An announced fight offers its reminder' );
+	email_check( str_starts_with( $mail['preheader'], 'Fixture Night 1 · ' ) && str_contains( $mail['preheader'], "19:00\u{00A0}CET" ), 'One fight previews the event and its start in the reader\'s timezone' );
+	$event_link = 'https://example.test/calendar/?calendar_month=' . $year . '-03&amp;calendar_date=' . $year . '-03-13&amp;calendar_tz=Europe%2FBelgrade&amp;calendar_event=1#mmaf-event-1';
+	email_check( str_contains( $mail['html'], '<a href="' . $event_link . '" style="color:#0047a8;text-decoration:none;">Fixture Night 1</a>' ), 'The event title opens that event on the calendar, in the reader\'s time zone' );
+	email_check( 1 === substr_count( $mail['html'], 'Remind me 24h before' ) && 1 === substr_count( $mail['html'], 'bgcolor="#0047a8"' ), 'One fight has one main button: its reminder' );
+	email_check( str_contains( $mail['html'], 'View event and full card&nbsp;&rarr;' ) && str_contains( $mail['text'], 'View event and full card: https://example.test/calendar/?calendar_month=' ) && ! str_contains( $mail['html'], 'Open the fight calendar' ), 'One fight links to its event, not to the whole calendar' );
+	email_check( str_contains( $mail['html'], '>Mar</div>' ) && str_contains( $mail['html'], '>13</div>' ), 'The date sheet shows the month and day' );
+	email_check( str_contains( $mail['html'], '>Alpha One vs Beta Two</h1>' ) && str_contains( $mail['html'], '>New fight</div>' ), 'One fight: the matchup is the headline, the news is the label above it' );
+	email_check( str_contains( $mail['html'], 'href="https://example.test/fighter/11/"' ) && str_contains( $mail['html'], 'You follow' ), 'Both fighters link to their profiles and the followed one is marked' );
+	$late = $compose( array( 11 ), array( $item( $event( 4, 'Late Night', "$year-04-10", "$year-04-10 23:30:00" ), 'new_bout', 401, $alpha, $beta ) ) );
+	email_check( str_contains( $late['html'], 'calendar_date=' . $year . '-04-11&amp;' ) && str_contains( $late['html'], '>11</div>' ), 'A late start is dated on the reader\'s own calendar day' );
 
 	// Several fights.
 	$several = array( $item( $march, 'new_bout', 101, $alpha, $beta ), $item( $april, 'new_bout', 201, $gamma, $delta ), $item( $april, 'new_bout', 202, $eps, $zeta ), $item( $may, 'new_bout', 301, $eta, $theta ) );
 	$mail    = $compose( array( 11, 13, 15, 17 ), $several );
 	email_check( 'Alpha One, Gamma Three and 2 more have new fights' === $mail['subject'], 'Several new fights name the followed fighters in the subject' );
 	email_check( str_contains( $mail['html'], '4 new fights for fighters you follow' ), 'The headline keeps the count' );
+	email_check( 4 === substr_count( $mail['html'], '>Remind me</a>' ) && 0 === substr_count( $mail['html'], 'bgcolor="#0047a8"' ) && 3 === substr_count( $mail['html'], 'View event and full card' ), 'Several fights: one compact row each, a small reminder button, a link per event' );
+	email_check( str_contains( $mail['html'], 'Open the fight calendar&nbsp;&rarr;' ) && str_contains( $mail['text'], 'Open the fight calendar: https://example.test/calendar/' ), 'Several fights also link to the whole calendar' );
 	email_check( 'Alpha One vs Beta Two (Mar 13) · Gamma Three vs Delta Four (Apr 10) · Epsilon Five vs Zeta Six (Apr 10) · +1 more' === $mail['preheader'], 'Several fights preview each matchup with its date' );
 	$mail = $compose( array( 11, 13, 15 ), array_slice( $several, 0, 3 ) );
 	email_check( 'Alpha One, Gamma Three and Epsilon Five have new fights' === $mail['subject'], 'Three followed fighters are all named' );
@@ -127,6 +139,7 @@ namespace {
 
 	// Cancellations and postponements go only to readers who asked for that fight's reminder, and say so.
 	email_check( str_contains( $gone['html'], 'You asked for a reminder about this fight, but it has been cancelled. No reminder will be sent.' ) && str_contains( $gone['html'], 'because you asked for a reminder about this fight on MMA Future.' ) && ! str_contains( $gone['html'], 'because you follow' ), 'A cancellation explains it is sent because of the reminder' );
+	email_check( 0 === substr_count( $gone['html'], 'bgcolor="#0047a8"' ) && str_contains( $gone['html'], '>View event and full card</a>' ), 'Without a reminder to offer, the main action is the event link' );
 	$paused = $compose( array(), array( $item( $event( 1, 'Fixture Night 1', "$year-03-13", "$year-03-13 18:00:00", 'postponed' ), 'postponed', 101, $alpha, $beta ) ) );
 	email_check( 'Postponed: Alpha One vs Beta Two' === $paused['subject'] && str_contains( $paused['html'], 'Your reminder stays on and will follow the new date once it is set.' ), 'A postponement says the reminder follows the new date' );
 	$both_off = $compose( array(), array( $item( $event( 1, 'Fixture Night 1', "$year-03-13", "$year-03-13 18:00:00", 'cancelled' ), 'cancelled', 101, $alpha, $beta ), $item( $event( 3, 'Fixture Night 3', "$year-05-08", "$year-05-08 18:00:00", 'postponed' ), 'postponed', 301, $gamma, $theta ) ) );

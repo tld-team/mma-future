@@ -92,7 +92,7 @@ final class EventChanges {
 			'bout_id' => (int) ( $bout['id'] ?? 0 ), 'bout_stable_id' => (string) ( $bout['stable_id'] ?? '' ), 'bout_status' => (string) ( $bout['status'] ?? '' ), 'bout_hidden' => (int) ( $bout['hidden'] ?? 0 ),
 			'fighter_a_id' => (int) ( $bout['fighter_a_id'] ?? 0 ), 'fighter_a_name' => (string) ( $bout['fighter_a_name'] ?? '' ),
 			'fighter_b_id' => (int) ( $bout['fighter_b_id'] ?? 0 ), 'fighter_b_name' => (string) ( $bout['fighter_b_name'] ?? '' ),
-			'calendar_url' => home_url( '/calendar/' ),
+			'calendar_url' => \MMAF\DataEngine\Services\Upcoming\Links::page_url(),
 			// Display-only fields for the email; deliberately absent from meaningful(), so they never create a change.
 			'venue' => (string) ( $event['venue'] ?? '' ), 'location' => (string) ( $event['location'] ?? '' ),
 			'weight_class' => (string) ( $bout['weight_class'] ?? '' ), 'bout_order' => (int) ( $bout['bout_order'] ?? 0 ),

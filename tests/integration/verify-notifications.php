@@ -46,7 +46,7 @@ try {
 	assert_notifications(null!==$first_mail&&'New fight announced: Fixture Alpha vs Fixture Beta'===$first_mail['subject'],'A single announced fight is not named in the subject.');
 	assert_notifications(str_contains($first_mail['html'],'Notification Fixture')&&str_contains($first_mail['html'],'Fixture MMA')&&str_contains($first_mail['html'],'You follow'),'The email does not summarise the event and the followed fighter.');
 	assert_notifications(str_contains($first_mail['html'],'purpose=reminder')&&str_contains($first_mail['html'],'Remind me the day before'),'The announcement has no reminder call to action.');
-	assert_notifications(str_contains($first_mail['html'],'new on MMA Future')&&str_contains($first_mail['html'],esc_url(home_url('/'))),'The announcement has no call to action back to the site.');
+	assert_notifications(str_contains($first_mail['html'],'calendar_event='.$event_id.'#mmaf-event-'.$event_id)&&str_contains($first_mail['text'],'View event and full card: '),'The announcement does not link to its event on the calendar.');
 	assert_notifications(str_contains($first_mail['html'],'purpose=unsubscribe')&&str_contains($first_mail['text'],'Unsubscribe: ')&&2===count($first_mail['headers']),'The email lost its unsubscribe link or one-click headers.');
 	$preview_items=$wpdb->get_results($wpdb->prepare("SELECT * FROM {$n['items']} WHERE user_id=%d",$user_ids[0]),ARRAY_A);$tokens_before=(int)$wpdb->get_var("SELECT COUNT(*) FROM {$n['tokens']}");$preview=(new EmailComposer())->compose($user_ids[0],$preview_items,true);
 	assert_notifications($tokens_before===(int)$wpdb->get_var("SELECT COUNT(*) FROM {$n['tokens']}")&&!str_contains($preview['html'],'token=')&&array()===$preview['headers'],'An admin preview issued secure action links.');

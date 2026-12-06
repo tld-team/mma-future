@@ -2,6 +2,7 @@
 namespace MMAF\DataEngine\Services\Notifications;
 
 use MMAF\DataEngine\REST\AbstractRestController;
+use MMAF\DataEngine\Services\Upcoming\Links;
 
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
@@ -73,7 +74,10 @@ final class EmailComposer {
 				// A cancelled or postponed event must not read as if its date still stands.
 				'state'        => $state,
 				'state_label'  => array( 'cancelled' => 'Event cancelled', 'postponed' => 'Postponed · new date to be confirmed' )[ $state ] ?? '',
-				'calendar_url' => (string) ( $e['calendar_url'] ?? '' ) ?: home_url( '/calendar/' ),
+				// Opens this event's day on the calendar in the reader's time zone, with the event's card open. Built at send time, so items queued earlier get it too.
+				'url'          => Links::event_url( $e, $zone ),
+				'month'        => $this->sheet( $e, $zone, 'M' ),
+				'day'          => $this->sheet( $e, $zone, 'j' ),
 				'bouts'        => $bouts,
 			);
 		}
@@ -83,18 +87,22 @@ final class EmailComposer {
 		$only_off       = $kinds && ! array_diff( array_keys( $kinds ), array( 'cancelled', 'postponed' ) );
 		$names          = array_keys( $followed_names );
 		$copy           = $this->copy( array_keys( $kinds ), $matchups, $names );
+		// One fight: the matchup is the headline and the fight gets the full layout. Several: one compact row per fight.
+		$single         = 1 === count( $matchups );
+		if ( $single ) { $copy['headline'] = $matchups[0]; }
 		$model          = array(
 			'subject'         => $copy['subject'],
 			'preheader'       => $this->preheader( $events, $glance ),
-			'eyebrow'         => $only_reminders ? 'Fight reminder' : 'Fight alert',
+			'eyebrow'         => $this->eyebrow( array_keys( $kinds ), $single ),
+			'single'          => $single,
+			// What happened is in the eyebrow when every fight is the same kind of news; mixed emails label each fight.
+			'show_labels'     => ! $only_reminders && array( 'new_bout' ) !== array_keys( $kinds ),
 			'headline'        => $copy['headline'],
 			'intro'           => $copy['intro'],
 			'events'          => $events,
 			'logo_url'        => self::logo_url(),
 			'home_url'        => home_url( '/' ),
-			'site_text'       => $only_reminders ? 'See the full card and what else is coming up.' : 'Rankings, fighter profiles and the fight calendar are updated as results come in.',
-			'site_label'      => $only_reminders ? 'Open the fight calendar' : "See what's new on MMA Future",
-			'site_url'        => $only_reminders && $events ? $events[0]['calendar_url'] : home_url( '/' ),
+			'calendar_url'    => Links::page_url(),
 			'reason'          => $only_off ? 'You are receiving this because you asked for a reminder about ' . ( 1 === count( $matchups ) ? 'this fight' : 'these fights' ) . ' on MMA Future.' : ( $names ? 'You are receiving this because you follow ' . self::sentence_list( $names ) . ' on MMA Future.' : 'You are receiving this because you follow fighters on MMA Future.' ),
 			'account_url'     => $account,
 			'unsubscribe_url' => $preview ? $account : $tokens->action_url( 'unsubscribe', $tokens->issue( 'unsubscribe', $user_id, $email, array(), YEAR_IN_SECONDS ) ),
@@ -102,6 +110,20 @@ final class EmailComposer {
 
 		$headers = $preview ? array() : array( 'List-Unsubscribe: <' . $model['unsubscribe_url'] . '>', 'List-Unsubscribe-Post: List-Unsubscribe=One-Click' );
 		return array( 'subject' => $model['subject'], 'html' => self::render( $model ), 'text' => $this->text( $model ), 'headers' => $headers );
+	}
+
+	/** The small label above the headline: what kind of news this is. */
+	private function eyebrow( array $kinds, bool $single ): string {
+		if ( array( 'reminder' ) === $kinds ) { return $single ? 'Fight reminder' : 'Fight reminders'; }
+		if ( array( 'new_bout' ) === $kinds ) { return $single ? 'New fight' : 'New fights'; }
+		if ( 1 === count( $kinds ) ) { return self::kind_label( $kinds[0] ); }
+		return $single ? 'Fight update' : 'Fight updates';
+	}
+
+	/** Month or day for the date sheet beside the event title, in the reader's time zone when the start is known. */
+	private function sheet( array $p, string $zone, string $format ): string {
+		if ( ! empty( $p['event_datetime_utc'] ) ) { return ( new \DateTimeImmutable( (string) $p['event_datetime_utc'], new \DateTimeZone( 'UTC' ) ) )->setTimezone( new \DateTimeZone( $zone ) )->format( $format ); }
+		return empty( $p['event_date'] ) ? ( 'M' === $format ? 'TBC' : '–' ) : ( new \DateTimeImmutable( (string) $p['event_date'], new \DateTimeZone( 'UTC' ) ) )->format( $format );
 	}
 
 	/** Subject, headline and opening line for the mix of updates in this email. */
@@ -221,8 +243,9 @@ final class EmailComposer {
 
 	private function date_label( array $p, string $zone ): string {
 		if ( ! empty( $p['event_datetime_utc'] ) ) {
-			$dt = new \DateTimeImmutable( (string) $p['event_datetime_utc'], new \DateTimeZone( 'UTC' ) );
-			return $dt->setTimezone( new \DateTimeZone( $zone ) )->format( 'l, F j, Y · H:i T' );
+			$local = ( new \DateTimeImmutable( (string) $p['event_datetime_utc'], new \DateTimeZone( 'UTC' ) ) )->setTimezone( new \DateTimeZone( $zone ) );
+			// A no-break space keeps the zone on the same line as the time on a narrow screen.
+			return $local->format( 'l, F j, Y · H:i' ) . "\u{00A0}" . $local->format( 'T' );
 		}
 		if ( empty( $p['event_date'] ) ) { return 'Date to be confirmed'; }
 		return ( new \DateTimeImmutable( (string) $p['event_date'], new \DateTimeZone( 'UTC' ) ) )->format( 'l, F j, Y' ) . ' · start time to be confirmed';
@@ -246,9 +269,10 @@ final class EmailComposer {
 				if ( $bout['note'] ) { $text .= $bout['note'] . "\n"; }
 				if ( $bout['remind_url'] ) { $text .= $bout['remind_label'] . ': ' . $bout['remind_url'] . "\n"; }
 			}
-			$text .= "\n";
+			$text .= "\nView event and full card: " . $event['url'] . "\n\n";
 		}
-		$text .= $m['site_label'] . ': ' . $m['site_url'] . "\n\n" . $m['reason'] . "\nManage notifications: " . $m['account_url'] . "\nUnsubscribe: " . $m['unsubscribe_url'];
+		if ( ! $m['single'] ) { $text .= 'Open the fight calendar: ' . $m['calendar_url'] . "\n\n"; }
+		$text .= $m['reason'] . "\nManage notifications: " . $m['account_url'] . "\nUnsubscribe: " . $m['unsubscribe_url'];
 		return $text;
 	}
 
