@@ -54,7 +54,7 @@ Readers sign in at `/login/` and register at `/register/` with Google or with **
 
 The scripts read the session (`admin-ajax.php?action=mmaf_notification_session`) with a **GET**, so a running import, which holds the write guard for admin POSTs whose action starts with `mmaf_`, cannot hold it up.
 
-REST, for signed-out visitors: `POST notifications/auth/register`, `auth/login`, `auth/password/forgot`. For the signed-in reader: `POST notifications/password-link`. The two confirmation forms post to `admin-post.php` as `mmafc_register_confirm` and `mmafc_password_reset`. They are deliberately not named `mmaf_…`: admin POSTs with that prefix pass through the canonical write guard and are refused while an import or calculation runs.
+REST, for signed-out visitors: `POST notifications/auth/register`, `auth/login`, `auth/password/forgot`. For the signed-in reader: `POST notifications/password-link`. The confirmation forms post to `admin-post.php` as `mmafc_register_confirm`, `mmafc_password_reset` and, for the "Remind me" and "Unsubscribe" links in sports email, `mmafc_token_action`. They are deliberately not named `mmaf_…`: admin POSTs with that prefix pass through the canonical write guard and are refused while an import or calculation runs.
 
 ### When an account email does not arrive
 

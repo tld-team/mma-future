@@ -142,5 +142,23 @@ namespace {
 	$expected = hash( 'sha256', implode( '|', array( 'schedule_changed', 'fixture', json_encode( array_intersect_key( $payload, array_flip( array( 'kind','event_date','event_datetime_utc','event_status','bout_status','fighter_a_id','fighter_b_id','fighter_a_name','fighter_b_name' ) ) ) ) ) ) );
 	email_check( $expected === ( $row[3] ?? '' ), 'The earlier state is not part of the change fingerprint' );
 
+	// A reader confirming "Remind me" or "Unsubscribe" from an email must not be refused because an import or calculation is running.
+	require MMAF_PLUGIN_DIR . 'includes/Services/RegularImport/ImportException.php';
+	require MMAF_PLUGIN_DIR . 'includes/Services/RegularImport/WriteGuard.php';
+	function sanitize_key( $key ) { return preg_replace( '/[^a-z0-9_\-]/', '', strtolower( (string) $key ) ); }
+	function wp_die( $message ) { throw new RuntimeException( 'wp_die: ' . $message ); }
+	$operations = sys_get_temp_dir() . '/mmaf-guard-' . bin2hex( random_bytes( 4 ) );
+	mkdir( $operations );
+	touch( $operations . '/maintenance.flag' );
+	define( 'MMAF_OPERATIONS_DIR', $operations );
+	$guarded = static function ( string $action ): bool {
+		$_SERVER['REQUEST_METHOD'] = 'POST'; $_GET = array(); $_REQUEST = array( 'action' => $action );
+		try { \MMAF\DataEngine\Services\RegularImport\WriteGuard::adminGuard(); return false; } catch ( RuntimeException $e ) { return str_starts_with( $e->getMessage(), 'wp_die: ' ); }
+	};
+	$form = (string) file_get_contents( MMAF_PLUGIN_DIR . 'templates/notifications-page.php' );
+	email_check( str_contains( $form, 'name="action" value="mmafc_token_action"' ) && ! str_contains( $form, 'value="mmaf_token_action"' ), 'The email confirmation form posts the mmafc_ action' );
+	email_check( ! $guarded( 'mmafc_token_action' ) && $guarded( 'mmaf_token_action' ), 'The write guard lets the reader\'s confirmation through while writes are held' );
+	unlink( $operations . '/maintenance.flag' ); rmdir( $operations );
+
 	echo "Notification email copy is consistent.\n";
 }
