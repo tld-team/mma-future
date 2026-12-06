@@ -4,7 +4,7 @@ namespace MMAF\DataEngine\Services\Community;
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 /**
- * Credibility. A reader's points are their one-off awards (a complete profile, a first full Top 10) plus the props other
+ * Credibility. A reader's points are their one-off awards (a complete profile, a first ten ranked fighters) plus the props other
  * readers gave their list, never below zero, cached in `mmaf_profiles.rep_points`. Tenure is added when read, so it
  * needs no scheduled job. Recalculating is one query per reader and always starts from the stored facts, so the cache
  * cannot drift.
@@ -24,7 +24,8 @@ final class Reputation {
 		if ( $user_id < 1 || ! Config::area_enabled( 'reputation' ) || ! Config::is_reader( $user_id ) ) { return; }
 		$row = ( new Profiles() )->find_by_user( $user_id );
 		if ( $row && self::profile_complete( $row ) ) { self::award( $user_id, 'profile', 'profile_complete', self::PROFILE_POINTS ); }
-		if ( count( ( new FanLists() )->fighter_ids( $user_id ) ) >= FanLists::SIZE ) { self::award( $user_id, 'top10', 'top10_complete', self::TOP10_POINTS ); }
+		// Ten fighters on the men's or the women's list: the award kept its name from the days of the Top 10.
+		if ( ( new FanLists() )->longest_scoring( $user_id ) >= FanLists::AWARD_SIZE ) { self::award( $user_id, 'top10', 'top10_complete', self::TOP10_POINTS ); }
 		self::recalculate( $user_id );
 	}
 

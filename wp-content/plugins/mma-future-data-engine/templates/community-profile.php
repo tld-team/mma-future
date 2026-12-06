@@ -5,6 +5,7 @@ use MMAF\DataEngine\Services\Community\Badge;
 use MMAF\DataEngine\Services\Community\Config;
 use MMAF\DataEngine\Services\Community\FanBoard;
 use MMAF\DataEngine\Services\Community\FanLists;
+use MMAF\DataEngine\Services\Community\FanRanking;
 use MMAF\DataEngine\Services\Community\Levels;
 use MMAF\DataEngine\Services\Community\Profiles;
 use MMAF\DataEngine\Services\Community\Ratings;
@@ -16,7 +17,13 @@ use MMAF\DataEngine\Services\Community\Routes;
 $mmafc_row   = (array) Routes::public_profile();
 $mmafc_view  = ( new Profiles() )->present( $mmafc_row );
 $mmafc_fan   = Config::area_enabled( 'fan' );
-$mmafc_picks = $mmafc_fan ? ( new FanLists() )->items( (int) $mmafc_row['user_id'] ) : array();
+// The two lists that score are public; division lists are private and never loaded here.
+$mmafc_lists = array();
+foreach ( $mmafc_fan ? FanRanking::SCORING : array() as $mmafc_board ) {
+	$mmafc_items = ( new FanLists() )->items( (int) $mmafc_row['user_id'], $mmafc_board );
+	if ( $mmafc_items ) { $mmafc_lists[ $mmafc_board ] = $mmafc_items; }
+}
+$mmafc_picks = (bool) $mmafc_lists;
 $mmafc_rep   = Config::area_enabled( 'reputation' ) && Config::is_reader( (int) $mmafc_row['user_id'] ) ? Reputation::summary( (int) $mmafc_row['user_id'], $mmafc_row )['level'] : null;
 // Totals are the same for every visitor; the visitor's own rating and the controls are filled in by the script.
 $mmafc_props = $mmafc_rep && $mmafc_picks ? ( new Ratings() )->totals( (int) $mmafc_row['user_id'] ) : null;
@@ -55,40 +62,42 @@ get_header();
 				<?php endif; ?>
 				<p class="mmafc-profile__owner" data-mmafc-owner hidden>
 					<a class="mmafc-button mmafc-button--secondary" href="<?php echo esc_url( home_url( '/account/profile/' ) ); ?>">Edit profile</a>
-					<?php if ( $mmafc_fan ) : ?><a class="mmafc-button mmafc-button--quiet" href="<?php echo esc_url( FanBoard::editor_url() ); ?>"><?php echo $mmafc_picks ? 'Edit Top 10' : 'Build your Top 10'; ?></a><?php endif; ?>
+					<?php if ( $mmafc_fan ) : ?><a class="mmafc-button mmafc-button--quiet" href="<?php echo esc_url( FanBoard::editor_url() ); ?>"><?php echo $mmafc_picks ? 'Edit my rankings' : 'Build your rankings'; ?></a><?php endif; ?>
 				</p>
 			</div>
 		</article>
 
-		<?php if ( $mmafc_picks ) : ?>
-			<section class="mmafc-card mmafc-top10" aria-labelledby="mmafc-top10-title">
-				<div class="mmafc-editor__head">
-					<h2 class="mmafc-editor__title" id="mmafc-top10-title">Top 10</h2>
-					<a class="mmafc-link" href="<?php echo esc_url( FanBoard::url( true ) ); ?>">Fan ranking</a>
-				</div>
-				<?php // Props sit with the title, where a visitor sees them before scrolling through ten picks. ?>
-				<?php if ( null !== $mmafc_props ) : ?>
-					<div class="mmafc-props mmafc-props--top" data-mmafc-props="<?php echo esc_attr( $mmafc_view['handle'] ); ?>">
-						<p class="mmafc-props__totals" data-mmafc-props-totals>
-							<?php if ( $mmafc_props['count'] ) : ?>
-								<?php echo esc_html( implode( ' · ', array_map( static fn( int $value, string $label ): string => $label . ' ' . (int) $mmafc_props[ $value ], array_keys( Ratings::VALUES ), Ratings::VALUES ) ) ); ?>
-							<?php else : ?>No props yet.<?php endif; ?>
-						</p>
-						<div class="mmafc-props__give" data-mmafc-props-give hidden>
-							<p class="mmafc-props__label" id="mmafc-props-label">Give props to this Top 10</p>
-							<div class="mmafc-props__choices" role="group" aria-labelledby="mmafc-props-label">
-								<?php foreach ( Ratings::VALUES as $mmafc_value => $mmafc_label ) : ?>
-									<button type="button" class="mmafc-props__choice" data-mmafc-props-value="<?php echo (int) $mmafc_value; ?>" aria-pressed="false"><span class="mmafc-props__dots" aria-hidden="true"><?php echo esc_html( str_repeat( '●', $mmafc_value ) ); ?></span> <?php echo esc_html( $mmafc_label ); ?></button>
-								<?php endforeach; ?>
-							</div>
+		<?php if ( null !== $mmafc_props ) : // Props are given to the reader's rankings as a whole, so they sit above both lists. ?>
+			<section class="mmafc-card mmafc-top10" aria-label="Props">
+				<div class="mmafc-props mmafc-props--top" data-mmafc-props="<?php echo esc_attr( $mmafc_view['handle'] ); ?>">
+					<p class="mmafc-props__totals" data-mmafc-props-totals>
+						<?php if ( $mmafc_props['count'] ) : ?>
+							<?php echo esc_html( implode( ' · ', array_map( static fn( int $value, string $label ): string => $label . ' ' . (int) $mmafc_props[ $value ], array_keys( Ratings::VALUES ), Ratings::VALUES ) ) ); ?>
+						<?php else : ?>No props yet.<?php endif; ?>
+					</p>
+					<div class="mmafc-props__give" data-mmafc-props-give hidden>
+						<p class="mmafc-props__label" id="mmafc-props-label">Give props to these rankings</p>
+						<div class="mmafc-props__choices" role="group" aria-labelledby="mmafc-props-label">
+							<?php foreach ( Ratings::VALUES as $mmafc_value => $mmafc_label ) : ?>
+								<button type="button" class="mmafc-props__choice" data-mmafc-props-value="<?php echo (int) $mmafc_value; ?>" aria-pressed="false"><span class="mmafc-props__dots" aria-hidden="true"><?php echo esc_html( str_repeat( '●', $mmafc_value ) ); ?></span> <?php echo esc_html( $mmafc_label ); ?></button>
+							<?php endforeach; ?>
 						</div>
-						<p class="mmafc-hint" data-mmafc-props-reason hidden></p>
-						<p class="mmafc-status" data-mmafc-props-status role="status" aria-live="polite"></p>
 					</div>
-				<?php endif; ?>
+					<p class="mmafc-hint" data-mmafc-props-reason hidden></p>
+					<p class="mmafc-status" data-mmafc-props-status role="status" aria-live="polite"></p>
+				</div>
+			</section>
+		<?php endif; ?>
+
+		<?php foreach ( $mmafc_lists as $mmafc_board => $mmafc_items ) : $mmafc_title_id = 'mmafc-list-title-' . $mmafc_board; ?>
+			<section class="mmafc-card mmafc-top10" aria-labelledby="<?php echo esc_attr( $mmafc_title_id ); ?>">
+				<div class="mmafc-editor__head">
+					<h2 class="mmafc-editor__title" id="<?php echo esc_attr( $mmafc_title_id ); ?>"><?php echo esc_html( ( FanRanking::FEMALE === $mmafc_board ? 'Women’s' : 'Men’s' ) . ' Top ' . count( $mmafc_items ) ); ?></h2>
+					<a class="mmafc-link" href="<?php echo esc_url( FanBoard::url( true, FanRanking::MALE === $mmafc_board ? array() : array( FanBoard::BOARD_VAR => $mmafc_board ) ) ); ?>">Fan ranking</a>
+				</div>
 				<?php // A fight card: the reader's #1 as the main event, 2 and 3 as the co-main events, then the rest of the card. ?>
 				<ol class="mmafc-rows mmafc-rows--public mmafc-fightcard">
-					<?php foreach ( $mmafc_picks as $mmafc_pick ) : $mmafc_name = '' !== $mmafc_pick['display_name'] ? $mmafc_pick['display_name'] : 'Fighter no longer listed'; $mmafc_pos = (int) $mmafc_pick['position']; $mmafc_tier = 1 === $mmafc_pos ? 'main' : ( $mmafc_pos <= 3 ? 'co' : 'card' ); $mmafc_px = array( 'main' => 96, 'co' => 64, 'card' => 40 )[ $mmafc_tier ]; ?>
+					<?php foreach ( array_slice( $mmafc_items, 0, FanBoard::FEATURED ) as $mmafc_pick ) : $mmafc_name = '' !== $mmafc_pick['display_name'] ? $mmafc_pick['display_name'] : 'Fighter no longer listed'; $mmafc_pos = (int) $mmafc_pick['position']; $mmafc_tier = 1 === $mmafc_pos ? 'main' : ( $mmafc_pos <= 3 ? 'co' : 'card' ); $mmafc_px = array( 'main' => 96, 'co' => 64, 'card' => 40 )[ $mmafc_tier ]; ?>
 						<li class="mmafc-row mmafc-fightcard__pick mmafc-fightcard__pick--<?php echo esc_attr( $mmafc_tier ); ?><?php echo $mmafc_pick['eligible'] ? '' : ' mmafc-row--muted'; ?>">
 							<?php if ( 'main' === $mmafc_tier ) : ?><span class="mmafc-fightcard__label">Main event</span><?php endif; ?>
 							<span class="mmafc-row__pos"><?php echo $mmafc_pos; ?></span>
@@ -106,8 +115,25 @@ get_header();
 						</li>
 					<?php endforeach; ?>
 				</ol>
+				<?php $mmafc_more = array_slice( $mmafc_items, FanBoard::FEATURED ); if ( $mmafc_more ) : ?>
+					<details class="mmafc-more">
+						<summary class="mmafc-more__toggle"><?php echo esc_html( 'Places 11–' . count( $mmafc_items ) ); ?></summary>
+						<ol class="mmafc-rows mmafc-rows--compact" start="11">
+							<?php foreach ( $mmafc_more as $mmafc_pick ) : $mmafc_name = '' !== $mmafc_pick['display_name'] ? $mmafc_pick['display_name'] : 'Fighter no longer listed'; ?>
+								<li class="mmafc-row<?php echo $mmafc_pick['eligible'] ? '' : ' mmafc-row--muted'; ?>">
+									<span class="mmafc-row__pos"><?php echo (int) $mmafc_pick['position']; ?></span>
+									<span class="mmafc-row__body">
+										<?php if ( '' !== $mmafc_pick['permalink'] ) : ?><a class="mmafc-row__name" href="<?php echo esc_url( $mmafc_pick['permalink'] ); ?>"><?php echo esc_html( $mmafc_name ); ?></a><?php else : ?><span class="mmafc-row__name"><?php echo esc_html( $mmafc_name ); ?></span><?php endif; ?>
+										<span class="mmafc-row__meta"><?php echo esc_html( implode( ' · ', array_filter( array( ucwords( str_replace( '_', ' ', $mmafc_pick['weight_class'] ) ), $mmafc_pick['record'] ) ) ) ); ?></span>
+									</span>
+									<?php if ( $mmafc_pick['eligible'] ) : ?><span class="mmafc-row__official">Official #<?php echo (int) $mmafc_pick['official_rank']; ?></span><?php else : ?><span class="mmafc-row__note"><?php echo esc_html( $mmafc_pick['note'] ); ?></span><?php endif; ?>
+								</li>
+							<?php endforeach; ?>
+						</ol>
+					</details>
+				<?php endif; ?>
 			</section>
-		<?php endif; ?>
+		<?php endforeach; ?>
 	</div>
 </main>
 <?php

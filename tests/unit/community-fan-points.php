@@ -21,19 +21,26 @@ function fan_check(bool $ok, string $label): void {
 }
 
 $points = FanRanking::points();
-fan_check(array_keys($points) === range(1, FanLists::SIZE), 'There are points for positions 1 to 10');
-fan_check($points === [1 => 25, 18, 15, 12, 10, 8, 6, 4, 2, 1], 'The default schedule is 25, 18, 15, 12, 10, 8, 6, 4, 2, 1');
+fan_check(array_keys($points) === range(1, FanLists::SIZE), 'There are points for positions 1 to 100');
+fan_check(array_slice($points, 0, 10) === [275, 242, 215, 193, 175, 160, 148, 139, 132, 127], 'The top ten earn 2.75 down to 1.27');
+fan_check(array_slice($points, 10, 11) === [122, 117, 112, 108, 104, 100, 96, 92, 88, 85, 82], 'Places 11 to 21 earn 1.22 down to 0.82');
+$tail = true;
+for ($position = 22; $position <= FanLists::SIZE; $position++) { $tail = $tail && $points[$position] === 101 - $position; }
+fan_check($tail && 79 === $points[22] && 1 === $points[100], 'From place 22 every place is worth a hundredth less, down to 0.01 for 100th');
+fan_check(6072 === array_sum($points), 'A full list hands out 60.72 points');
 $graded = true;
 for ($position = 2; $position <= FanLists::SIZE; $position++) { $graded = $graded && $points[$position] < $points[$position - 1]; }
-fan_check($graded && $points[FanLists::SIZE] > 0, 'Every position is worth less than the one above it, and tenth place still scores');
+fan_check($graded && $points[FanLists::SIZE] > 0, 'Every place is worth less than the one above it, and 100th place still scores');
+fan_check($points[1] < 3 * $points[10] && $points[10] < 2 * $points[21], 'The top is weighted, but not steeply: first is worth under three tenths, tenth under two 21sts');
+fan_check('2.75' === FanRanking::format_points(275) && '0.01' === FanRanking::format_points(1) && '60.72' === FanRanking::format_points(6072) && '0.00' === FanRanking::format_points(0), 'Points show as two decimals');
 
-$GLOBALS['fan_points_filter'] = [10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
-fan_check(FanRanking::points() === [1 => 10, 9, 8, 7, 6, 5, 4, 3, 2, 1], 'A site can set its own schedule');
-$GLOBALS['fan_points_filter'] = ['5', -3, 'x', 1, 1, 1, 1, 1, 1, 1];
-fan_check(FanRanking::points() === [1 => 5, 0, 0, 1, 1, 1, 1, 1, 1, 1], 'Values are read as whole, non-negative points');
-foreach (['too short' => [3, 2, 1], 'too long' => range(11, 1), 'not a list' => 'ten'] as $why => $bad) {
+$GLOBALS['fan_points_filter'] = range(100, 1);
+fan_check(FanRanking::points() === array_combine(range(1, 100), range(100, 1)), 'A site can set its own schedule of 100 values');
+$GLOBALS['fan_points_filter'] = array_merge(['5', -3, 'x'], array_fill(0, 97, 1));
+fan_check(array_slice(FanRanking::points(), 0, 4) === [5, 0, 0, 1], 'Values are read as whole, non-negative hundredths');
+foreach (['ten values from an older release' => [25, 18, 15, 12, 10, 8, 6, 4, 2, 1], 'too long' => range(101, 1), 'not a list' => 'ten'] as $why => $bad) {
     $GLOBALS['fan_points_filter'] = $bad;
-    fan_check(FanRanking::points() === $points, "A schedule that is $why falls back to the default");
+    fan_check(FanRanking::points() === $points, "A schedule of $why falls back to the default");
 }
 $GLOBALS['fan_points_filter'] = null;
 

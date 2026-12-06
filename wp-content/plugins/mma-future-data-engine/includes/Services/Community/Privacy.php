@@ -29,9 +29,12 @@ final class Privacy {
 				array( 'name' => 'Photo', 'value' => $view['has_avatar'] ? $view['avatar_url'] : '' ),
 			);
 		}
-		// A reader can keep a Top 10 without ever creating a profile.
-		$picks = array_map( static fn( array $item ): string => $item['position'] . '. ' . ( '' !== $item['display_name'] ? $item['display_name'] : 'Fighter ' . $item['fighter_id'] ), ( new FanLists() )->items( (int) $user->ID ) );
-		if ( $picks ) { $data[] = array( 'name' => 'Top 10', 'value' => implode( ', ', $picks ) ); }
+		// A reader can keep lists without ever creating a profile. Private division lists are theirs too, so they are exported.
+		$lists = new FanLists();
+		foreach ( array_keys( $lists->all( (int) $user->ID ) ) as $board ) {
+			$picks = array_map( static fn( array $item ): string => $item['position'] . '. ' . ( '' !== $item['display_name'] ? $item['display_name'] : 'Fighter ' . $item['fighter_id'] ), $lists->items( (int) $user->ID, $board ) );
+			if ( $picks ) { $data[] = array( 'name' => FanLists::title( $board ) . ( FanLists::is_scoring( $board ) ? '' : ' (private)' ), 'value' => implode( ', ', $picks ) ); }
+		}
 		if ( $row && Config::reputation_schema_ready() ) {
 			global $wpdb;
 			$level = Reputation::summary( (int) $user->ID, $row );
