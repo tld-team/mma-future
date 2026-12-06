@@ -130,6 +130,9 @@ The same fight can also arrive as a second calendar row, for instance when an ev
 
 **Announcements** are batched into at most one email per reader per local day. The first one goes out right after the calendar import that produced it; anything later the same day waits for 09:00 local the next morning.
 
+- One import is one email. An import records hundreds of changes at once, so a worker run turns all of them into per-reader items (in batches of 200, for up to 30 seconds) before it builds any announcement. If the queue is not empty by then, announcements wait for the next run; reminders still go out. Before this, the worker read 25 changes a minute and mailed after the first batch, so a reader got a fight from the top of the card today and the rest at 09:00 the next day.
+- Nothing is announced about an event that has already begun: a known start time has passed, or, for a date-only event, its date is behind in the reader's zone. This applies when the change is fanned out (an import can still list this morning's card) and again when an item held for the next morning is sent; such items are cancelled, not sent late.
+
 **Reminders** are opt-in per fight and are not part of that daily slot: a reminder is never delayed or dropped because an announcement already went out that day, and two fights on the same day each get theirs.
 
 - With a confirmed start time the reminder is sent 24 hours before it. Without one there is no "24 hours before", so it is sent at 09:00 reader-local on the day before the event date.
@@ -160,4 +163,4 @@ php -d memory_limit=256M tests/integration/verify-upcoming-calendar.php
 php -d memory_limit=256M tests/integration/verify-notifications.php
 ```
 
-The notification check covers multi-fighter following, both participants in one bout, first-follow announcements, the one-message daily slot, deferred changes, hashed one-time tokens, timezone-slot protection, an atomic worker lock, local fake transport and a synthetic 1,000-subscriber lookup.
+The notification check covers multi-fighter following, both participants in one bout, first-follow announcements, the one-message daily slot, a large import announced in one email, no announcement for a fight that already began, deferred changes, hashed one-time tokens, timezone-slot protection, an atomic worker lock, local fake transport and a synthetic 1,000-subscriber lookup.
