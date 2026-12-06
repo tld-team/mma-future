@@ -13,8 +13,7 @@ const page=size=>`<div data-mmafc-editor data-size="${size}">
   <select data-mmafc-board-select><option value="">Choose a division</option><option value="lightweight">Lightweight</option><option value="middleweight">Middleweight</option></select></nav>
   <p data-mmafc-editor-note hidden></p>
   <div data-mmafc-stale hidden><p data-mmafc-stale-text></p><button type="button" data-mmafc-confirm>My list is still current</button></div>
-  <h2 data-mmafc-list-title>Men’s Top 100</h2><p data-mmafc-total></p><ol data-mmafc-picks></ol>
-  <div data-mmafc-fill hidden><span data-mmafc-fill-label></span><button type="button" data-mmafc-fill-to="10">Top 10</button><button type="button" data-mmafc-fill-to="30">Top 30</button><button type="button" data-mmafc-fill-to="100">Top 100</button></div>
+  <h2 data-mmafc-list-title>Men’s Top 100</h2><p data-mmafc-total></p><button type="button" data-mmafc-poster-open aria-expanded="false" hidden>Share as image</button><ol data-mmafc-picks></ol>
   <section data-mmafc-field-zone><input type="search" data-mmafc-field-search><ul data-mmafc-field></ul><p data-mmafc-field-status></p><button type="button" data-mmafc-field-more hidden>Show more fighters</button></section>
   <p data-mmafc-live></p>
   <div data-mmafc-share hidden><p data-mmafc-share-text></p><a data-mmafc-share-link href=""></a><button type="button" data-mmafc-share-copy hidden>Copy link</button><p data-mmafc-share-status></p></div>
@@ -78,7 +77,6 @@ test('shows the saved picks, one open place after them, and the points each plac
     assert.match(t.calls.find(c=>c.url.includes('/rankings?')).url,/board=male&per_page=50&page=1$/);
     assert.ok(t.calls.some(c=>c.url.endsWith('/community/lists/male')));
     assert.equal(t.q('[data-mmafc-board="male"]').getAttribute('aria-pressed'),'true');assert.equal(t.q('[data-mmafc-board="male"] [data-mmafc-board-count]').textContent,'3');
-    const fill=t.q('[data-mmafc-fill]');assert.equal(fill.hidden,false);assert.match(fill.textContent,/Fill the rest/);
   }finally{t.dom.window.close();}
 });
 
@@ -104,7 +102,6 @@ test('a full list takes nobody new until the reader makes room',async()=>{
     assert.equal(t.doc.querySelectorAll('[data-mmafc-picks] > li').length,5,'no open place on a full list');
     assert.equal(t.q('[data-mmafc-editor] [data-id="9"] [data-act="add"]').disabled,true);
     assert.equal(t.q('[data-mmafc-field-status]').textContent,'Your list is full. Remove a fighter to add another.');
-    assert.equal(t.q('[data-mmafc-fill]').hidden,true);
     t.click(5,'remove');t.click(9,'add');assert.deepEqual(t.picks(),[1,2,3,4,9]);
   }finally{t.dom.window.close();}
 });
@@ -201,22 +198,6 @@ test('the address picks the list to open, and an unknown list falls back to the 
   }finally{women.dom.window.close();unknown.dom.window.close();}
 });
 
-test('the official order fills an empty list, or the rest of a started one, skipping who cannot go on it',async()=>{
-  const official=reply(200,{items:Array.from({length:100},(_,i)=>ranked(i+1)),page:1,total_pages:1});
-  const fillRoute=(url)=>url.includes('per_page=100')?official:null;
-  const empty=setup(routes(list([],0,{field:{board:'male',exclude:[4]}}),fillRoute));
-  const started=setup(routes(list([50,2]),fillRoute));
-  try{
-    await flush();
-    assert.match(empty.q('[data-mmafc-fill]').textContent,/Start from the official order/);
-    empty.q('[data-mmafc-fill-to="10"]').click();await flush();
-    assert.deepEqual(empty.picks(),[1,2,3,5,6,7,8,9,10,11]);assert.equal(empty.status(),'Unsaved changes');
-    assert.equal(empty.q('[data-mmafc-fill-to="10"]').disabled,true);assert.equal(empty.q('[data-mmafc-fill-to="30"]').disabled,false);
-    started.q('[data-mmafc-fill-to="10"]').click();await flush();
-    assert.deepEqual(started.picks(),[50,2,1,3,4,5,6,7,8,9]);await wait(60);assert.match(started.live(),/^Added 8 fighters in official order, places 3 to 10\./);
-  }finally{empty.dom.window.close();started.dom.window.close();}
-});
-
 test('a list left alone for a year says so, and confirming it brings it back without touching unsaved work',async()=>{
   let stored=list([3,1],4,{stale:true,counts:false,reason:'stale'});
   const t=setup(routes(()=>stored,(url,options)=>{if(url.endsWith('/lists/male/confirm')&&options.method==='POST'){stored=list([3,1],4,{expires_at:'2027-12-06T10:00:00+00:00'});return reply(200,stored);}return null;}));
@@ -285,13 +266,18 @@ test('the field searches after a pause and loads further pages on request',async
   }finally{paged.dom.window.close();}
 });
 
-test('the poster is offered for a saved list, waits for unsaved changes, and hands over the saved eligible picks',async()=>{
+test('the image opens from beside the list, waits for a saved list and for unsaved changes, and hands over the saved eligible picks',async()=>{
   const items=[listed(3),listed(2,{eligible:false,official_rank:null,note:'Retired'}),...Array.from({length:12},(_,i)=>listed(i+10))];
   const t=setup(routes(list(items)));
   const none=setup(routes(list([],0)));
   try{
     await flush();
-    const box=t.q('[data-mmafc-poster]');assert.equal(box.hidden,false);assert.equal(none.q('[data-mmafc-poster]').hidden,true,'nothing saved, nothing to picture');
+    const box=t.q('[data-mmafc-poster]'),open=t.q('[data-mmafc-poster-open]');
+    assert.equal(open.hidden,false,'the image is offered beside the list’s title');assert.equal(box.hidden,true,'the panel waits to be opened');
+    open.click();assert.equal(box.hidden,false);assert.equal(open.getAttribute('aria-expanded'),'true');
+    none.q('[data-mmafc-poster-open]').click();
+    assert.equal(none.q('[data-mmafc-poster]').hidden,false);assert.equal(none.q('[data-mmafc-poster-make]').disabled,true,'nothing saved, nothing to picture');
+    assert.match(none.q('[data-mmafc-poster-status]').textContent,/^Save your list first/);
     const size=v=>t.q('[data-mmafc-poster-size][value="'+v+'"]');
     assert.equal(size('10').disabled,false);assert.equal(size('30').disabled,true,'13 eligible picks: Top 30 would only repeat the whole list');assert.equal(size('all').disabled,false);
     let given=null;

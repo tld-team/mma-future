@@ -6,13 +6,13 @@
   if (!root || !lib) return;
 
   var SIZE = Number(root.getAttribute('data-size')) || 100;
-  var PER_PAGE = 50, FILL_PAGE = 100, PAGE_STEP = 10;
+  var PER_PAGE = 50, PAGE_STEP = 10;
   var SCORING = ['male', 'female'];
   var part = function (name) { return root.querySelector('[data-mmafc-' + name + ']'); };
   var picksEl = part('picks'), fieldEl = part('field'), fieldZone = part('field-zone'), totalEl = part('total'), noteEl = part('editor-note');
   var statusEl = part('save-status'), saveBtn = part('save'), resetBtn = part('reset'), titleEl = part('list-title');
   var moreBtn = part('field-more'), searchEl = part('field-search'), fieldStatus = part('field-status'), liveEl = part('live');
-  var fillBox = part('fill'), fillLabel = part('fill-label'), staleBox = part('stale'), staleText = part('stale-text'), confirmBtn = part('confirm');
+  var posterOpen = part('poster-open'), staleBox = part('stale'), staleText = part('stale-text'), confirmBtn = part('confirm');
   var boardSelect = part('board-select'), posterBox = part('poster'), shareBox = part('share');
   var ICON = {
     up: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>',
@@ -21,7 +21,7 @@
     add: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
     drag: '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>'
   };
-  var state = { board: initialBoard(), label: '', title: '', scoring: true, picks: [], saved: [], revision: 0, points: [], counts: true, reason: '', exclude: [], field: [], page: 0, pages: 1, query: '', dirty: false, storageKey: null, saving: false, loadingField: false, loaded: false, poster: null };
+  var state = { board: initialBoard(), label: '', title: '', scoring: true, picks: [], saved: [], revision: 0, points: [], counts: true, reason: '', exclude: [], field: [], page: 0, pages: 1, query: '', dirty: false, storageKey: null, saving: false, loadingField: false, loaded: false, poster: null, posterShown: false };
   var fieldRequest = 0, listRequest = 0, searchTimer = null, focusAfter = null, drag = null;
 
   /* ---------- boards: the men's and the women's list score, a list per division is private ---------- */
@@ -154,11 +154,6 @@
     var total = state.picks.reduce(function (sum, f, i) { return sum + (f.eligible ? pointsAt(i) : 0); }, 0);
     var count = state.picks.length + ' of ' + SIZE;
     totalEl.textContent = !state.picks.length ? '' : (state.scoring && state.counts ? count + ' · adds ' + shown(total) + ' points to the fan ranking' : count + ' picked');
-    if (fillBox) {
-      fillBox.hidden = full() || !state.loaded;
-      fillLabel.textContent = state.picks.length ? 'Fill the rest from the official order, up to:' : 'Start from the official order:';
-      Array.prototype.forEach.call(fillBox.querySelectorAll('[data-mmafc-fill-to]'), function (b) { b.disabled = Number(b.getAttribute('data-mmafc-fill-to')) <= state.picks.length; });
-    }
   }
   function renderField() {
     var picked = ids(state.picks), rows = state.field.filter(function (f) { return picked.indexOf(f.id) < 0 && allowed(f); });
@@ -312,34 +307,14 @@
       state.loadingField = false; fieldStatus.textContent = ''; render();
     }).catch(function (error) { if (run === fieldRequest) { state.loadingField = false; fieldStatus.textContent = error.message + ' Try again.'; moreBtn.hidden = false; } });
   }
-  // Fill the list up to `n` places in official order, after the reader's own picks.
-  function fill(n) {
-    var board = state.board, have = ids(state.picks), wanted = n - state.picks.length, found = [];
-    if (wanted <= 0) return;
-    Array.prototype.forEach.call(fillBox.querySelectorAll('button'), function (b) { b.disabled = true; });
-    function next(page) {
-      return getRankings(rankingsUrl(page, FILL_PAGE, '')).then(function (data) {
-        (data.items || []).map(fromRanking).forEach(function (f) { if (found.length < wanted && have.indexOf(f.id) < 0 && allowed(f)) { found.push(f); have.push(f.id); } });
-        var pages = Number(data.total_pages) || 1;
-        return found.length < wanted && page < pages && page < 3 ? next(page + 1) : null;
-      });
-    }
-    next(1).then(function () {
-      if (board !== state.board) return;
-      if (!found.length) { renderPicks(); announce('There are no more ranked fighters to add.'); return; }
-      var start = state.picks.length;
-      focusAfter = { id: found[0].id, act: 'drag' };
-      commit(state.picks.concat(found), 'Added ' + found.length + ' fighters in official order, places ' + (start + 1) + ' to ' + (start + found.length) + '. Reorder them and save.');
-    }).catch(function (error) { renderPicks(); setStatus(error.message, 'error'); });
-  }
   function switchTo(board) {
     if (!knownBoard(board) || board === state.board) { markBoards(); return; }
     endDrag(false);
-    state.board = board; state.picks = []; state.saved = []; state.field = []; state.page = 0; state.pages = 1; state.dirty = false; state.loaded = false; state.poster = null;
+    state.board = board; state.picks = []; state.saved = []; state.field = []; state.page = 0; state.pages = 1; state.dirty = false; state.loaded = false;
     state.query = ''; if (searchEl) searchEl.value = '';
     if (shareBox) shareBox.hidden = true;
     if (staleBox) staleBox.hidden = true;
-    remember(board); markBoards(); render();
+    clearPoster(); remember(board); markBoards(); render();
     load(false); loadField(1);
   }
 
@@ -347,11 +322,14 @@
   function posterItems() { return state.saved.filter(function (f) { return f.eligible; }); }
   function posterPart(name) { return posterBox && posterBox.querySelector('[data-mmafc-poster-' + name + ']'); }
   function posterSize() { var checked = posterBox.querySelector('[data-mmafc-poster-size]:checked'); return checked ? checked.value : 'all'; }
+  // The panel opens from the button beside the list's title, so it is found without scrolling past the field.
   function renderPoster() {
     if (!posterBox) return;
-    var poster = window.mmafPoster, count = posterItems().length;
-    posterBox.hidden = !poster || !poster.supported() || !state.loaded || !count;
-    if (posterBox.hidden) return;
+    var poster = window.mmafPoster, count = posterItems().length, usable = !!poster && poster.supported() && state.loaded;
+    if (posterOpen) posterOpen.hidden = !usable;
+    if (!usable) { posterBox.hidden = true; return; }
+    posterBox.hidden = !state.posterShown;
+    if (posterOpen) posterOpen.setAttribute('aria-expanded', state.posterShown ? 'true' : 'false');
     // A size longer than the list would only repeat "Whole list", so it is switched off.
     var radios = posterBox.querySelectorAll('[data-mmafc-poster-size]'), checkedOff = false;
     Array.prototype.forEach.call(radios, function (r) {
@@ -362,10 +340,12 @@
       var first = Array.prototype.filter.call(radios, function (r) { return !r.disabled; })[0];
       if (first) first.checked = true;
     }
-    var make = posterPart('make');
-    make.disabled = state.dirty;
-    if (state.dirty) posterPart('status').textContent = 'Save your changes first: the image shows your saved list.';
-    else if (posterPart('status').textContent.indexOf('Save your changes') === 0) posterPart('status').textContent = '';
+    var make = posterPart('make'), status = posterPart('status'), reason = '';
+    if (!count) reason = 'Save your list first: the image shows your saved list.';
+    else if (state.dirty) reason = 'Save your changes first: the image shows your saved list.';
+    make.disabled = !!reason;
+    if (reason) status.textContent = reason;
+    else if (/^Save your (list|changes) first/.test(status.textContent)) status.textContent = '';
   }
   function clearPoster() {
     state.poster = null;
@@ -390,7 +370,7 @@
       posterPart('share').hidden = !poster.canShare();
       status.textContent = 'Your image is ready.';
     }).catch(function () { status.textContent = 'The image couldn’t be created in this browser. Try again, or use another browser.'; })
-      .finally(function () { make.removeAttribute('aria-busy'); make.disabled = state.dirty; });
+      .finally(function () { make.removeAttribute('aria-busy'); renderPoster(); });
   }
   function exportPoster(type) {
     var poster = window.mmafPoster, made = state.poster, status = posterPart('status');
@@ -403,6 +383,10 @@
     }).catch(function (error) { if (!error || error.name !== 'AbortError') status.textContent = 'The image couldn’t be saved. Try again.'; });
   }
   if (posterBox) {
+    if (posterOpen) posterOpen.addEventListener('click', function () {
+      state.posterShown = !state.posterShown; renderPoster();
+      if (state.posterShown) { if (posterBox.scrollIntoView) posterBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); var make = posterPart('make'); if (!make.disabled) make.focus(); }
+    });
     posterPart('make').addEventListener('click', makePoster);
     posterPart('png').addEventListener('click', function () { exportPoster('image/png'); });
     posterPart('jpg').addEventListener('click', function () { exportPoster('image/jpeg'); });
@@ -473,8 +457,6 @@
   root.addEventListener('click', function (e) {
     var board = e.target.closest('[data-mmafc-board]');
     if (board) { switchTo(board.getAttribute('data-mmafc-board')); return; }
-    var filler = e.target.closest('[data-mmafc-fill-to]');
-    if (filler && !filler.disabled) { fill(Number(filler.getAttribute('data-mmafc-fill-to'))); return; }
     var control = e.target.closest('[data-act]'); if (!control || control.disabled) return;
     var row = control.closest('.mmafc-row'), f = row && find(Number(row.getAttribute('data-id'))), act = control.getAttribute('data-act');
     if (!f) return;
