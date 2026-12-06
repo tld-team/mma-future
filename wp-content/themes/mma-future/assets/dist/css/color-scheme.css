@@ -174,14 +174,6 @@
 
 :where(:root[data-theme="dark"]) .mf-keyfacts :is(h2,h3,h4,dt,dd),:where(:root[data-theme="dark"]) .mf-bio-card :is(h2,h3,h4) { color:var(--mmaf-text)!important; }
 
-:where(:root[data-theme="dark"]) .mmaf-calendar__panel, :where(:root[data-theme="dark"]) .mmaf-calendar__toolbar, :where(:root[data-theme="dark"]) .mmaf-calendar select { background:var(--mmaf-surface)!important; border-color:var(--mmaf-border)!important; color:var(--mmaf-text)!important; }
-
-:where(:root[data-theme="dark"]) .mmaf-calendar__panel :is(.bg-white,.bg-slate-50),:where(:root[data-theme="dark"]) .mmaf-calendar__panel article { background:var(--mmaf-surface)!important; border-color:var(--mmaf-border)!important; }
-
-:where(:root[data-theme="dark"]) .mmaf-calendar__panel :is(.text-slate-900,.text-slate-800) { color:var(--mmaf-text)!important; }
-
-:where(:root[data-theme="dark"]) .mmaf-calendar__panel :is(.text-slate-600,.text-slate-500) { color:var(--mmaf-secondary)!important; }
-
 :where(:root[data-theme="dark"]) main section.bg-white, :where(:root[data-theme="dark"]) main article.bg-white { background:var(--mmaf-canvas)!important; }
 
 :where(:root[data-theme="dark"]) main article.bg-white { background:var(--mmaf-surface)!important; border-color:var(--mmaf-border)!important; }
@@ -241,20 +233,6 @@
 :where(:root[data-theme="dark"]) .rk-wrap .rk-main-row a:hover { color:var(--mmaf-link)!important; }
 
 :where(:root[data-theme="dark"]) .rk-wrap .rk-impact-label { color:var(--mmaf-muted)!important; }
-
-/* Calendar actions should read as calm controls on the dark panel. */
-
-:where(:root[data-theme="dark"]) .mmaf-calendar__nav-button, :where(:root[data-theme="dark"]) .mmaf-calendar__today { background:var(--mmaf-raised)!important; border-color:var(--mmaf-field-border)!important; color:var(--mmaf-text)!important; }
-
-:where(:root[data-theme="dark"]) .mmaf-calendar__nav-button:hover, :where(:root[data-theme="dark"]) .mmaf-calendar__today:hover { background:var(--mmaf-hover)!important; color:var(--mmaf-text)!important; }
-
-:where(:root[data-theme="dark"]) .mmaf-calendar__timezone { color:var(--mmaf-secondary)!important; }
-
-:where(:root[data-theme="dark"]) .mmaf-calendar__panel button { color:var(--mmaf-secondary); }
-
-:where(:root[data-theme="dark"]) .mmaf-calendar__panel a { color:var(--mmaf-link); }
-
-:where(:root[data-theme="dark"]) .mmaf-calendar__panel :is(.mmaf-calendar__day,.mmaf-calendar__event) { color:var(--mmaf-secondary); }
 
 /* Fighter pages reuse light result colors in their win/loss badges. */
 
@@ -420,10 +398,6 @@
   :where(:root:not([data-theme])) .mf-fight-history__filters, :where(:root:not([data-theme])) .mf-fight-history__filters select, :where(:root:not([data-theme])) .mf-keyfacts, :where(:root:not([data-theme])) .mf-bio-card { background:var(--mmaf-surface)!important; border-color:var(--mmaf-border)!important; color:var(--mmaf-secondary)!important; }
   :where(:root:not([data-theme])) .mf-fight-history__filters select { border-color:var(--mmaf-field-border)!important; color:var(--mmaf-text)!important; }
   :where(:root:not([data-theme])) .mf-keyfacts :is(h2,h3,h4,dt,dd),:where(:root:not([data-theme])) .mf-bio-card :is(h2,h3,h4) { color:var(--mmaf-text)!important; }
-  :where(:root:not([data-theme])) .mmaf-calendar__panel, :where(:root:not([data-theme])) .mmaf-calendar__toolbar, :where(:root:not([data-theme])) .mmaf-calendar select { background:var(--mmaf-surface)!important; border-color:var(--mmaf-border)!important; color:var(--mmaf-text)!important; }
-  :where(:root:not([data-theme])) .mmaf-calendar__panel :is(.bg-white,.bg-slate-50),:where(:root:not([data-theme])) .mmaf-calendar__panel article { background:var(--mmaf-surface)!important; border-color:var(--mmaf-border)!important; }
-  :where(:root:not([data-theme])) .mmaf-calendar__panel :is(.text-slate-900,.text-slate-800) { color:var(--mmaf-text)!important; }
-  :where(:root:not([data-theme])) .mmaf-calendar__panel :is(.text-slate-600,.text-slate-500) { color:var(--mmaf-secondary)!important; }
   :where(:root:not([data-theme])) main section.bg-white, :where(:root:not([data-theme])) main article.bg-white { background:var(--mmaf-canvas)!important; }
   :where(:root:not([data-theme])) main article.bg-white { background:var(--mmaf-surface)!important; border-color:var(--mmaf-border)!important; }
   :where(:root:not([data-theme])) .blog-latest-posts-section__card, :where(:root:not([data-theme])) .blog-latest-posts-section__badge { background:var(--mmaf-surface)!important; border-color:var(--mmaf-border)!important; }
@@ -456,13 +430,6 @@
   :where(:root:not([data-theme])) .rk-wrap .rk-main-row a:hover { color:var(--mmaf-link)!important; }
   :where(:root:not([data-theme])) .rk-wrap .rk-impact-label { color:var(--mmaf-muted)!important; }
 
-  /* Calendar actions should read as calm controls on the dark panel. */
-  :where(:root:not([data-theme])) .mmaf-calendar__nav-button, :where(:root:not([data-theme])) .mmaf-calendar__today { background:var(--mmaf-raised)!important; border-color:var(--mmaf-field-border)!important; color:var(--mmaf-text)!important; }
-  :where(:root:not([data-theme])) .mmaf-calendar__nav-button:hover, :where(:root:not([data-theme])) .mmaf-calendar__today:hover { background:var(--mmaf-hover)!important; color:var(--mmaf-text)!important; }
-  :where(:root:not([data-theme])) .mmaf-calendar__timezone { color:var(--mmaf-secondary)!important; }
-  :where(:root:not([data-theme])) .mmaf-calendar__panel button { color:var(--mmaf-secondary); }
-  :where(:root:not([data-theme])) .mmaf-calendar__panel a { color:var(--mmaf-link); }
-  :where(:root:not([data-theme])) .mmaf-calendar__panel :is(.mmaf-calendar__day,.mmaf-calendar__event) { color:var(--mmaf-secondary); }
 
   /* Fighter pages reuse light result colors in their win/loss badges. */
   :where(:root:not([data-theme])) .mf-quick-stats__card, :where(:root:not([data-theme])) .mf-fight-card, :where(:root:not([data-theme])) .mf-fight-item { background:var(--mmaf-surface)!important; border-color:var(--mmaf-border)!important; color:var(--mmaf-secondary); }
@@ -540,24 +507,9 @@
 :where(:root[data-theme="dark"]) .rk-wrap .rk-streak[data-streak="L"] { background:#3a222b!important; color:#fca5a5!important; }
 :where(:root[data-theme="dark"]) .mmaf-directory__eyebrow { color:var(--mmaf-link)!important; }
 :where(:root[data-theme="dark"]) .mmaf-directory__intro, :where(:root[data-theme="dark"]) .mmaf-directory__summary { color:var(--mmaf-muted)!important; }
-/* Calendar cells and event details live outside the toolbar's styling scope. */
-:where(:root[data-theme="dark"]) .mmaf-calendar { --cal-ink:var(--mmaf-secondary)!important; --cal-muted:var(--mmaf-muted)!important; --cal-line:var(--mmaf-border)!important; --cal-soft:var(--mmaf-raised)!important; --cal-surface:var(--mmaf-surface)!important; --cal-hover:var(--mmaf-hover)!important; --cal-link:#fca5a5!important; color:var(--mmaf-secondary)!important; }
-:where(:root[data-theme="dark"]) .mmaf-calendar__mobile-count { background:#9f303b; }
-:where(:root[data-theme="dark"]) .mmaf-calendar :is(.mmaf-calendar__eyebrow,.mmaf-calendar__day-heading p,.mmaf-calendar__event-head p) { color:#fca5a5!important; }
-:where(:root[data-theme="dark"]) .mmaf-calendar__grid, :where(:root[data-theme="dark"]) .mmaf-calendar__event { background:var(--mmaf-surface)!important; border-color:var(--mmaf-border)!important; }
-:where(:root[data-theme="dark"]) .mmaf-calendar__cell.is-uncovered, :where(:root[data-theme="dark"]) .mmaf-calendar__cell.is-past, :where(:root[data-theme="dark"]) .mmaf-calendar__blank { background:var(--mmaf-canvas)!important; color:var(--mmaf-muted)!important; }
-:where(:root[data-theme="dark"]) .mmaf-calendar__cell.is-partial { background:repeating-linear-gradient(135deg,var(--mmaf-surface),var(--mmaf-surface) 8px,var(--mmaf-raised) 8px,var(--mmaf-raised) 16px)!important; }
-:where(:root[data-theme="dark"]) .mmaf-calendar__cell button:hover { background:var(--mmaf-hover)!important; }
-:where(:root[data-theme="dark"]) .mmaf-calendar__cell.is-today .mmaf-calendar__number { background:var(--mmaf-hover)!important; color:var(--mmaf-text)!important; }
-:where(:root[data-theme="dark"]) .mmaf-calendar__cell.is-selected .mmaf-calendar__number { background:#9f303b!important; color:#fff!important; }
-:where(:root[data-theme="dark"]) .mmaf-calendar__events span { background:#302332!important; color:var(--mmaf-secondary)!important; }
-:where(:root[data-theme="dark"]) .mmaf-calendar__events em { color:var(--mmaf-muted)!important; }
-:where(:root[data-theme="dark"]) .mmaf-calendar__legend i { background:var(--mmaf-surface)!important; }
-:where(:root[data-theme="dark"]) .mmaf-calendar__legend .is-today { background:var(--mmaf-hover)!important; }
-:where(:root[data-theme="dark"]) .mmaf-calendar__legend .is-uncovered { background:var(--mmaf-canvas)!important; }
-:where(:root[data-theme="dark"]) .mmaf-calendar__event-head time { background:var(--mmaf-raised)!important; color:var(--mmaf-text)!important; }
-:where(:root[data-theme="dark"]) .mmaf-calendar__bouts li { border-color:var(--mmaf-border)!important; }
-:where(:root[data-theme="dark"]) .mmaf-calendar__bouts b, :where(:root[data-theme="dark"]) .mmaf-calendar__source { color:#fca5a5!important; }
+/* Calendar: dark values for its --cal-* tokens; event-calendar.css draws everything from them.
+     "body" outranks the plugin's own .mmaf-calendar defaults, which load after this file. */
+:where(:root[data-theme="dark"]) body .mmaf-calendar { --cal-ink:var(--mmaf-secondary); --cal-muted:var(--mmaf-muted); --cal-line:var(--mmaf-border); --cal-soft:var(--mmaf-raised); --cal-surface:var(--mmaf-surface); --cal-hover:var(--mmaf-hover); --cal-link:#fca5a5; --cal-fill:#9f303b; --cal-control:var(--mmaf-raised); --cal-control-line:var(--mmaf-field-border); --cal-today:var(--mmaf-hover); --cal-today-ink:var(--mmaf-text); --cal-off:var(--mmaf-canvas); --cal-off-ink:var(--mmaf-muted); --cal-blank:var(--mmaf-canvas); --cal-badge:#3a2a17; --cal-badge-ink:#fcd34d; --cal-badge-line:#7c5a1e; }
 /* Remove the pale gradients, keeping the existing fighter hero intact. */
 :where(:root[data-theme="dark"]) .mf-quick-stats, :where(:root[data-theme="dark"]) .mf-recent-fights, :where(:root[data-theme="dark"]) .mf-fight-history, :where(:root[data-theme="dark"]) .mf-bio-section, :where(:root[data-theme="dark"]) .mf-bio-data { background:var(--mmaf-canvas)!important; border-color:var(--mmaf-border)!important; }
 :where(:root[data-theme="dark"]) :is(.mf-quick-stats,.mf-recent-fights,.mf-fight-history) :is(.text-muted,.text-body),:where(:root[data-theme="dark"]) .mf-bio-data__subtitle,:where(:root[data-theme="dark"]) .mf-bio-card__label,:where(:root[data-theme="dark"]) .mf-keyfacts__label { color:var(--mmaf-muted)!important; }
@@ -609,24 +561,9 @@
   :where(:root:not([data-theme])) .mmaf-directory__eyebrow { color:var(--mmaf-link)!important; }
   :where(:root:not([data-theme])) .mmaf-directory__intro, :where(:root:not([data-theme])) .mmaf-directory__summary { color:var(--mmaf-muted)!important; }
 
-  /* Calendar cells and event details live outside the toolbar's styling scope. */
-  :where(:root:not([data-theme])) .mmaf-calendar { --cal-ink:var(--mmaf-secondary)!important; --cal-muted:var(--mmaf-muted)!important; --cal-line:var(--mmaf-border)!important; --cal-soft:var(--mmaf-raised)!important; --cal-surface:var(--mmaf-surface)!important; --cal-hover:var(--mmaf-hover)!important; --cal-link:#fca5a5!important; color:var(--mmaf-secondary)!important; }
-  :where(:root:not([data-theme])) .mmaf-calendar__mobile-count { background:#9f303b; }
-  :where(:root:not([data-theme])) .mmaf-calendar :is(.mmaf-calendar__eyebrow,.mmaf-calendar__day-heading p,.mmaf-calendar__event-head p) { color:#fca5a5!important; }
-  :where(:root:not([data-theme])) .mmaf-calendar__grid, :where(:root:not([data-theme])) .mmaf-calendar__event { background:var(--mmaf-surface)!important; border-color:var(--mmaf-border)!important; }
-  :where(:root:not([data-theme])) .mmaf-calendar__cell.is-uncovered, :where(:root:not([data-theme])) .mmaf-calendar__cell.is-past, :where(:root:not([data-theme])) .mmaf-calendar__blank { background:var(--mmaf-canvas)!important; color:var(--mmaf-muted)!important; }
-  :where(:root:not([data-theme])) .mmaf-calendar__cell.is-partial { background:repeating-linear-gradient(135deg,var(--mmaf-surface),var(--mmaf-surface) 8px,var(--mmaf-raised) 8px,var(--mmaf-raised) 16px)!important; }
-  :where(:root:not([data-theme])) .mmaf-calendar__cell button:hover { background:var(--mmaf-hover)!important; }
-  :where(:root:not([data-theme])) .mmaf-calendar__cell.is-today .mmaf-calendar__number { background:var(--mmaf-hover)!important; color:var(--mmaf-text)!important; }
-  :where(:root:not([data-theme])) .mmaf-calendar__cell.is-selected .mmaf-calendar__number { background:#9f303b!important; color:#fff!important; }
-  :where(:root:not([data-theme])) .mmaf-calendar__events span { background:#302332!important; color:var(--mmaf-secondary)!important; }
-  :where(:root:not([data-theme])) .mmaf-calendar__events em { color:var(--mmaf-muted)!important; }
-  :where(:root:not([data-theme])) .mmaf-calendar__legend i { background:var(--mmaf-surface)!important; }
-  :where(:root:not([data-theme])) .mmaf-calendar__legend .is-today { background:var(--mmaf-hover)!important; }
-  :where(:root:not([data-theme])) .mmaf-calendar__legend .is-uncovered { background:var(--mmaf-canvas)!important; }
-  :where(:root:not([data-theme])) .mmaf-calendar__event-head time { background:var(--mmaf-raised)!important; color:var(--mmaf-text)!important; }
-  :where(:root:not([data-theme])) .mmaf-calendar__bouts li { border-color:var(--mmaf-border)!important; }
-  :where(:root:not([data-theme])) .mmaf-calendar__bouts b, :where(:root:not([data-theme])) .mmaf-calendar__source { color:#fca5a5!important; }
+  /* Calendar: dark values for its --cal-* tokens; event-calendar.css draws everything from them.
+     "body" outranks the plugin's own .mmaf-calendar defaults, which load after this file. */
+  :where(:root:not([data-theme])) body .mmaf-calendar { --cal-ink:var(--mmaf-secondary); --cal-muted:var(--mmaf-muted); --cal-line:var(--mmaf-border); --cal-soft:var(--mmaf-raised); --cal-surface:var(--mmaf-surface); --cal-hover:var(--mmaf-hover); --cal-link:#fca5a5; --cal-fill:#9f303b; --cal-control:var(--mmaf-raised); --cal-control-line:var(--mmaf-field-border); --cal-today:var(--mmaf-hover); --cal-today-ink:var(--mmaf-text); --cal-off:var(--mmaf-canvas); --cal-off-ink:var(--mmaf-muted); --cal-blank:var(--mmaf-canvas); --cal-badge:#3a2a17; --cal-badge-ink:#fcd34d; --cal-badge-line:#7c5a1e; }
 
   /* Remove the pale gradients, keeping the existing fighter hero intact. */
   :where(:root:not([data-theme])) .mf-quick-stats, :where(:root:not([data-theme])) .mf-recent-fights, :where(:root:not([data-theme])) .mf-fight-history, :where(:root:not([data-theme])) .mf-bio-section, :where(:root:not([data-theme])) .mf-bio-data { background:var(--mmaf-canvas)!important; border-color:var(--mmaf-border)!important; }

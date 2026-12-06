@@ -97,9 +97,8 @@
 
 /* Placement: under a fighter name the ghost pulls left so its icon lines up with the name. */
 .rk-main-row .mmaf-follow, .rk-card .mmaf-follow { margin: .3rem 0 0 calc(-1 * var(--follow-pad-x) - 1px); }
-/* Calendar rows run edge to edge between dividers, so the control stays inside them. */
-.mmaf-calendar__bouts .mmaf-follow { --follow-pad-x: .4rem; display: flex; width: max-content; margin: .3rem 0 0; }
-.mmaf-calendar__bouts li > span:last-of-type .mmaf-follow { margin-left: auto; }
+/* Calendar bouts: the control follows its fighter's name on the same line. */
+.mmaf-calendar__fighter .mmaf-follow { --follow-pad-x: .4rem; margin: 0; }
 
 @keyframes mmaf-follow-ring {
   0%, 100% { transform: rotate(0); }
@@ -139,15 +138,7 @@
   }
 }
 
-.mmaf-calendar__reminder {
-  border: 1px solid #0047a8;
-  border-radius: 8px;
-  background: transparent;
-  color: #0047a8;
-  padding: .45rem .7rem;
-  font-weight: 700;
-  cursor: pointer;
-}
+/* .mmaf-calendar__reminder is styled with the calendar's tokens in event-calendar.css. */
 .mmaf-notification-page { min-height: 60vh; padding: clamp(1.5rem,6vw,4rem) 1rem; background: #f1f5f9; }
 .mmaf-notification-card {
   max-width: 680px;

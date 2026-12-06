@@ -47,3 +47,36 @@ test('unfollowing restores the button variant label',async()=>{
   });
   try{await flush();const [list,hero]=[...t.doc.querySelectorAll('[data-mmaf-follow]')];assert.equal(list.textContent,'Following');list.click();await flush();assert.equal(list.textContent,'Follow');assert.equal(hero.textContent,'Follow fighter');assert.ok(!list.classList.contains('is-following'));}finally{t.dom.window.close();}
 });
+
+test('a signed-in reader sees active reminders as "Reminder set" and can turn one off',async()=>{
+  const html='<ol><li><button class="mmaf-calendar__reminder" data-mmaf-reminder="44" aria-pressed="false"><span data-mmaf-reminder-label>Remind me</span></button></li><li><button class="mmaf-calendar__reminder" data-mmaf-reminder="45" aria-pressed="false"><span data-mmaf-reminder-label>Remind me</span></button></li></ol><div id="more"></div>';
+  const t=setup(html,(url,options)=>{
+    if(url.includes('admin-ajax'))return json({success:true,data:{loggedIn:true,nonce:'nonce'}});
+    if(url.endsWith('/reminders')&&!options.method)return json([{bout_id:'44',status:'active'}]);
+    if(url.endsWith('/reminders/44')&&options.method==='DELETE')return json({bout_id:44,active:false});
+    throw Error('Unexpected request '+url);
+  });
+  try{
+    await flush();
+    const [set,unset]=[...t.doc.querySelectorAll('[data-mmaf-reminder]')];
+    assert.equal(set.textContent,'Reminder set');assert.equal(set.getAttribute('aria-pressed'),'true');assert.ok(set.classList.contains('is-set'));
+    assert.equal(unset.textContent,'Remind me');assert.equal(unset.getAttribute('aria-pressed'),'false');
+    // Cards the calendar adds later (Show more) get the same state without asking again.
+    t.doc.querySelector('#more').innerHTML='<button data-mmaf-reminder="44" aria-pressed="false"><span data-mmaf-reminder-label>Remind me</span></button>';
+    await flush();
+    assert.equal(t.doc.querySelector('#more [data-mmaf-reminder]').textContent,'Reminder set');
+    assert.equal(t.calls.filter(c=>c.url.endsWith('/reminders')).length,1);
+    set.click();await flush();
+    assert.equal(set.textContent,'Remind me');assert.equal(set.getAttribute('aria-pressed'),'false');
+    assert.equal(t.doc.querySelector('#more [data-mmaf-reminder]').textContent,'Remind me','every button for the bout follows the change');
+    assert.equal(t.calls.filter(c=>c.options.method==='DELETE').length,1);
+  }finally{t.dom.window.close();}
+});
+
+test('signed-out readers do not ask for reminders',async()=>{
+  const t=setup('<button data-mmaf-reminder="44" aria-pressed="false"><span data-mmaf-reminder-label>Remind me</span></button>',(url)=>{
+    if(url.includes('admin-ajax'))return json({success:true,data:{loggedIn:false}});
+    throw Error('Unexpected request '+url);
+  });
+  try{await flush();assert.equal(t.calls.length,1);assert.equal(t.doc.querySelector('[data-mmaf-reminder]').textContent,'Remind me');}finally{t.dom.window.close();}
+});

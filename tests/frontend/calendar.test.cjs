@@ -128,7 +128,7 @@ test('month/day errors are recoverable and pending coverage remains visible',asy
   try{
     await selectDay(t.doc,7); assert.ok(action(t.doc,'retry-day'));
     fail=false; action(t.doc,'retry-day').click(); await flush();
-    assert.match(t.doc.querySelector('[data-calendar-day]').textContent,/Schedule may be updated/);
+    assert.match(t.doc.querySelector('[data-calendar-day]').textContent,/details may still change/);
     fail=true; action(t.doc,'next').click(); await flush(); assert.ok(action(t.doc,'retry-month'));
     fail=false; action(t.doc,'retry-month').click(); await flush();
     assert.equal(t.doc.querySelector('.mmaf-calendar__month').textContent,'June 2027');
@@ -181,4 +181,153 @@ test('server fallback pages are linked and clamp out-of-range requests',()=>{
     assert.match(last.window.document.querySelector('.mmaf-calendar__count').textContent,/19–19 of 19/);
     last.window.close();
   }finally{dom.window.close();}
+});
+
+const target = doc => doc.querySelector('.mmaf-calendar__event.is-target');
+const flat = html => html.replace(/>\s+</g, '><').trim();
+const toggle = (t, details, open) => { details.open = open; details.dispatchEvent(new t.win.Event('toggle')); };
+
+test('an email deep link (calendar_event) opens that event on the page that lists it', () => {
+  // 507 is the 8th of 19 events on May 5: page 3 of three-event pages.
+  const t = setup(5, {calendar_event:'507'});
+  try {
+    assert.equal(t.doc.querySelector('[data-calendar-day]').dataset.page, '3');
+    assert.deepEqual(events(t.doc).map(el => el.dataset.calendarEvent), ['506','507','508']);
+    assert.equal(t.doc.querySelector('.mmaf-calendar__count').textContent, 'Showing 7–9 of 19');
+    const card = t.doc.getElementById('mmaf-event-507');
+    assert.equal(card, target(t.doc));
+    assert.equal(card.open, true);
+    assert.equal(card.hasAttribute('name'), false, 'the linked card leaves the exclusive group so opening another card cannot close it');
+    assert.deepEqual([...t.doc.querySelectorAll('details[open]')], [card]);
+    assert.equal(t.win.lastScrollTarget, card);
+    assert.equal(t.requests.length, 0, 'the server markup is kept');
+    assert.ok(events(t.doc).every(el => el.id === `mmaf-event-${el.dataset.calendarEvent}`));
+  } finally { t.close(); }
+});
+
+test('the linked card stays open until the reader closes it, then joins the accordion again', async () => {
+  const t = setup(5, {calendar_event:'501'});
+  try {
+    const card = target(t.doc);
+    assert.equal(card.dataset.calendarEvent, '501');
+    const first = events(t.doc)[0];
+    toggle(t, first, true);
+    assert.equal(card.open, true); assert.equal(first.open, true);
+    action(t.doc, 'more').click(); await flush();
+    assert.equal(events(t.doc).length, 6);
+    assert.ok(events(t.doc).slice(3).every(el => el.id === `mmaf-event-${el.dataset.calendarEvent}`), 'appended cards carry the same stable ids');
+    action(t.doc, 'fewer').click();
+    assert.equal(events(t.doc).length, 3);
+    assert.equal(card.open, true, '"Show fewer" leaves the untouched linked card open');
+    assert.equal(first.open, false);
+    toggle(t, card, false);
+    assert.equal(target(t.doc), null);
+    assert.equal(card.getAttribute('name'), first.getAttribute('name'));
+    toggle(t, card, true); toggle(t, first, true);
+    assert.equal(card.open, false, 'once touched, it behaves like any other card');
+  } finally { t.close(); }
+});
+
+test('a saved time zone does not reload a deep link, and moving on drops the event from the URL', async () => {
+  const t = setup(5, {calendar_event:'502'}, win => {
+    win.localStorage.setItem('mmafCalendarTimezone', 'Asia/Tokyo');
+    win.history.replaceState({}, '', win.location.href + '#mmaf-event-502');
+  });
+  try {
+    assert.equal(t.requests.length, 0);
+    assert.equal(t.doc.querySelector('[data-calendar-timezone]').value, 'Europe/Belgrade');
+    assert.ok(target(t.doc));
+    await selectDay(t.doc, 6);
+    const url = new URL(t.win.location.href);
+    assert.equal(url.searchParams.has('calendar_event'), false);
+    assert.equal(url.hash, '');
+    assert.equal(target(t.doc), null);
+  } finally { t.close(); }
+});
+
+test('a deep link to an event the day no longer lists explains why', () => {
+  const t = setup(4, {calendar_event:'999'});
+  try {
+    assert.equal(target(t.doc), null);
+    assert.equal(t.doc.querySelector('[data-calendar-day]').dataset.page, '1');
+    assert.match(t.doc.querySelector('[data-calendar-day]').textContent, /no longer listed on this day/);
+  } finally { t.close(); }
+});
+
+test('calendar_date without calendar_month opens that date\'s month', () => {
+  const query = new URLSearchParams({calendar_date:'2027-06-08', calendar_tz:'Europe/Belgrade', calendar_event:'801'});
+  const dom = new JSDOM(fixtureResponse(query));
+  try {
+    const doc = dom.window.document;
+    assert.equal(doc.querySelector('.mmaf-calendar').dataset.month, '2027-06');
+    assert.equal(doc.querySelector('.mmaf-calendar__month').textContent, 'June 2027');
+    assert.match(doc.querySelector('.mmaf-calendar__day-heading h3').textContent, /June 8, 2027/);
+    assert.equal(doc.querySelector('.mmaf-calendar__event.is-target').id, 'mmaf-event-801');
+    assert.doesNotMatch(doc.querySelector('[data-calendar-day]').textContent, /Select an available day/);
+  } finally { dom.window.close(); }
+});
+
+test('bout rows: matchup with links, weight class, and a reminder in its own column; Follow sits beside each fighter', () => {
+  const t = setup(5);
+  try {
+    const [first, , postponed] = events(t.doc);
+    const row = first.querySelector('.mmaf-calendar__bout:nth-child(2)');
+    assert.deepEqual([...row.children].map(el => el.className), ['mmaf-calendar__matchup','mmaf-calendar__weight','mmaf-calendar__bout-actions']);
+    const fighters = row.querySelectorAll('.mmaf-calendar__matchup > .mmaf-calendar__fighter');
+    assert.equal(fighters.length, 2);
+    assert.equal(row.querySelector('.mmaf-calendar__matchup > b').textContent, 'vs');
+    assert.deepEqual([...fighters].map(el => el.querySelector('a').textContent), ['Fighter A 2','Fighter B 2']);
+    assert.deepEqual([...fighters].map(el => el.querySelector('[data-mmaf-follow]').dataset.mmafFollow), ['1001','2001']);
+    assert.equal(row.querySelector('.mmaf-calendar__weight').textContent, 'Lightweight');
+    const reminder = row.querySelector('.mmaf-calendar__bout-actions > .mmaf-calendar__reminder');
+    assert.equal(reminder.dataset.mmafReminder, '5001');
+    assert.equal(reminder.getAttribute('aria-pressed'), 'false');
+    assert.equal(reminder.textContent, 'Remind me');
+    assert.equal(first.querySelector('.mmaf-calendar__bout').querySelectorAll('[data-mmaf-follow]').length, 1, 'a fighter without an id gets no Follow button');
+    assert.equal(postponed.querySelectorAll('[data-mmaf-reminder]').length, 0, 'postponed events offer no reminders');
+  } finally { t.close(); }
+});
+
+test('client-rendered cards match the server markup', async () => {
+  const server = new JSDOM(fixtureResponse(new URLSearchParams({calendar_month:'2027-05', calendar_date:dateFor(5), calendar_tz:'Europe/Belgrade'})));
+  const t = setup(5, {calendar_page:'2'}, win => { win.mmafNotifications = {featureEnabled:true}; });
+  try {
+    action(t.doc, 'first').click(); await flush();
+    const expected = [...server.window.document.querySelectorAll('[data-calendar-event]')].map(el => flat(el.outerHTML));
+    assert.equal(expected.length, 3);
+    assert.deepEqual(events(t.doc).map(el => flat(el.outerHTML)), expected);
+  } finally { t.close(); server.window.close(); }
+});
+
+test('postponed events carry a badge; the place is shown once', async () => {
+  const t = setup(5);
+  try {
+    const [first, , postponed] = events(t.doc);
+    assert.equal(postponed.querySelector('.mmaf-calendar__summary .mmaf-calendar__badge').textContent, 'Postponed');
+    assert.equal(first.querySelector('.mmaf-calendar__badge'), null);
+    assert.equal(first.querySelectorAll('.mmaf-calendar__meta').length, 1);
+    assert.equal(first.querySelector('.mmaf-calendar__summary .mmaf-calendar__meta').textContent, 'Event Arena · Belgrade, Serbia');
+    action(t.doc, 'more').click(); await flush();
+    assert.equal(events(t.doc)[5].querySelector('.mmaf-calendar__badge').textContent, 'Postponed');
+  } finally { t.close(); }
+});
+
+test('the page size comes from the server', async () => {
+  const t = setup(5);
+  try {
+    assert.equal(t.doc.querySelector('.mmaf-calendar').dataset.pageSize, '3');
+  } finally { t.close(); }
+  const five = setup(5, {}, win => { win.document.querySelector('.mmaf-calendar').dataset.pageSize = '5'; });
+  try {
+    assert.equal(action(five.doc, 'more').textContent, 'Show 5 more');
+    action(five.doc, 'more').click(); await flush();
+    assert.equal(five.requests[0].searchParams.get('per_page'), '5');
+  } finally { five.close(); }
+});
+
+test('the legend explains every day state', () => {
+  const t = setup(5);
+  try {
+    assert.deepEqual([...t.doc.querySelectorAll('.mmaf-calendar__legend i')].map(i => i.className), ['is-covered','is-partial','is-manual','is-uncovered','is-today','is-selected']);
+  } finally { t.close(); }
 });
