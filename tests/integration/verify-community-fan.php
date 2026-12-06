@@ -208,10 +208,11 @@ try {
 	$mmafc_f_ranking = new FanRanking();
 	$mmafc_f_male    = $mmafc_f_ranking->board( 'male' );
 	$mmafc_f_ours    = array_values( array_filter( $mmafc_f_male['items'], static fn( array $row ): bool => in_array( $row['fighter_id'], $f, true ) ) );
-	assert_fan( 'male' === $mmafc_f_male['gender'] && $f[0] === $mmafc_f_ours[0]['fighter_id'] && ! array_intersect( array_column( $mmafc_f_male['items'], 'fighter_id' ), array_slice( $f, 11, 5 ) ), 'The men’s board is out of order or lists a woman.' );
+	// $f[1] leads here: 2.15 from a plus 2.75 from b beats $f[0]'s 2.42 twice.
+	assert_fan( 'male' === $mmafc_f_male['gender'] && $f[1] === $mmafc_f_ours[0]['fighter_id'] && 490 === $mmafc_f_ours[0]['points'] && ! array_intersect( array_column( $mmafc_f_male['items'], 'fighter_id' ), array_slice( $f, 11, 5 ) ), 'The men’s board is out of order or lists a woman.' );
 	$mmafc_f_light = $mmafc_f_ranking->board( 'lightweight' );
 	$mmafc_f_ours  = array_values( array_filter( $mmafc_f_light['items'], static fn( array $row ): bool => in_array( $row['fighter_id'], $f, true ) ) );
-	assert_fan( ! in_array( $f[10], array_column( $mmafc_f_light['items'], 'fighter_id' ), true ) && $f[0] === $mmafc_f_ours[0]['fighter_id'] && $mmafc_f_light['lists'] === $mmafc_f_male['lists'], 'The lightweight board is not the men’s standings narrowed to its own fighters.' );
+	assert_fan( ! in_array( $f[10], array_column( $mmafc_f_light['items'], 'fighter_id' ), true ) && $f[1] === $mmafc_f_ours[0]['fighter_id'] && $mmafc_f_light['lists'] === $mmafc_f_male['lists'], 'The lightweight board is not the men’s standings narrowed to its own fighters.' );
 	foreach ( $mmafc_f_light['items'] as $mmafc_f_index => $mmafc_f_row ) {
 		assert_fan( $mmafc_f_index + 1 === $mmafc_f_row['fan_rank'] && $mmafc_f_row['board_rank'] - $mmafc_f_row['fan_rank'] === $mmafc_f_row['difference'], 'Fan ranks on a board are not numbered from one, or the difference from the official rank is wrong.' );
 	}
