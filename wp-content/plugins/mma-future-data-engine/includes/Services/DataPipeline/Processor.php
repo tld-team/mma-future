@@ -121,16 +121,19 @@ final class Processor {
         Repository::check($wpdb->query($wpdb->prepare("INSERT INTO $queue (fighter_id,status,requested_hash,import_job_id,actor_user_id,attempts,requested_at) VALUES (%d,'pending',NULLIF(%s,''),%d,%d,0,%s) ON DUPLICATE KEY UPDATE status='pending',requested_hash=VALUES(requested_hash),import_job_id=VALUES(import_job_id),actor_user_id=VALUES(actor_user_id),attempts=0,error_message=NULL,requested_at=VALUES(requested_at),finished_at=NULL,retry_at=NULL,summary_json=NULL",$id,$hash??'',$job,$actor,gmdate('Y-m-d H:i:s'))));
         self::schedule();
     }
-    /** Candidates whose stored profile was saved while preparation still required approval. */
     /** Indexed lookups only: an OR join between sources and snapshots scans every stored profile. */
     public static function stored_profile_exists_sql(string $source_alias): string {
         $profiles=Schema::tables()['profiles'];
         return "(EXISTS (SELECT 1 FROM $profiles p WHERE p.source_type='tapology' AND p.source_fighter_id={$source_alias}.source_fighter_id AND p.payload_json IS NOT NULL)"
             ." OR EXISTS (SELECT 1 FROM $profiles p WHERE p.source_type='tapology' AND p.source_url={$source_alias}.source_url AND p.payload_json IS NOT NULL))";
     }
+    /**
+     * Candidates whose stored profile was saved while preparation still required approval.
+     * A fighter already prepared into review is not waiting: enqueue() skips it until its profile changes.
+     */
     public static function waiting_candidates(int $limit=0): array {
         global $wpdb;$t=Canonical::table_names();$queue=Schema::tables()['queue'];
-        return $wpdb->get_results("SELECT DISTINCT f.id,f.display_name FROM {$t['fighters']} f JOIN {$t['fighter_sources']} fs ON fs.fighter_id=f.id AND fs.source_type='tapology' WHERE f.deleted_soft=0 AND f.is_public=0 AND f.tracking_mode='normal' AND f.status NOT IN ('hidden','merged','retired','deleted_soft') AND NOT EXISTS (SELECT 1 FROM $queue q WHERE q.fighter_id=f.id AND q.status IN ('completed','pending','excluded')) AND ".self::stored_profile_exists_sql('fs')." ORDER BY f.id".($limit>0?' LIMIT '.(int)$limit:''),ARRAY_A)?:[];
+        return $wpdb->get_results("SELECT DISTINCT f.id,f.display_name FROM {$t['fighters']} f JOIN {$t['fighter_sources']} fs ON fs.fighter_id=f.id AND fs.source_type='tapology' WHERE f.deleted_soft=0 AND f.is_public=0 AND f.tracking_mode='normal' AND f.status NOT IN ('hidden','merged','retired','deleted_soft') AND NOT EXISTS (SELECT 1 FROM $queue q WHERE q.fighter_id=f.id AND q.status IN ('completed','pending','excluded','review')) AND ".self::stored_profile_exists_sql('fs')." ORDER BY f.id".($limit>0?' LIMIT '.(int)$limit:''),ARRAY_A)?:[];
     }
     /** Cached count for the Fighters page notice; never computed on every page view. */
     public static function waiting_candidates_count(): int {

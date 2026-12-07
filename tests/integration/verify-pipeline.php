@@ -162,7 +162,7 @@ try {
  $candidateBouts=(int)$wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$t['bout_participants']} WHERE fighter_id=%d",$candidate['fighter_id']));
  $candidateAfter=(new FighterRepository())->find($candidate['fighter_id']);
  check(in_array($prepStatus,['completed','review'],true) && $candidateBouts===1 && !(int)$candidateAfter['is_public'] && !(int)$candidateAfter['is_rankable'],'preparation loads the career of an unapproved candidate and leaves publication and ranking to approval');
- check($prepStatus==='review' || !in_array($candidate['fighter_id'],array_map('intval',array_column(Processor::waiting_candidates(),'id')),true),'a prepared candidate is no longer listed as waiting');
+ check(!in_array($candidate['fighter_id'],array_map('intval',array_column(Processor::waiting_candidates(),'id')),true),'a prepared candidate, also one in review, is no longer listed as waiting');
  // Coverage gaps: an event known only from a career is a gap; a UFC card never is; a scraped card is known.
  $gaps=new \MMAF\DataEngine\Services\Operations\CoverageGaps();$gapDate=gmdate('Y-m-d',time()-7*86400);
  $makeEvent=static function(string $name,string $status,?string $promotion,int $source) use($gapDate){$id=(new \MMAF\DataEngine\Repositories\EventRepository())->insert(['event_name'=>$name,'normalized_event_name'=>strtolower($name),'event_date'=>$gapDate,'status'=>$status,'promotion_name'=>$promotion]);(new \MMAF\DataEngine\Repositories\EventSourceRepository())->upsert_for_event($id,['source_type'=>'tapology','source_event_id'=>'tapology_event_'.$source,'source_url'=>'https://www.tapology.com/fightcenter/events/'.$source.'-gap','identity_hash'=>hash('sha256','tapology|tapology_event_'.$source),'is_verified'=>1,'is_primary'=>1]);return $id;};
