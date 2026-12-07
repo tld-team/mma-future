@@ -136,6 +136,7 @@ class ListingClassifier:
         stale_min_rechecks: int = DEFAULT_STALE_MIN_RECHECKS,
         include_backfill: bool = False,
         force_ids: Iterable[str] = (),
+        known_elsewhere_ids: Iterable[str] = (),
         checkpoint_complete_ids: Iterable[str] = (),
         checkpoint_excluded_ids: Iterable[str] = (),
         empty_results_until: dict[str, datetime] | None = None,
@@ -153,6 +154,7 @@ class ListingClassifier:
         self.stale_min_rechecks = stale_min_rechecks
         self.include_backfill = include_backfill
         self.force_ids = {value for value in force_ids if value}
+        self.known_elsewhere_ids = {value for value in known_elsewhere_ids if value}
         self.checkpoint_complete_ids = set(checkpoint_complete_ids)
         self.checkpoint_excluded_ids = set(checkpoint_excluded_ids)
         self.empty_results_until = dict(empty_results_until or {})
@@ -218,6 +220,9 @@ class ListingClassifier:
         return self.classify_known(sid, record)
 
     def _classify_unindexed(self, sid: str, item: dict[str, Any]) -> Decision:
+        if sid in self.known_elsewhere_ids:
+            # Imported earlier (another scraper state); WordPress already has the full card.
+            return Decision(SETTLED, "known_in_wordpress")
         entry = self.coverage.get(sid)
         if entry:
             status = entry.get("status")

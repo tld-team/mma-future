@@ -145,7 +145,11 @@ final class FighterRepository {
         } elseif (!empty($filters['import_job'])) {
             $where[]="EXISTS (SELECT 1 FROM {$operations['membership']} m WHERE m.fighter_id=f.id AND m.import_job_id=%d)"; $args[]=(int)$filters['import_job'];
         }
-        if (!empty($filters['preparation'])) { $where[]="EXISTS (SELECT 1 FROM {$operations['readiness']} r WHERE r.fighter_id=f.id AND r.preparation_state=%s)"; $args[]=(string)$filters['preparation']; }
+        if (!empty($filters['preparation'])) {
+            $where[]="EXISTS (SELECT 1 FROM {$operations['readiness']} r WHERE r.fighter_id=f.id AND r.preparation_state=%s)"; $args[]=(string)$filters['preparation'];
+            // "Ready" means not prepared yet; a prepared fighter keeps the ready projection but shows "Prepared".
+            if ('ready'===(string)$filters['preparation']) { $prepQueue=\MMAF\DataEngine\Services\DataPipeline\Schema::tables()['queue']; $where[]="NOT EXISTS (SELECT 1 FROM $prepQueue pq WHERE pq.fighter_id=f.id AND pq.status='completed')"; }
+        }
         if (!empty($filters['reason'])) { $where[]="EXISTS (SELECT 1 FROM {$operations['readiness']} r WHERE r.fighter_id=f.id AND r.reason_code=%s)"; $args[]=(string)$filters['reason']; }
         if (!empty($filters['coverage'])) { $where[]="EXISTS (SELECT 1 FROM $coverage c WHERE c.fighter_id=f.id AND c.status=%s)"; $args[]=(string)$filters['coverage']; }
         switch ((string)($filters['review_scope'] ?? '')) {
@@ -154,6 +158,10 @@ final class FighterRepository {
                 break;
             case 'data_issues':
                 $where[]="EXISTS (SELECT 1 FROM {$operations['readiness']} r WHERE r.fighter_id=f.id AND r.preparation_state IN ('review','failed'))";
+                break;
+            case 'awaiting_approval':
+                // Stored profile, normally tracked, not excluded, but not public yet: waits for Approve & prepare.
+                $where[]="f.is_public=0 AND f.tracking_mode='normal' AND EXISTS (SELECT 1 FROM {$operations['readiness']} r WHERE r.fighter_id=f.id AND r.preparation_state IN ('ready','preparing'))";
                 break;
             case 'outside_ranking':
                 $where[]="(EXISTS (SELECT 1 FROM {$operations['readiness']} r WHERE r.fighter_id=f.id AND r.preparation_state='excluded') OR (f.tracking_source='ranking_disposition' AND f.tracking_mode IN ('paused','opponent_only')))";

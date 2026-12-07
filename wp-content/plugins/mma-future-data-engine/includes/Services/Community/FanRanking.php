@@ -236,6 +236,7 @@ final class FanRanking {
 				'official_rank' => $rank,
 				'eligible'      => null !== $rank,
 				'in_ufc'        => ! empty( $fighter['in_ufc'] ),
+				'ufc_status'    => \MMAF\DataEngine\Services\UfcSigningService::status_for( $fighter ),
 			);
 		}
 		return $out;

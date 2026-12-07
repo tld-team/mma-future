@@ -324,7 +324,7 @@ final class FightersPage {
         $query_filters = array_merge(['s' => $search], self::filter_query_args($filters));
         $latest = \MMAF\DataEngine\Services\Operations\Membership::latest();
         $filter_options = self::filter_options();
-        $views = ['All fighters' => [], 'Ranking candidates' => ['review_scope' => 'candidates'], 'Data issues / conflicts' => ['review_scope' => 'data_issues'], 'Outside ranking' => ['review_scope' => 'outside_ranking'], 'Paused' => ['tracking_mode' => 'paused'], 'Opponent only' => ['tracking_mode' => 'opponent_only'], 'Needs review' => ['preparation' => 'review'], 'Ready for preparation' => ['preparation' => 'ready'], 'Preparing' => ['preparation' => 'preparing'], 'Failed' => ['preparation' => 'failed'], 'Public' => ['public_state' => 'public'], 'Ranking approved' => ['rankable_state' => 'rankable']];
+        $views = ['All fighters' => [], 'Ranking candidates' => ['review_scope' => 'candidates'], 'Čeka odobrenje' => ['review_scope' => 'awaiting_approval'], 'Data issues / conflicts' => ['review_scope' => 'data_issues'], 'Outside ranking' => ['review_scope' => 'outside_ranking'], 'Paused' => ['tracking_mode' => 'paused'], 'Opponent only' => ['tracking_mode' => 'opponent_only'], 'Needs review' => ['preparation' => 'review'], 'Ready for preparation' => ['preparation' => 'ready'], 'Preparing' => ['preparation' => 'preparing'], 'Failed' => ['preparation' => 'failed'], 'Public' => ['public_state' => 'public'], 'Ranking approved' => ['rankable_state' => 'rankable']];
         if ($latest > 0) { $views = array_slice($views, 0, 1, true) + ['Latest import' => ['import_job' => (string) $latest]] + array_slice($views, 1, null, true); }
         ?>
         <p class="mmaf-page-intro">Pronađi borca, proveri pripremu i prepreke, pa otvori pregled operacije za izabrani skup. <a href="<?php echo esc_url(admin_url('admin.php?page=mmaf-operations')); ?>">Operations and results</a></p>
@@ -388,6 +388,13 @@ final class FightersPage {
                         $reason = $reason ? \MMAF\DataEngine\Services\Operations\Presentation::label($reason) : ($meta['coverage_reason'] ?? '');
                         $blockers = !empty($check['approval_blocker_codes']) ? ($check['approval_blocker_summary'] ?? '') : '';
                         $attention = $reason ?: ($blockers ? explode(', ', $blockers)[0] : '');
+                        // Explain the common states instead of listing checks that are only their consequence.
+                        $never_fetched = ($live['reason'] ?? '') === 'stored_profile_missing' && empty($meta['last_attempt_at']);
+                        $not_loaded = !$never_fetched && $live['state'] === 'ready' && empty($meta['identity_conflict']) && empty($meta['coverage_status']) && (int)($meta['successful_profile_count'] ?? 0) === 1 && ($meta['preparation_status'] ?? '') !== 'completed';
+                        $profile_stale = !empty($meta['source_fetched_at']) && strtotime((string)$meta['source_fetched_at'].' UTC') < time() - 30 * DAY_IN_SECONDS;
+                        if ($never_fetched) { $attention = 'Profil nije skidan — poznat samo kao protivnik iz tuđe karijere'; }
+                        elseif ($not_loaded) { $attention = 'Karijera još nije učitana iz sačuvanog profila'; }
+                        if ($profile_stale && !$never_fetched && $live['state'] !== 'excluded') { $attention .= ($attention ? ' · ' : '') . 'profil stariji od 30 dana (red za osvežavanje)'; }
                         $import = $membership[$id] ?? 0;
                         $tone = in_array($state, ['Failed', 'Needs review'], true) ? 'warning' : (in_array($state, ['Prepared', 'Ready for preparation'], true) ? 'success' : 'neutral');
                         $career_summary = ($career['status'] ?? '') === 'accepted' ? self::record_summary((array)($career['record'] ?? [])) : 'Career record not confirmed';
@@ -402,7 +409,7 @@ final class FightersPage {
                             <td class="mmaf-status-cell"><strong class="mmaf-line"><?php echo esc_html(ucfirst(self::option_label($fighter['status']))); ?></strong><span class="mmaf-line">Tracking: <?php echo esc_html(self::option_label($fighter['tracking_mode']??'normal')); ?></span><span class="mmaf-line"><?php echo esc_html($fighter['is_public'] ? 'Public profile' : 'Private profile'); ?></span><span class="mmaf-line"><?php echo esc_html($fighter['is_rankable'] ? 'Ranking approved' : 'Ranking not approved'); ?></span><small class="mmaf-muted mmaf-line"><?php echo esc_html(empty($meta['active_board_count']) ? 'Outside active ranking' : 'Active ranking #' . $meta['active_ranking_run_id'] . ' · ' . $meta['active_board_count'] . ' boards'); ?></small></td>
                             <td class="mmaf-record-cell"><?php echo esc_html(ucwords(str_replace('_', ' ', trim(($fighter['gender'] ?? '') . ' / ' . ($fighter['weight_class'] ?? ''), ' /'))) ?: 'Unknown'); ?><strong class="mmaf-line mmaf-record"><?php echo esc_html($career_summary); ?></strong><?php if ($local_bouts !== null): ?><small class="mmaf-muted mmaf-line">Recorded bouts: <?php echo esc_html((string)$local_bouts); ?></small><?php endif; ?></td>
                             <td class="mmaf-preparation-cell"><span class="mmaf-badge mmaf-badge-<?php echo esc_attr($tone); ?>"><?php echo esc_html($state); ?></span><span class="mmaf-line">Career: <?php echo esc_html(ucfirst($meta['coverage_status'] ?? 'Unknown')); ?></span><?php if (!empty($check['stale'])): ?><small class="mmaf-stale mmaf-line">Check needs refresh</small><?php elseif (!$check): ?><small class="mmaf-muted mmaf-line">Awaiting background check</small><?php endif; ?></td>
-                            <td class="mmaf-attention-cell"><?php if ($attention): ?><span class="mmaf-line"><?php echo esc_html($attention); ?></span><?php endif; ?><?php if ($blockers): ?><details class="mmaf-row-details"><summary>Ranking checks</summary><p><?php echo esc_html($blockers); ?></p></details><?php endif; ?><?php if ($reason || $blockers): ?><a class="mmaf-line mmaf-next-action" href="<?php echo esc_url(admin_url('admin.php?page=mmaf-review&fighter_id=' . $id)); ?>">Review evidence</a><?php else: ?><span class="mmaf-muted">No recorded blockers</span><?php endif; ?></td>
+                            <td class="mmaf-attention-cell"><?php if ($attention): ?><span class="mmaf-line"><?php echo esc_html($attention); ?></span><?php endif; ?><?php if ($blockers): ?><details class="mmaf-row-details"><summary><?php echo esc_html(($never_fetched || $not_loaded) ? 'Ranking checks (posledica, ne uzrok)' : 'Ranking checks'); ?></summary><p><?php echo esc_html($blockers); ?></p></details><?php endif; ?><?php if ($reason || $blockers): ?><a class="mmaf-line mmaf-next-action" href="<?php echo esc_url(admin_url('admin.php?page=mmaf-review&fighter_id=' . $id)); ?>">Review evidence</a><?php else: ?><span class="mmaf-muted">No recorded blockers</span><?php endif; ?></td>
                         </tr>
                     <?php endforeach; ?>
                     </tbody>
@@ -660,7 +667,7 @@ final class FightersPage {
 			<?php self::open_section( __( 'Ranking/publication status', 'mma-future-data-engine' ) ); ?>
                 <p class="description">Save čuva činjenice. Odobravanje, objava i ranking status menjaju se kroz zasebne operacije posle pripreme.</p>
                 <p><strong>Approval:</strong> <?php echo esc_html($fighter['status']); ?> · <strong>Visibility:</strong> <?php echo esc_html($fighter['is_public']?'Public':'Private'); ?> · <strong>Ranking permission:</strong> <?php echo esc_html($fighter['is_rankable']?'Approved':'Not approved'); ?> · <?php echo esc_html($fighter['rankability_status']); ?></p>
-				<p><strong>UFC signing:</strong> <?php echo esc_html($fighter['in_ufc']?'Confirmed — permanently excluded from MMA Future rankings':'Not confirmed'); ?></p>
+				<p><strong>UFC signing:</strong> <?php echo esc_html($fighter['in_ufc']?'Confirmed — '.(UfcSigningService::status_for($fighter)==='former'?'former UFC fighter':'on the UFC roster').'; permanently excluded from MMA Future rankings':'Not confirmed'); ?></p>
 			<?php self::close_section(); ?>
 
 			<?php self::open_section( __( 'External source profile', 'mma-future-data-engine' ) ); ?>
@@ -728,7 +735,7 @@ final class FightersPage {
 		<form method="post" action="<?php echo esc_url(self::page_url(['action'=>'edit','fighter_id'=>$fighter_id])); ?>" style="max-width:850px">
 			<?php wp_nonce_field('mmaf_ufc_fighter_action','mmaf_ufc_nonce'); ?><input type="hidden" name="mmaf_action" value="ufc_manual_confirm"><input type="hidden" name="fighter_id" value="<?php echo (int)$fighter_id; ?>">
 			<p><label>Evidence URL<br><input class="large-text" type="url" required name="evidence_url" placeholder="https://…"></label></p><p><label>Actual signing date, if known<br><input type="date" name="signing_date"></label></p><p><label>Evidence note<br><textarea class="large-text" rows="3" required name="evidence_note"></textarea></label></p><?php submit_button('Confirm UFC signing','primary','submit',false); ?>
-		</form><?php else: $signing=(new UfcSigningService())->signing($fighter_id); ?><p><strong>Signed with the UFC.</strong> This fighter is no longer ranked by MMA Future.</p><?php if(!empty($signing['evidence_url'])): ?><p><a href="<?php echo esc_url($signing['evidence_url']); ?>" target="_blank" rel="noopener noreferrer">Open evidence</a></p><?php endif; ?>
+		</form><?php else: $signing=(new UfcSigningService())->signing($fighter_id); ?><p><strong><?php echo esc_html(UfcSigningService::label(UfcSigningService::status_for(['id'=>$fighter_id,'in_ufc'=>1]))); ?>.</strong> This fighter is no longer ranked by MMA Future.<?php if(!empty($signing['source_type'])): ?> Source: <?php echo esc_html($signing['source_type']); ?><?php endif; ?></p><?php if(!empty($signing['evidence_note'])): ?><p><?php echo esc_html($signing['evidence_note']); ?></p><?php endif; ?><?php if(!empty($signing['evidence_url'])): ?><p><a href="<?php echo esc_url($signing['evidence_url']); ?>" target="_blank" rel="noopener noreferrer">Open evidence</a></p><?php endif; ?>
 		<form method="post" action="<?php echo esc_url(self::page_url(['action'=>'edit','fighter_id'=>$fighter_id])); ?>" style="max-width:850px"><?php wp_nonce_field('mmaf_ufc_fighter_action','mmaf_ufc_nonce'); ?><input type="hidden" name="mmaf_action" value="ufc_correct"><input type="hidden" name="fighter_id" value="<?php echo (int)$fighter_id; ?>"><p><label>Correction reason<br><textarea class="large-text" rows="3" required name="correction_reason"></textarea></label></p><?php submit_button('Correct incorrect confirmation','secondary','submit',false); ?></form><?php endif; ?></section>
 	<?php }
 
@@ -1222,7 +1229,7 @@ final class FightersPage {
 		$tracking_mode=isset($_GET['tracking_mode'])?sanitize_key(wp_unslash($_GET['tracking_mode'])):'';
 		if(!in_array($tracking_mode,TrackingService::MODES,true)){$tracking_mode='';}
 		$review_scope=isset($_GET['review_scope'])?sanitize_key(wp_unslash($_GET['review_scope'])):'';
-		if(!in_array($review_scope,['candidates','data_issues','outside_ranking'],true)){$review_scope='';}
+		if(!in_array($review_scope,['candidates','awaiting_approval','data_issues','outside_ranking'],true)){$review_scope='';}
 
 		$readiness_issue = isset( $_GET['readiness_issue'] ) ? sanitize_key( wp_unslash( $_GET['readiness_issue'] ) ) : '';
 		if ( ! in_array( $readiness_issue, array( 'missing_dob', 'missing_weight_class', 'provisional_tapology' ), true ) ) {
@@ -1276,7 +1283,7 @@ final class FightersPage {
         $imports = ['legacy' => 'Legacy / unknown import'];
         foreach ($wpdb->get_col("SELECT DISTINCT import_job_id FROM $table ORDER BY import_job_id DESC LIMIT 100") as $id) { $imports[(string) $id] = 'Import #' . $id; }
         return [
-            'review_scope' => ['Review scope', ['candidates' => 'Ranking candidates', 'data_issues' => 'Data issues / conflicts', 'outside_ranking' => 'Outside ranking']],
+            'review_scope' => ['Review scope', ['candidates' => 'Ranking candidates', 'awaiting_approval' => 'Čeka odobrenje (privatni, sačuvan profil)', 'data_issues' => 'Data issues / conflicts', 'outside_ranking' => 'Outside ranking']],
             'preparation' => ['Preparation', ['ready' => 'Ready for preparation', 'preparing' => 'Preparing', 'review' => 'Needs review', 'failed' => 'Failed']],
             'import_job' => ['Import series', $imports],
             'gender' => ['Gender', ['male' => 'Men', 'female' => 'Women', 'unknown' => 'Unknown']],

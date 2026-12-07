@@ -150,6 +150,26 @@ try {
   $profileCount=(int)$wpdb->get_var("SELECT COUNT(*) FROM {$p['profiles']}");
   try{$backfill->run($seedFile);throw new RuntimeException('Invalid source accepted');}catch(Throwable $e){check($e->getMessage()!=='Invalid source accepted' && (int)$wpdb->get_var("SELECT COUNT(*) FROM {$p['profiles']}")===$profileCount,'invalid export is fully rejected before source writes');}
  }finally{unlink($seedFile);}
+ // A candidate that is not approved yet gets its career from the stored profile; publication waits for approval.
+ $candidate=fixture_fighter(949660001,'Auto prep candidate',['status'=>'provisional','is_public'=>0,'is_rankable'=>0,'rankability_status'=>'pending_review']);
+ $foe=fixture_fighter(949660002,'Auto prep opponent');
+ $store->put(fixture_profile($candidate,[fixture_fight(949660010,$foe,'win')],['wins'=>1,'losses'=>0,'draws'=>0,'no_contests'=>0]),'tapology_fighter_profiles_v0_1');
+ check(Processor::preparation_scope((new FighterRepository())->find($candidate['fighter_id'])) && !Processor::preparation_scope(['tracking_mode'=>'opponent_only','is_public'=>0,'is_rankable'=>0]),'normally tracked candidates are in preparation scope, excluded fighters are not');
+ check(in_array($candidate['fighter_id'],array_map('intval',array_column(Processor::waiting_candidates(),'id')),true),'a private candidate with a stored profile and no loaded career is listed as waiting');
+ $queued=Processor::enqueue_waiting_candidates(true,1);check($queued['queued']>=1,'waiting candidates are queued for preparation');
+ drive_processor();
+ $prepStatus=$wpdb->get_var($wpdb->prepare("SELECT status FROM {$p['queue']} WHERE fighter_id=%d",$candidate['fighter_id']));
+ $candidateBouts=(int)$wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$t['bout_participants']} WHERE fighter_id=%d",$candidate['fighter_id']));
+ $candidateAfter=(new FighterRepository())->find($candidate['fighter_id']);
+ check(in_array($prepStatus,['completed','review'],true) && $candidateBouts===1 && !(int)$candidateAfter['is_public'] && !(int)$candidateAfter['is_rankable'],'preparation loads the career of an unapproved candidate and leaves publication and ranking to approval');
+ check($prepStatus==='review' || !in_array($candidate['fighter_id'],array_map('intval',array_column(Processor::waiting_candidates(),'id')),true),'a prepared candidate is no longer listed as waiting');
+ // Coverage gaps: an event known only from a career is a gap; a UFC card never is; a scraped card is known.
+ $gaps=new \MMAF\DataEngine\Services\Operations\CoverageGaps();$gapDate=gmdate('Y-m-d',time()-7*86400);
+ $makeEvent=static function(string $name,string $status,?string $promotion,int $source) use($gapDate){$id=(new \MMAF\DataEngine\Repositories\EventRepository())->insert(['event_name'=>$name,'normalized_event_name'=>strtolower($name),'event_date'=>$gapDate,'status'=>$status,'promotion_name'=>$promotion]);(new \MMAF\DataEngine\Repositories\EventSourceRepository())->upsert_for_event($id,['source_type'=>'tapology','source_event_id'=>'tapology_event_'.$source,'source_url'=>'https://www.tapology.com/fightcenter/events/'.$source.'-gap','identity_hash'=>hash('sha256','tapology|tapology_event_'.$source),'is_verified'=>1,'is_primary'=>1]);return $id;};
+ $makeEvent('Gap Fixture Fights 1','valid',null,949660101);$makeEvent('UFC Fight Night: Gap Fixture','valid',null,949660102);$makeEvent('Gap Fixture Scraped 2','completed','Gap Promotion',949660103);
+ $careerOnly=array_column($gaps->career_only(gmdate('Y-m-d',time()-30*86400)),'source_event_id');
+ check(in_array('tapology_event_949660101',$careerOnly,true) && !in_array('tapology_event_949660102',$careerOnly,true) && !in_array('tapology_event_949660103',$careerOnly,true),'coverage gaps list career-only events, never UFC cards or scraped cards');
+ check(in_array('tapology_event_949660103',$gaps->known(gmdate('Y-m-d',time()-30*86400)),true),'scraped cards are exported as known for the listing backfill');
  echo 'METRICS '.wp_json_encode(['stats_parity'=>true,'ranking_parity'=>true,'counts'=>['fighters'=>$new['fighters_total'],'bouts'=>$new['countable_bouts']],'legacy_stats'=>['seconds'=>$old_time,'peak_bytes'=>$old_peak],'batched_stats'=>['seconds'=>$new_time,'peak_bytes'=>$new_peak],'network_requests'=>0,'active_rankings_unchanged'=>true])."\n";
 } finally {Transaction::rollback();WriteGuard::$worker=false;wp_cache_flush();}
 check(!$store->for_fighter($fixture[1]['id']),'fixture snapshots and jobs roll back with canonical data');

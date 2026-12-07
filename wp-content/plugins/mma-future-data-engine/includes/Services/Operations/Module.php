@@ -23,6 +23,22 @@ final class Module {
         if(defined('WP_CLI') && WP_CLI){
             $authorize=static function(){if(!get_current_user_id() || !current_user_can(Capabilities::MANAGE)){\WP_CLI::error('Use --user with an administrator allowed to manage MMA Future.');}};
             \WP_CLI::add_command('mmaf operations fact-report',static function(){try{\WP_CLI::line(wp_json_encode(FactProtectionReport::create(get_current_user_id())));}catch(\Throwable $e){\WP_CLI::error($e->getMessage());}});
+            \WP_CLI::add_command('mmaf operations coverage-gaps',static function($args,$assoc){
+                // Events in the scrape window without a scraped results card. --format=urls feeds the scraper's
+                // --force-recheck-event-file; --format=known feeds --known-events-file for a listing backfill.
+                $from=(string)($assoc['from']??CoverageGaps::default_from());if(!preg_match('/^\d{4}-\d{2}-\d{2}$/',$from)){\WP_CLI::error('--from must be YYYY-MM-DD.');}
+                $format=(string)($assoc['format']??'table');$gaps=new CoverageGaps();
+                if($format==='known'){foreach($gaps->known($from) as $id){\WP_CLI::line($id);}return;}
+                $report=$gaps->report($from,empty($assoc['career-only']));
+                if($format==='json'){\WP_CLI::line(wp_json_encode($report,JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE));return;}
+                if($format==='urls'){foreach($report['events'] as $event){if(!empty($event['event_url'])){\WP_CLI::line($event['event_url']);}}return;}
+                if($format!=='table'){\WP_CLI::error('Use --format=table, json, urls or known.');}
+                \WP_CLI::line(sprintf('Since %s: %d events never scraped as a card (%d known only from careers, %d not in the database at all).',$from,$report['counts']['total'],$report['counts']['career_only'],$report['counts']['not_in_database']));
+                \WP_CLI::line('By month: '.wp_json_encode($report['by_month']));
+                foreach($report['events'] as $event){\WP_CLI::line(sprintf('%s  %-16s %-55s %s',$event['event_date'],$event['reason'],mb_substr((string)$event['event_name'],0,55),$event['event_url']?:'(no URL)'));}
+                $control=$report['control'];
+                if(!empty($control['available'])){\WP_CLI::line(sprintf('Control list (client names): %d total · %d with a full profile · %d only as an opponent · %d not on the site.',$control['total'],$control['full_profile'],$control['opponent_only'],$control['not_found']));}
+            });
             \WP_CLI::add_command('mmaf operations diagnostics',static function(){\WP_CLI::line(wp_json_encode(Monitor::diagnostics()));});
             \WP_CLI::add_command('mmaf operations review-diagnostics',static function(){\WP_CLI::line(wp_json_encode(\MMAF\DataEngine\Admin\ReviewPage::summary(true)));});
             \WP_CLI::add_command('mmaf operations monitor',static function(){\WP_CLI::line(wp_json_encode(Monitor::check()));});

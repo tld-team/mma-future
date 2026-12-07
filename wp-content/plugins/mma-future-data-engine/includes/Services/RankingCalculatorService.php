@@ -289,8 +289,9 @@ final class RankingCalculatorService {
             $hard=array_values(array_unique(array_merge($preliminary[$id],$this->hard_ineligibility($evaluation))));
             $assessment=$hard?['status'=>'ineligible','period'=>['start'=>\MMAF\DataEngine\Services\Formula\FormulaV16::PERIOD_START,'end'=>$reference_date,'inclusive'=>true],'sample_size'=>$stats['wins']+$stats['losses'],'period_stats'=>$stats,'coverage'=>'not_assessed','verified_at'=>null,'career_verified_at'=>$career['verified_at']??null,'reasons'=>array_values($hard),'warnings'=>[],'total_score'=>null,'rank_position'=>null,'input_profile_hash'=>null]:$period->evaluate($id,$history,$career,$reference_date,$calculated_at);
             $source_inputs=$assessment['_source_inputs']??null;unset($assessment['_source_inputs']);
-            // Source roster signals remain evidence only. UFC exclusion starts after
-            // an administrator confirms a durable signing event (fighters.in_ufc).
+            // Source roster signals remain evidence only. UFC exclusion starts with a
+            // durable signing event (fighters.in_ufc): an administrator's confirmation, or
+            // the automatic rules in UfcSigningService::auto_resolve() once switched on.
             $assessment['reasons']=array_values(array_unique(array_merge($assessment['reasons'],$evaluation['reasons'])));
             if($hard){$assessment['status']='ineligible';}
             elseif($assessment['reasons']){$assessment['status']='provisional';}
