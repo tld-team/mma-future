@@ -56,6 +56,8 @@ Od Formule v2.1 provera karijere ne zastareva: ako borac nije imao novu borbu, n
 1. **prolaze pravila** po podacima koje sajt ima: normalno praćen, nije UFC, ima DoB ili godinu rođenja (najviše 34 godine), najviše 30 borbi, u granici poraza za broj pobeda, bar jedna pobeda ili poraz, borba od početka perioda;
 2. **i** sačuvani profil nema dokaz cele karijere (stari parser, `career_evidence_missing`) **ili** sajt zna za borbu noviju od profila (`new_fight_after_profile`).
 
+Profil čija je cela istorija učitana, a Tapology-jev zbir (W-L-D-NC) se ne slaže sa njegovim spiskom borbi, ne ulazi: ista stranica daje isti odgovor, to rešava čovek (ili nova borba). Profil čija istorija nije do kraja učitana ulazi ponovo.
+
 Borci bez DoB-a ne ulaze: čekaju ručni unos (Tapology taj podatak nema). Kad se DoB unese, sami ulaze u spisak ako im profil nešto duguje. Redosled: rangirani, čekaju odobrenje, odobreni, ostali; unutar grupe prvo imena sa klijentove kontrolne liste (samo redosled), pa poeni iz aktivnog obračuna.
 
 ### Rutina uz redovni run
@@ -63,6 +65,19 @@ Borci bez DoB-a ne ulaze: čekaju ručni unos (Tapology taj podatak nema). Kad s
 1. Posle skidanja događaja: System Check → *Red za osvežavanje* → sačuvaj kao `app/public/dev-tools/scraper/data/latest/source_enrichment_queue.json`.
 2. `prepare_fighters.py`: prvo novi borci iz događaja, pa ovaj spisak. Profili koje je scraper lokalno skinuo u poslednjih 20 dana (još neuvezeni) se preskaču. `--enrichment-limit N` ograničava koliko ulazi u jedan run.
 3. `run-fighters.command`, paket, import. Import sam ponovo priprema borce; ručno ostaju draft, odobravanje i aktivacija.
+
+### Sakrivene kartice drugih sportova (jednokratno, bez skidanja)
+
+Tapology-jev filter sporta sakriva kartice boksa, kik-boksa i sličnih sportova. Do decembra 2026 svaka sakrivena kartica je ostavljala MMA karijeru „nedokazanom" (`career coverage unconfirmed`, pokrivenost *partial*), iako je stranica bila potpuno učitana. Sada se broje samo sakrivene profesionalne MMA kartice (`hidden_cards`; ukupan broj ostaje u `hidden_cards_all`).
+
+Već skinuti profili se ispravljaju iz sačuvanih snimaka stranica, bez mreže:
+
+```bash
+python -m mma_future_scraper.cli settle-hidden-cards            # samo izveštaj
+python -m mma_future_scraper.cli settle-hidden-cards --apply    # prepravlja data/latest/fighter_profiles.json, uz rezervnu kopiju
+```
+
+Menjaju se samo `history_exhausted`, `period_evidence` i `career_history_evidence`; vreme skidanja ostaje isto, pa ih sajt prima kao isto posmatranje. Posle toga redovan paket i import. Uradi to **pre** izvoza reda za osvežavanje; `prepare_fighters.py` u svakom slučaju preskače profil koji lokalno već ima dokaz cele karijere. Profili bez sačuvanog snimka ulaze u red (`career_evidence_missing`) i ispravni stižu sledećim skidanjem.
 
 Poseban scraper red `build-ranking-refresh-queue` (osvežavanje na 20–30 dana) od v2.1 nije potreban.
 

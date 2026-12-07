@@ -54,6 +54,7 @@ jobs:
           php tests/unit/ufc-matcher.php
           php tests/unit/nationality-suggestion.php
           php tests/unit/gender-inference.php
+          php tests/unit/profile-hidden-cards.php
           php tests/unit/public-cache.php
           php tests/unit/community-handles.php
           php tests/unit/community-fan-points.php

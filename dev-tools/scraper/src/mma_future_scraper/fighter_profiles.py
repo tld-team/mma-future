@@ -1045,6 +1045,7 @@ def snapshot_complete_profile_page(page: Any, timeout_ms: int) -> dict[str, Any]
             'hidden_cards': loading.get('hidden_cards'),
             'load_complete': loading.get('load_complete'),
             'next_page_url': loading.get('next_page_url'),
+            'expanded': expanded,
         })
         if not expanded or loading.get('load_complete') is not True or loading.get('hidden_cards') != 0:
             all_pages_loaded = False
@@ -1088,7 +1089,52 @@ def snapshot_complete_profile_page(page: Any, timeout_ms: int) -> dict[str, Any]
     return result
 
 
+def settle_hidden_other_sport_cards(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """Tapology's sport filter hides boxing, kickboxing and other non-MMA cards. Those never touch the
+    professional MMA career, so only a hidden professional MMA card leaves the career unproven.
+
+    ``hidden_cards`` becomes the number of hidden professional MMA cards; the page's own count stays in
+    ``hidden_cards_all``. Works on live captures and on stored snapshots taken before this rule, where
+    the page loop marked such a profile as not fully loaded. Anything not provable stays incomplete.
+    """
+    loading = snapshot.get("history_loading_evidence")
+    if not isinstance(loading, dict) or "hidden_cards_all" in loading:
+        return snapshot
+    pages = loading.get("page_evidence")
+    if not isinstance(pages, list) or not pages or not all(isinstance(page, dict) for page in pages):
+        return snapshot
+    counts = [page.get("hidden_cards") for page in pages]
+    if any(not isinstance(n, int) or isinstance(n, bool) or n < 0 for n in counts) or sum(counts) == 0:
+        return snapshot
+    hidden_all = sum(counts)
+    hidden_rows = [row for row in snapshot.get("rows") or [] if isinstance(row, dict) and row.get("hidden") is True]
+    # Every hidden card must be accounted for by a captured row with a known, non-MMA sport.
+    if len(hidden_rows) != hidden_all or any(
+        not row.get("data_sport") or row.get("data_sport") == "mma" for row in hidden_rows
+    ):
+        return snapshot
+    # Pages loaded the same way as before: each settled, expanded (a profile that never offered
+    # "load more" was expanded by definition) and the last one without a further page.
+    attempts = loading.get("load_more_attempts")
+    expanded = all(
+        page.get("expanded") is True or ("expanded" not in page and attempts == 0) for page in pages
+    )
+    loaded = (
+        expanded
+        and all(page.get("load_complete") is True for page in pages)
+        and not pages[-1].get("next_page_url")
+        and loading.get("canonical_card_dom") is True
+    )
+    loading = {**loading, "hidden_cards_all": hidden_all, "hidden_cards": 0, "hidden_cards_other_sports": len(hidden_rows)}
+    snapshot = {**snapshot, "history_loading_evidence": loading}
+    if loaded:
+        loading.update(all_pages_loaded=True, navigation_exhausted=True, load_complete=True)
+        snapshot.update(history_exhausted=True, history_load_complete=True)
+    return snapshot
+
+
 def parse_profile_snapshot(snapshot: dict[str, Any], source_url: str) -> dict[str, Any]:
+    snapshot = settle_hidden_other_sport_cards(snapshot)
     loading = deepcopy(snapshot.get("history_loading_evidence") or {})
     active_filters = [normalize_space(value) for value in loading.get("active_filter_values", []) if normalize_space(value)]
     allowed_filter = re.compile(

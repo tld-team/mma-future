@@ -124,3 +124,61 @@ def test_queue_builder_keeps_career_evidence_so_fresh_profiles_are_not_requeued(
     existing=_existing_profiles(path)['by_url'][p['source_url']]
     assert existing['career_history_evidence']==p['career_history_evidence']
     assert not needs_refresh(existing,now=now)
+
+
+def hidden_kickboxing_snapshot(sport='kickboxing', division=None, **page):
+    """A capture as the page loop stored it before hidden non-MMA cards were settled."""
+    s=complete_snapshot();extra=deepcopy(s['rows'][0])
+    extra.update(hidden=True,data_sport=sport,data_division=division,raw_text='W DEC Kickboxing Kickboxing Decision')
+    s['rows'].append(extra)
+    pages=[{'url':s['url'],'cards_count':len(s['rows']),'hidden_cards':1,'load_complete':True,'next_page_url':None,**page}]
+    s['history_loading_evidence'].update(cards_count=len(s['rows']),hidden_cards=1,load_complete=False,navigation_exhausted=False,
+                                         all_pages_loaded=False,loaded_pages=1,load_more_attempts=0,page_evidence=pages)
+    s['history_exhausted']=False;s['history_load_complete']=False
+    return s
+
+def test_hidden_other_sport_cards_do_not_leave_the_mma_career_unproven():
+    p=parse(hidden_kickboxing_snapshot())
+    loading=p['career_history_evidence']['loading']
+    assert p['career_history_evidence']['complete'] and p['history_exhausted'] and p['period_evidence']['history_exhausted']
+    assert loading['hidden_cards']==0 and loading['hidden_cards_all']==1 and loading['hidden_cards_other_sports']==1
+
+@pytest.mark.parametrize('change',[
+    lambda s:s['rows'][-1].update(data_sport='mma',data_division='pro'),
+    lambda s:s['rows'][-1].update(data_sport=None),
+    lambda s:s['history_loading_evidence']['page_evidence'][0].update(hidden_cards=2),
+    lambda s:s['history_loading_evidence']['page_evidence'][0].update(load_complete=False),
+    lambda s:s['history_loading_evidence']['page_evidence'][0].update(next_page_url='https://www.tapology.com/fightcenter/fighters/1-x?page=2'),
+    lambda s:s['history_loading_evidence'].update(load_more_attempts=2),
+])
+def test_unprovable_hidden_cards_stay_incomplete(change):
+    s=hidden_kickboxing_snapshot();change(s)
+    assert not parse(s)['career_history_evidence']['complete']
+
+def test_expanded_pages_are_recorded_and_prove_load_more_profiles():
+    s=hidden_kickboxing_snapshot(expanded=True);s['history_loading_evidence']['load_more_attempts']=2
+    assert parse(s)['career_history_evidence']['complete']
+    s['history_loading_evidence']['page_evidence'][0]['expanded']=False
+    assert not parse(s)['career_history_evidence']['complete']
+
+def test_stored_profiles_settle_offline_changing_only_loading_evidence(tmp_path,monkeypatch):
+    from mma_future_scraper import hidden_card_settlement
+    s=hidden_kickboxing_snapshot()
+    monkeypatch.setattr(fighter_profiles,'settle_hidden_other_sport_cards',lambda snapshot:snapshot)
+    stored=parse(s);monkeypatch.undo()
+    stored.update(source_fighter_id='tapology_fighter_42',fetch_scope='professional_mma_career')
+    assert not stored['career_history_evidence']['complete']
+    profiles=tmp_path/'fighter_profiles.json';profiles.write_text(json.dumps({'profiles':[stored]}))
+    snapshots=tmp_path/'runs'/'20261117T000000Z'/'profile_snapshots';snapshots.mkdir(parents=True)
+    (snapshots/'tapology_fighter_42.json').write_text(json.dumps(s))
+    report=hidden_card_settlement.settle_stored_profiles(profiles,tmp_path/'runs')
+    assert report['settled']==1 and report['now_complete']==1 and not report['applied']
+    assert json.loads(profiles.read_text())['profiles'][0]==stored
+    hidden_card_settlement.settle_stored_profiles(profiles,tmp_path/'runs',apply=True)
+    settled=json.loads(profiles.read_text())['profiles'][0]
+    assert settled['career_history_evidence']['complete']
+    assert {k for k in settled if settled[k]!=stored.get(k)}=={'history_exhausted','period_evidence','career_history_evidence'}
+    assert hidden_card_settlement.settle_stored_profiles(profiles,tmp_path/'runs')['candidates']==0
+    s['scraped_at']='2026-11-18T00:00:00+00:00';(snapshots/'tapology_fighter_42.json').write_text(json.dumps(s))
+    profiles.write_text(json.dumps({'profiles':[stored]}))
+    assert hidden_card_settlement.settle_stored_profiles(profiles,tmp_path/'runs')['no_snapshot']==1

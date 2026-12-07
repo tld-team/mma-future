@@ -63,7 +63,8 @@ final class ProfileStore {
             $status=$success?'unchanged':'retained_previous';$completed=false;
             if ($old && $success && $old['payload_json'] && $observed && $observed===$old['source_fetched_at'] && !hash_equals($old['content_hash'],$hash)) {
                 // Gender evidence read later from the same capture completes the stored profile; any other difference stays ambiguous.
-                if (!self::adds_only_gender_evidence($content,(string)$old['content_hash'],(string)$old['payload_json'])) {
+                if (!self::adds_only_gender_evidence($content,(string)$old['content_hash'],(string)$old['payload_json'])
+                    && !self::settles_only_hidden_cards($content,(string)$old['content_hash'],(string)$old['payload_json'])) {
                     return ['status'=>'review','reason'=>self::SAME_TIMESTAMP_REASON,'fighter_id'=>$fighter];
                 }
                 $replace=true;$completed=true;
@@ -86,6 +87,22 @@ final class ProfileStore {
         $stored=json_decode($stored_payload,true);
         if (!is_array($stored) || !is_array($stored['profile_summary']??null) || array_key_exists('gender',$stored['profile_summary']) || array_key_exists('gender_evidence',$stored['profile_summary'])) { return false; }
         unset($content['profile_summary']['gender'],$content['profile_summary']['gender_evidence']);
+        $encoded=wp_json_encode(self::stable($content));
+        return $encoded!==false && hash_equals($stored_hash,hash('sha256',$encoded));
+    }
+    /**
+     * True when $content is the stored capture re-read by the scraper's settle-hidden-cards: hidden
+     * boxing/kickboxing cards no longer leave the MMA career unproven. Only the loading-derived evidence
+     * may differ, and it must carry the settlement marker; everything else hashes to the stored profile.
+     */
+    public static function settles_only_hidden_cards(array $content,string $stored_hash,string $stored_payload): bool {
+        $loading=$content['career_history_evidence']['loading']??null;
+        if (!is_array($loading) || !is_int($loading['hidden_cards_all']??null) || ($loading['hidden_cards']??null)!==0) { return false; }
+        $stored=json_decode($stored_payload,true);
+        if (!is_array($stored) || isset($stored['career_history_evidence']['loading']['hidden_cards_all'])) { return false; }
+        foreach (['history_exhausted','period_evidence','career_history_evidence'] as $field) {
+            if (array_key_exists($field,$stored)) { $content[$field]=$stored[$field]; } else { unset($content[$field]); }
+        }
         $encoded=wp_json_encode(self::stable($content));
         return $encoded!==false && hash_equals($stored_hash,hash('sha256',$encoded));
     }

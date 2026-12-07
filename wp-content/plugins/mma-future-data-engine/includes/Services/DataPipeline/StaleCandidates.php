@@ -8,8 +8,10 @@ use MMAF\DataEngine\Migrations\Schema as Canonical;
  *  - the ranking rules can still admit them on the data the site has: normally tracked, not UFC,
  *    a date of birth or birth year (age 34 or less), at most 30 professional fights, within the
  *    loss limit for their wins, at least one win or loss, a fight since the period start; and
- *  - a fresh scrape changes something: the stored profile has no versioned whole-career evidence
- *    (older parser), or the site knows a fight newer than the profile.
+ *  - a fresh scrape changes something: the site knows a fight newer than the profile, or the stored
+ *    profile has no versioned whole-career evidence because it was read by an older parser or its
+ *    history did not fully load. A profile whose whole history loaded but whose Tapology record
+ *    disagrees with its own fight list is not listed: the same page gives the same answer.
  * Age alone never puts a profile here (Formula v2.1): without a new fight nothing changed on the
  * source, and a new fight brings the profile in with the regular event scrape anyway. Fighters
  * without a date of birth wait for manual data and are not scraped for it.
@@ -76,20 +78,30 @@ final class StaleCandidates {
         if($wpdb->last_error){throw new \RuntimeException('Cannot read owed ranking profiles.');}
         // A fighter with two Tapology sources appears once, with the first row read.
         $unique=[];foreach($rows as $row){$unique[$row['id']]??=$row;}$rows=array_values($unique);
-        // Which stored profiles lack versioned whole-career evidence; payloads are read only for rule-passing fighters.
-        $complete=[];
+        // What the stored profile proves; payloads are read only for rule-passing fighters.
+        //  complete: versioned whole-career evidence. settled: the current parser loaded the whole
+        //  history, yet Tapology's record and its fight list disagree; fetching the same page again
+        //  changes nothing until a new fight, so only a person can resolve it.
+        $evidence=[];
         foreach(array_chunk(array_map('intval',array_column($rows,'snapshot_id')),200) as $chunk){
             $in=implode(',',$chunk);
-            foreach($wpdb->get_results("SELECT id FROM $profiles WHERE id IN ($in) AND JSON_VALID(payload_json)
-                AND JSON_UNQUOTE(JSON_EXTRACT(payload_json,'$.parser_version'))='profile_dom_v4'
-                AND JSON_UNQUOTE(JSON_EXTRACT(payload_json,'$.career_history_evidence.complete'))='true'",ARRAY_A)?:[] as $hit){$complete[(int)$hit['id']]=true;}
+            foreach($wpdb->get_results("SELECT id,
+                    JSON_UNQUOTE(JSON_EXTRACT(payload_json,'$.career_history_evidence.complete'))='true' complete,
+                    JSON_UNQUOTE(JSON_EXTRACT(payload_json,'$.career_history_evidence.loading.load_complete'))='true'
+                      AND JSON_UNQUOTE(JSON_EXTRACT(payload_json,'$.career_history_evidence.loading.navigation_exhausted'))='true'
+                      AND JSON_EXTRACT(payload_json,'$.career_history_evidence.loading.hidden_cards')=0 settled
+                FROM $profiles WHERE id IN ($in) AND JSON_VALID(payload_json)
+                AND JSON_UNQUOTE(JSON_EXTRACT(payload_json,'$.parser_version'))='profile_dom_v4'",ARRAY_A)?:[] as $hit){
+                $evidence[(int)$hit['id']]=!empty($hit['complete'])?'complete':(!empty($hit['settled'])?'source_disagrees':'retry');
+            }
             if($wpdb->last_error){throw new \RuntimeException('Cannot read stored career evidence.');}
         }
         $owed=[];
         foreach($rows as $row){
             $fetched=substr((string)$row['source_fetched_at'],0,10);
-            if(!isset($complete[(int)$row['snapshot_id']])){$row['reason']='career_evidence_missing';}
-            elseif($fetched==='' || $row['last_fight_date']>$fetched){$row['reason']='new_fight_after_profile';}
+            $state=$evidence[(int)$row['snapshot_id']]??'retry';
+            if($fetched==='' || $row['last_fight_date']>$fetched){$row['reason']='new_fight_after_profile';}
+            elseif($state==='retry'){$row['reason']='career_evidence_missing';}
             else{continue;}
             $owed[]=$row;
         }

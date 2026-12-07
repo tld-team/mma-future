@@ -180,6 +180,13 @@ try {
  $wpdb->update($p['profiles'],['source_fetched_at'=>gmdate('Y-m-d H:i:s')],['source_type'=>'tapology','source_fighter_id'=>$candidate['source_fighter_id']]);
  $fresh=$owedFor()[$candidate['fighter_id']]??null;
  check(!$fresh || $fresh['stale_reason']==='career_evidence_missing','a profile fetched after the last known fight is owed only for missing career evidence');
+ // A fully loaded history whose Tapology record disagrees with its fight list gives the same answer again: not owed.
+ // A capture left unproven by hidden cards (before they were settled) is owed again.
+ $payloadBefore=$wpdb->get_var($wpdb->prepare("SELECT payload_json FROM {$p['profiles']} WHERE source_type='tapology' AND source_fighter_id=%s",$candidate['source_fighter_id']));
+ $setEvidence=static fn(int $hidden)=>$wpdb->update($p['profiles'],['payload_json'=>wp_json_encode(['parser_version'=>'profile_dom_v4','career_history_evidence'=>['complete'=>false,'aggregate_matches'=>false,'loading'=>['load_complete'=>$hidden===0,'navigation_exhausted'=>$hidden===0,'hidden_cards'=>$hidden]]]+json_decode($payloadBefore,true))],['source_type'=>'tapology','source_fighter_id'=>$candidate['source_fighter_id']]);
+ $setEvidence(0);check(!isset($owedFor()[$candidate['fighter_id']]),'a fully loaded profile whose source record disagrees is left to review, not scraped again');
+ $setEvidence(2);$retry=$owedFor()[$candidate['fighter_id']]??null;check($retry && $retry['stale_reason']==='career_evidence_missing','a profile left unproven by hidden cards is owed a fresh capture');
+ $wpdb->update($p['profiles'],['payload_json'=>$payloadBefore],['source_type'=>'tapology','source_fighter_id'=>$candidate['source_fighter_id']]);
  $wpdb->update($p['profiles'],['source_fetched_at'=>'2026-05-01 00:00:00'],['source_type'=>'tapology','source_fighter_id'=>$candidate['source_fighter_id']]);
  // A ranked fighter is first when owed.
  $wpdb->insert($t['ranking_current'],['ranking_run_id'=>949660,'board_key'=>'owed_fixture','fighter_id'=>$candidate['fighter_id'],'rank_position'=>1,'total_score'=>1,'created_at'=>gmdate('Y-m-d H:i:s')]);
