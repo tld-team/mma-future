@@ -22,27 +22,24 @@ UFC kartoni, Road to UFC i Contender Series se ne računaju (namerno se ne skida
 
 ## Dopuna, korak 1: ciljano (brzo)
 
-```bash
-cd "/Users/lukamutic/Local Sites/mma-future"
-export MMAF_SCRAPER_DATA_DIR="$PWD/app/public/dev-tools/scraper/data"
-split -l 20 coverage-gaps-*.txt output/safe-scrape/gaps-   # po 20 događaja
-scraper/.venv/bin/python -u -m mma_future_scraper.cli run --results-only --headed --browser-channel chrome \
-  --force-recheck-event-file output/safe-scrape/gaps-aa
-```
+1. System Check → *Spisak za scraper* → sačuvaj kao `output/safe-scrape/coverage-gaps.txt` (velike promocije mogu ići prve).
+2. System Check → *Događaji koje sajt već ima* → sačuvaj kao `app/public/dev-tools/scraper/data/state/wordpress_known_events.txt`.
+3. Dvoklik na `output/safe-scrape/run-events-gaps.command` (`safe_scrape.py gaps`): tura od najviše 20 događaja, pauza 10 s, čeka do 10 min na ručno rešenu Cloudflare proveru. Ispisuje „skinuto X od Y, preostalo Z"; sledeća tura je ponovno pokretanje. Događaj koji ne uspe dva puta se preskače i ispiše kao „ODUSTATO". `--preview` samo prebrojava.
+4. Kad je preostalo 0: `prepare_fighters.py`, skidanje profila, paket, import.
 
-`--force-recheck-event-file` prima URL-ove ili `tapology_event_…` ID-jeve, jedan po liniji (`#` je komentar) ili JSON listu. Događaji se otvaraju direktno, bez listinga. Zatim uobičajeno: `prepare_fighters.py` (učesnici ulaze u redovni red boraca), skidanje profila i import.
+Direktno preko CLI-ja: `run --results-only --force-recheck-event-file <spisak>` (URL-ovi ili `tapology_event_…`, jedan po liniji, `#` je komentar).
+
+Ako web preuzimanje spiska istekne, isto daje `wp mmaf operations coverage-gaps --format=urls` (odnosno `--format=known`).
 
 ## Dopuna, korak 2: ceo period kroz listing (temeljno)
 
 Ciljani spisak ne može da nađe događaj u kojem nijedan naš borac sa profilom nije učestvovao. Za to se jednom prođe listing do početka perioda, a događaji koje sajt već ima se preskaču:
 
 ```bash
-scraper/.venv/bin/python -u -m mma_future_scraper.cli run --results-only --headed --browser-channel chrome \
-  --plan-listing --plan-include-backfill --plan-lookback-days 220 --plan-max-pages 120 \
-  --known-events-file known-events-*.txt
+output/safe-scrape/run-events-planned-batch.command --backfill --max-pages 120
 ```
 
-Plan pre skidanja prikazuje koliko je posla (`known_in_wordpress` su preskočeni). Tempo i Cloudflare: isto kao za ostale nadgledane runove (pauze 4–7 s, prekid i nastavak preko checkpointa).
+`safe_scrape.py events` uvek dodaje `--known-events-file`, ako `data/state/wordpress_known_events.txt` postoji; `--backfill` dodaje `--plan-include-backfill --plan-lookback-days 220`. Plan pre skidanja prikazuje koliko je posla (`known_in_wordpress` su preskočeni). Tempo i Cloudflare: isto kao za ostale nadgledane runove.
 
 ## Priprema kandidata
 

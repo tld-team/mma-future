@@ -170,6 +170,12 @@ try {
  $careerOnly=array_column($gaps->career_only(gmdate('Y-m-d',time()-30*86400)),'source_event_id');
  check(in_array('tapology_event_949660101',$careerOnly,true) && !in_array('tapology_event_949660102',$careerOnly,true) && !in_array('tapology_event_949660103',$careerOnly,true),'coverage gaps list career-only events, never UFC cards or scraped cards');
  check(in_array('tapology_event_949660103',$gaps->known(gmdate('Y-m-d',time()-30*86400)),true),'scraped cards are exported as known for the listing backfill');
+ // Stale candidate profiles: an old stored profile of a candidate active since the period start is queued for refresh.
+ $wpdb->update($p['profiles'],['source_fetched_at'=>gmdate('Y-m-d H:i:s',time()-40*86400)],['source_type'=>'tapology','source_fighter_id'=>$candidate['source_fighter_id']]);
+ $stale=new \MMAF\DataEngine\Services\DataPipeline\StaleCandidates();$staleIds=array_column($stale->items(20),'fighter_id');
+ check(in_array($candidate['fighter_id'],$staleIds,true) && !in_array($candidate['fighter_id'],array_column($stale->items(60),'fighter_id'),true),'a candidate with a stored profile older than the limit is in the refresh queue');
+ (new FighterRepository())->update($candidate['fighter_id'],['tracking_mode'=>'paused']);
+ check(!in_array($candidate['fighter_id'],array_column($stale->items(20),'fighter_id'),true),'a fighter the rules paused is not refreshed');
  echo 'METRICS '.wp_json_encode(['stats_parity'=>true,'ranking_parity'=>true,'counts'=>['fighters'=>$new['fighters_total'],'bouts'=>$new['countable_bouts']],'legacy_stats'=>['seconds'=>$old_time,'peak_bytes'=>$old_peak],'batched_stats'=>['seconds'=>$new_time,'peak_bytes'=>$new_peak],'network_requests'=>0,'active_rankings_unchanged'=>true])."\n";
 } finally {Transaction::rollback();WriteGuard::$worker=false;wp_cache_flush();}
 check(!$store->for_fighter($fixture[1]['id']),'fixture snapshots and jobs roll back with canonical data');
