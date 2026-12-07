@@ -174,6 +174,8 @@ try {
  $wpdb->update($p['profiles'],['source_fetched_at'=>gmdate('Y-m-d H:i:s',time()-40*86400)],['source_type'=>'tapology','source_fighter_id'=>$candidate['source_fighter_id']]);
  $stale=new \MMAF\DataEngine\Services\DataPipeline\StaleCandidates();$staleIds=array_column($stale->items(20),'fighter_id');
  check(in_array($candidate['fighter_id'],$staleIds,true) && !in_array($candidate['fighter_id'],array_column($stale->items(60),'fighter_id'),true),'a candidate with a stored profile older than the limit is in the refresh queue');
+ $staleItem=current(array_filter($stale->items(20),static fn($i)=>$i['fighter_id']===$candidate['fighter_id']));$staleExport=$stale->export(20);
+ check(in_array($staleItem['ranking_tier'],[2,3],true) && $staleItem['priority']>=1000 && array_sum($staleExport['tiers'])===count($staleExport['items']),'refresh items carry a ranking tier and a priority prepare_fighters.py keeps');
  (new FighterRepository())->update($candidate['fighter_id'],['tracking_mode'=>'paused']);
  check(!in_array($candidate['fighter_id'],array_column($stale->items(20),'fighter_id'),true),'a fighter the rules paused is not refreshed');
  echo 'METRICS '.wp_json_encode(['stats_parity'=>true,'ranking_parity'=>true,'counts'=>['fighters'=>$new['fighters_total'],'bouts'=>$new['countable_bouts']],'legacy_stats'=>['seconds'=>$old_time,'peak_bytes'=>$old_peak],'batched_stats'=>['seconds'=>$new_time,'peak_bytes'=>$new_peak],'network_requests'=>0,'active_rankings_unchanged'=>true])."\n";
