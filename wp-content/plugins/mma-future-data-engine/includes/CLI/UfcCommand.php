@@ -43,7 +43,8 @@ final class UfcCommand {
     public function resolve(array $args,array $assoc_args): void {
         $format=$assoc_args['format']??'summary';if(!in_array($format,['json','summary'],true)){\WP_CLI::error('Use --format=json or --format=summary.');}
         if(isset($assoc_args['apply'],$assoc_args['dry-run'])){\WP_CLI::error('Choose --apply or --dry-run.');}
-        $report=(new UfcSigningService())->auto_resolve(isset($assoc_args['apply']),0,(string)($assoc_args['scope']??'all'));
+        try{$report=(new UfcSigningService())->auto_resolve(isset($assoc_args['apply']),0,(string)($assoc_args['scope']??'all'));}
+        catch(\MMAF\DataEngine\Services\RegularImport\ImportException $e){\WP_CLI::error($e->getMessage().' Nothing was changed; run the command again.');}
         if($format==='json'){\WP_CLI::line(wp_json_encode($report,JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE));return;}
         \WP_CLI::line(($report['mode']==='apply'?'Applied':'Dry run').' · '.wp_json_encode($report['counts']).' · manual by roster status '.wp_json_encode($report['manual_by_roster_status']));
         foreach(['confirm'=>'CONFIRM','career'=>'CAREER','reject'=>'REJECT'] as $key=>$label){

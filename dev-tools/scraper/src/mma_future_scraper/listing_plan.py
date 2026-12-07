@@ -17,6 +17,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
+from .scoring_evidence import PERIOD_START as SCORING_PERIOD_START
 from .utils import source_event_id_from_url
 
 PLAN_SCHEMA_VERSION = "mmaf_listing_plan_v1"
@@ -161,6 +162,9 @@ class ListingClassifier:
         self.is_excluded_promotion = is_excluded_promotion or (lambda item: False)
         dates = [d for d in (_parse_date(r.get("event_date")) for r in self.events_index.values()) if d]
         self.coverage_start: date | None = min(dates) if dates else None
+        # Unknown events inside the scoring period are always work: skipping them as
+        # "older than the oldest known event" left 2026-05-09..09-11 unscraped.
+        self.period_start: date = date.fromisoformat(SCORING_PERIOD_START)
         self.newest_known: date | None = max(dates) if dates else None
 
     # -- helpers -----------------------------------------------------------
@@ -238,6 +242,8 @@ class ListingClassifier:
             and listed is not None
             and listed < self.coverage_start
         ):
+            if listed >= self.period_start:
+                return Decision(WORK, "period_backfill")
             return Decision(SKIP, "before_coverage_start")
         return Decision(WORK, "new_visible_event")
 
