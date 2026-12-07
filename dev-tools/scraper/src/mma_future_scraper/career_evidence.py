@@ -48,7 +48,7 @@ def career_history_evidence(snapshot, profile):
     for row in profile.get('fight_history', []):
         if any(row.get(k) is True for k in ('is_upcoming', 'is_cancelled', 'is_exhibition', 'is_amateur')) or row.get('discipline') == 'other':
             continue
-        if row.get('record_eligible') is False and row.get('record_eligibility_evidence') == 'source_profile_record_ineligible_mma':
+        if row.get('record_eligible') is False and row.get('record_eligibility_evidence') in ('source_profile_record_ineligible_mma', 'source_profile_modified_rules_mma'):
             continue
         key = row.get('source_bout_id')
         if not key or row.get('is_professional') is not True or row.get('discipline') != 'mma' or not row.get('classification_evidence') or row.get('result') not in RESULTS or not row.get('fight_date'):

@@ -21,6 +21,8 @@ use MMAF\DataEngine\Migrations\Schema as Canonical;
  */
 final class StaleCandidates {
     /** Order of the list; a lower tier is closer to (or already on) the ranking. */
+    /** Scraper parser revision from which a fully loaded, still disagreeing career is final (profile_reread.py). */
+    public const SETTLED_PARSER_REVISION=2;
     public const TIERS=[0=>'ranked',1=>'awaiting_approval',2=>'approved_unranked',3=>'other'];
 
     public function items(int $limit=0): array {
@@ -79,19 +81,21 @@ final class StaleCandidates {
         // A fighter with two Tapology sources appears once, with the first row read.
         $unique=[];foreach($rows as $row){$unique[$row['id']]??=$row;}$rows=array_values($unique);
         // What the stored profile proves; payloads are read only for rule-passing fighters.
-        //  complete: versioned whole-career evidence. settled: the current parser loaded the whole
-        //  history, yet Tapology's record and its fight list disagree; fetching the same page again
-        //  changes nothing until a new fight, so only a person can resolve it.
+        //  complete: versioned whole-career evidence. settled: the whole history loaded and was read by
+        //  a parser revision that reads records correctly, yet the record and fight list still
+        //  disagree; fetching the same page again changes nothing until a new fight. An older reading
+        //  is retried: its saved snapshot is re-read offline, otherwise the profile is fetched again.
         $evidence=[];
         foreach(array_chunk(array_map('intval',array_column($rows,'snapshot_id')),200) as $chunk){
             $in=implode(',',$chunk);
-            foreach($wpdb->get_results("SELECT id,
+            foreach($wpdb->get_results($wpdb->prepare("SELECT id,
                     JSON_UNQUOTE(JSON_EXTRACT(payload_json,'$.career_history_evidence.complete'))='true' complete,
                     JSON_UNQUOTE(JSON_EXTRACT(payload_json,'$.career_history_evidence.loading.load_complete'))='true'
                       AND JSON_UNQUOTE(JSON_EXTRACT(payload_json,'$.career_history_evidence.loading.navigation_exhausted'))='true'
-                      AND JSON_EXTRACT(payload_json,'$.career_history_evidence.loading.hidden_cards')=0 settled
+                      AND JSON_EXTRACT(payload_json,'$.career_history_evidence.loading.hidden_cards')=0
+                      AND COALESCE(JSON_EXTRACT(payload_json,'$.parser_revision'),1)>=%d settled
                 FROM $profiles WHERE id IN ($in) AND JSON_VALID(payload_json)
-                AND JSON_UNQUOTE(JSON_EXTRACT(payload_json,'$.parser_version'))='profile_dom_v4'",ARRAY_A)?:[] as $hit){
+                AND JSON_UNQUOTE(JSON_EXTRACT(payload_json,'$.parser_version'))='profile_dom_v4'",self::SETTLED_PARSER_REVISION),ARRAY_A)?:[] as $hit){
                 $evidence[(int)$hit['id']]=!empty($hit['complete'])?'complete':(!empty($hit['settled'])?'source_disagrees':'retry');
             }
             if($wpdb->last_error){throw new \RuntimeException('Cannot read stored career evidence.');}

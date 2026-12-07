@@ -183,8 +183,9 @@ try {
  // A fully loaded history whose Tapology record disagrees with its fight list gives the same answer again: not owed.
  // A capture left unproven by hidden cards (before they were settled) is owed again.
  $payloadBefore=$wpdb->get_var($wpdb->prepare("SELECT payload_json FROM {$p['profiles']} WHERE source_type='tapology' AND source_fighter_id=%s",$candidate['source_fighter_id']));
- $setEvidence=static fn(int $hidden)=>$wpdb->update($p['profiles'],['payload_json'=>wp_json_encode(['parser_version'=>'profile_dom_v4','career_history_evidence'=>['complete'=>false,'aggregate_matches'=>false,'loading'=>['load_complete'=>$hidden===0,'navigation_exhausted'=>$hidden===0,'hidden_cards'=>$hidden]]]+json_decode($payloadBefore,true))],['source_type'=>'tapology','source_fighter_id'=>$candidate['source_fighter_id']]);
+ $setEvidence=static fn(int $hidden,int $revision=2)=>$wpdb->update($p['profiles'],['payload_json'=>wp_json_encode(['parser_version'=>'profile_dom_v4','parser_revision'=>$revision,'career_history_evidence'=>['complete'=>false,'aggregate_matches'=>false,'loading'=>['load_complete'=>$hidden===0,'navigation_exhausted'=>$hidden===0,'hidden_cards'=>$hidden]]]+json_decode($payloadBefore,true))],['source_type'=>'tapology','source_fighter_id'=>$candidate['source_fighter_id']]);
  $setEvidence(0);check(!isset($owedFor()[$candidate['fighter_id']]),'a fully loaded profile whose source record disagrees is left to review, not scraped again');
+ $setEvidence(0,1);$older=$owedFor()[$candidate['fighter_id']]??null;check($older && $older['stale_reason']==='career_evidence_missing','a disagreeing career read by an older parser revision is retried');
  $setEvidence(2);$retry=$owedFor()[$candidate['fighter_id']]??null;check($retry && $retry['stale_reason']==='career_evidence_missing','a profile left unproven by hidden cards is owed a fresh capture');
  $wpdb->update($p['profiles'],['payload_json'=>$payloadBefore],['source_type'=>'tapology','source_fighter_id'=>$candidate['source_fighter_id']]);
  $wpdb->update($p['profiles'],['source_fetched_at'=>'2026-05-01 00:00:00'],['source_type'=>'tapology','source_fighter_id'=>$candidate['source_fighter_id']]);

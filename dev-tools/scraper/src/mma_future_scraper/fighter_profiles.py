@@ -927,7 +927,10 @@ def snapshot_profile_page(page: Any) -> dict[str, Any]:
           const loadMoreAvailable = Array.from(document.querySelectorAll('button,a')).some(el => /^(?:(?:load|show) more(?: fights| results)?)$/i.test(clean(el.innerText)) && !el.hasAttribute('disabled') && el.getAttribute('aria-disabled') !== 'true');
           const paginationPresent = !!document.querySelector('.pagination,a[rel="next"]');
           const loadingEvidence = {contract_version: 1, canonical_card_dom: canonicalCards.length > 0, cards_count: canonicalCards.length, hidden_cards: canonicalCards.filter(el => !el.getClientRects().length).length, controls: historyControls, first_page_verified: historyFirstPageVerified, load_complete: historyLoadComplete, navigation_exhausted: historyExhausted, pagination_present: paginationPresent, next_page_url: nextPageUrl, load_more_available: loadMoreAvailable, loaded_pages: 1, all_pages_loaded: !paginationPresent && !loadMoreAvailable, filters_present: filterNodes.length > 0, filters_active: filtersActive, active_filter_values: activeFilterValues};
+          // A canonical card with its own bout ID is one bout even when it links extra fighters
+          // (a replaced opponent); dropping it lost a real result. Its boundary flag stays honest.
           const rows = (canonicalCards.length ? canonicalCards : Array.from(rowSet)).filter(el =>
+            el.hasAttribute('data-bout-id') ||
             identities(el, '/fightcenter/events/').size <= 1 &&
             identities(el, '/fightcenter/bouts/').size <= 1 &&
             identities(el, '/fightcenter/fighters/').size <= 2
@@ -1089,6 +1092,45 @@ def snapshot_complete_profile_page(page: Any, timeout_ms: int) -> dict[str, Any]
     return result
 
 
+# Raised whenever reading the same capture gives a better answer. WordPress accepts a re-read of a
+# stored capture (same observation time) only from a higher revision; see profile_reread.py.
+#   2: hidden other-sport cards, modified-rules MMA, final results in "vs." events, cards that link
+#      extra fighters, rows without a pro/amateur marker proven by the labelled record (Dec 2026).
+PARSER_REVISION = 2
+
+
+def _prove_professional_rows_by_record(snapshot: dict[str, Any], record_summary: dict[str, Any], fight_history: list[dict[str, Any]]) -> bool:
+    """Since late November 2026 Tapology cards no longer carry a pro/amateur division. When the MMA
+    rows (with final results, not marked amateur, exhibition or record-ineligible) add up exactly to
+    the labelled Pro MMA Record, they are the professional record; any amateur MMA row would break
+    the sum. Marks those rows professional and returns True; changes nothing otherwise."""
+    from .scoring_evidence import career_record_evidence
+    proof = career_record_evidence(snapshot, record_summary)
+    if proof.get("verified") is not True or proof.get("evidence") != "explicit_mma_record_label":
+        return False
+    # Only rows whose sport the card itself states; text-derived rows never become professional here.
+    mma = [row for row in fight_history if row.get("discipline") == "mma"]
+    if not mma or any(row.get("source_division") or row.get("source_sport") != "mma"
+                      or row.get("classification_evidence") != "profile_dom_classification" for row in mma):
+        return False
+    counted = [row for row in mma if not row.get("is_cancelled") and not row.get("is_upcoming")
+               and not row.get("is_exhibition") and not row.get("is_amateur") and row.get("record_eligible") is not False
+               and row.get("result") in {"win", "loss", "draw", "no_contest"}]
+    if not counted or not all(row.get("fight_date") and row.get("source_bout_id") for row in counted):
+        return False
+    keys = {"win": "wins", "loss": "losses", "draw": "draws", "no_contest": "no_contests"}
+    totals = {key: 0 for key in keys.values()}
+    for row in counted:
+        totals[keys[row["result"]]] += 1
+    if any(record_summary.get(key) != value for key, value in totals.items()):
+        return False
+    for row in mma:
+        if not row.get("is_amateur"):
+            row["is_professional"] = True
+            row["professional_evidence"] = "aggregate_record_match"
+    return True
+
+
 def settle_hidden_other_sport_cards(snapshot: dict[str, Any]) -> dict[str, Any]:
     """Tapology's sport filter hides boxing, kickboxing and other non-MMA cards. Those never touch the
     professional MMA career, so only a hidden professional MMA card leaves the career unproven.
@@ -1199,6 +1241,7 @@ def parse_profile_snapshot(snapshot: dict[str, Any], source_url: str) -> dict[st
         warnings.append("missing_or_unavailable:pro_record_raw")
 
     explicit_mma = any(r.get("data_division") == "pro" and r.get("data_sport") == "mma" for r in snapshot.get("rows", []))
+    aggregate_scope = not explicit_mma and _prove_professional_rows_by_record(snapshot, record_summary, fight_history)
     profile = {
         "source_fighter_id": source_fighter_id_from_url(source_url),
         "source_url": source_url,
@@ -1208,8 +1251,9 @@ def parse_profile_snapshot(snapshot: dict[str, Any], source_url: str) -> dict[st
         "record_summary": record_summary,
         "fight_history": fight_history,
         "parser_version": "profile_dom_v4",
-        "history_scope": "professional_mma" if explicit_mma else snapshot.get("history_scope", "unknown"),
-        "history_scope_verified": explicit_mma or snapshot.get("history_scope_verified") is True,
+        "parser_revision": PARSER_REVISION,
+        "history_scope": "professional_mma" if explicit_mma or aggregate_scope else snapshot.get("history_scope", "unknown"),
+        "history_scope_verified": explicit_mma or aggregate_scope or snapshot.get("history_scope_verified") is True,
         "history_exhausted": snapshot.get("history_exhausted") is True,
         "warnings": sorted(set(warnings)),
     }
@@ -2277,6 +2321,15 @@ def _parse_body_fight_segment(segment: str) -> dict[str, Any] | None:
     return {key: value for key, value in item.items() if value is not None and value != []}
 
 
+def _record_ineligible_evidence(raw_text: str) -> str | None:
+    """Tapology's own labels for MMA bouts left out of the professional MMA record."""
+    if re.search(r"\brecord ineligible mma\b", raw_text, re.I):
+        return "source_profile_record_ineligible_mma"
+    if re.search(r"\bmodified rules mma\b|\bmodified mma\b", raw_text, re.I):
+        return "source_profile_modified_rules_mma"
+    return None
+
+
 def _parse_fight_history_row(row: dict[str, Any], raw_text: str, source_url: str, source_id: str | None) -> dict[str, Any]:
     links = row.get("links") or []
     event_link = next((link for link in links if "/fightcenter/events/" in (link.get("href") or "")), None)
@@ -2347,8 +2400,8 @@ def _parse_fight_history_row(row: dict[str, Any], raw_text: str, source_url: str
         "source_sport": row.get("data_sport"),
         "classification_evidence": "profile_dom_classification" if row.get("data_sport") or row.get("data_division") else None,
         "is_exhibition": bool(re.search(r"\bexhibition mma\b", raw_text, re.I)),
-        "record_eligible": False if re.search(r"\brecord ineligible mma\b", raw_text, re.I) else None,
-        "record_eligibility_evidence": "source_profile_record_ineligible_mma" if re.search(r"\brecord ineligible mma\b", raw_text, re.I) else None,
+        "record_eligible": False if _record_ineligible_evidence(raw_text) else None,
+        "record_eligibility_evidence": _record_ineligible_evidence(raw_text),
         "final_result_verified": row.get("data_status") == "no_contest",
         "final_result_evidence": "profile_dom_final_no_contest" if row.get("data_status") == "no_contest" else None,
         "method": method.get("method_detail") or method.get("method_category") or _extract_method_raw(raw_text),
@@ -2357,7 +2410,8 @@ def _parse_fight_history_row(row: dict[str, Any], raw_text: str, source_url: str
         "time": parse_time(raw_text),
         "weight_class": _extract_weight_class(raw_text, [raw_text]),
         "is_cancelled": row.get("data_status") in {"cancelled", "canceled"} or "cancel" in flags_text or "scrapped" in flags_text,
-        "is_upcoming": row.get("data_status") == "upcoming" or bool(re.search(r"\bupcoming\b|\bvs\.?\b", flags_text)) and not re.search(r"\b[wl]\b", flags_text),
+        # A bout with a final result is never upcoming, even when the event name contains "vs.".
+        "is_upcoming": row.get("data_status") == "upcoming" or (str(row.get("data_status") or "").replace(" ", "_") not in {"win", "loss", "draw", "no_contest", "nc", "cancelled", "canceled"} and bool(re.search(r"\bupcoming\b|\bvs\.?\b", flags_text)) and not re.search(r"\b[wl]\b", flags_text)),
         "is_amateur": row.get("data_division") in {"am", "amateur"} or row.get("history_scope") == "amateur" or "amateur" in flags_text,
         "is_professional": row.get("data_division") == "pro" if row.get("data_division") else (row.get("history_scope") == "professional_mma" or bool(re.search(r"\bpro(?:fessional)?\b", flags_text))),
         "is_overturned": bool(re.search(r"\boverturned\b|\bno contest\b|\bresult changed\b", flags_text)),

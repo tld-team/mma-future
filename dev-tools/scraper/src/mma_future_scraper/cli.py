@@ -658,11 +658,10 @@ def build_parser() -> argparse.ArgumentParser:
     gender_queue.add_argument("--output", type=Path, required=True)
     gender_queue.add_argument("--tracking-decisions", type=Path)
     gender_queue.add_argument("--targets", type=Path, help="JSON from `wp mmaf fighter gender-targets`; only the listed fighters are queued")
-    settle=subparsers.add_parser('settle-hidden-cards',help='Re-read saved snapshots of profiles left unproven only by hidden non-MMA cards; no network')
-    settle.add_argument('--profiles',type=Path,default=LATEST_DIR/'fighter_profiles.json')
-    settle.add_argument('--runs-dir',type=Path,default=RUNS_DIR)
-    settle.add_argument('--apply',action='store_true',help='Rewrite the profiles file (a backup is kept); without it only reports')
-    settle.add_argument('--names',action='store_true',help='List the fighters whose career becomes complete')
+    reread=subparsers.add_parser('reread-stored-profiles',help='Read stored profiles again from their saved snapshots with the current parser; no network')
+    reread.add_argument('--profiles',type=Path,default=LATEST_DIR/'fighter_profiles.json')
+    reread.add_argument('--runs-dir',type=Path,default=RUNS_DIR)
+    reread.add_argument('--apply',action='store_true',help='Rewrite the profiles file (a backup is kept); without it only reports')
     recovery=subparsers.add_parser('prepare-import-recovery',help='Reparse exact saved DOM snapshots and prepare targeted source enrichment')
     recovery.add_argument('--source-profiles',type=Path,required=True)
     recovery.add_argument('--snapshots-dir',type=Path,required=True)
@@ -801,11 +800,9 @@ def _dispatch(args) -> int:
         from .gender_backfill import build_gender_evidence_queue
         print(json.dumps(build_gender_evidence_queue(args.profiles, args.output, tracking_decisions_path=args.tracking_decisions, targets_path=args.targets), ensure_ascii=False, indent=2));return 0
 
-    if args.command=='settle-hidden-cards':
-        from .hidden_card_settlement import settle_stored_profiles
-        result=settle_stored_profiles(args.profiles,args.runs_dir,apply=args.apply)
-        if not args.names:result.pop('complete_names')
-        print(json.dumps(result,ensure_ascii=False,indent=2));return 0
+    if args.command=='reread-stored-profiles':
+        from .profile_reread import reread_stored_profiles
+        print(json.dumps(reread_stored_profiles(args.profiles,args.runs_dir,apply=args.apply),ensure_ascii=False,indent=2));return 0
 
     if args.command=='prepare-import-recovery':
         from .import_recovery import prepare_recovery

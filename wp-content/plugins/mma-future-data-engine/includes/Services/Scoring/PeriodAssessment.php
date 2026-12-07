@@ -71,7 +71,7 @@ final class PeriodAssessment {
             if(!$classification){$reasons[]='period_professional_scope_missing';continue;}
             if(!in_array($row['result']??'', ['win','loss','draw','no_contest'],true) || !empty($row['source_conflict_reason'])){$reasons[]='period_result_conflict';continue;}
             if(($row['record_eligible']??true)===false){
-                if(($row['record_eligibility_evidence']??'')!=='source_profile_record_ineligible_mma'){$reasons[]='period_record_exclusion_unconfirmed';}
+                if(!in_array($row['record_eligibility_evidence']??'',['source_profile_record_ineligible_mma','source_profile_modified_rules_mma'],true)){$reasons[]='period_record_exclusion_unconfirmed';}
                 continue;
             }
             $source_last_professional_fight_date=max($source_last_professional_fight_date??'',$date);
