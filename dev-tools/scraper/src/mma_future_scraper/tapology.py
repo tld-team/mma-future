@@ -1298,6 +1298,7 @@ class TapologyScraper:
             stale_after_days=self.config.plan_stale_after_days,
             include_backfill=self.config.plan_include_backfill,
             force_ids=self._force_recheck_events,
+            known_elsewhere_ids=self.config.known_event_ids,
             checkpoint_complete_ids=self._results_resume_ids,
             checkpoint_excluded_ids=set(self._results_resume_excluded),
             empty_results_until=self._results_empty_until,

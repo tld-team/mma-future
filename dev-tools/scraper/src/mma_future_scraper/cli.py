@@ -144,6 +144,15 @@ def build_parser() -> argparse.ArgumentParser:
         default=[],
         help="Force recheck of a source_event_id or Tapology event URL; can be passed more than once",
     )
+    run.add_argument(
+        "--force-recheck-event-file",
+        type=Path,
+        default=None,
+        help=(
+            "File with Tapology event URLs or source_event_ids to fetch directly, one per line or a JSON list "
+            "(e.g. the output of wp mmaf operations coverage-gaps --format=urls)"
+        ),
+    )
     run.add_argument("--force-full-scan", action="store_true", help="Ignore incremental skipping and scan all visible list events")
     run.add_argument(
         "--skip-known-complete",
@@ -372,6 +381,9 @@ def build_parser() -> argparse.ArgumentParser:
                       help="Stop rechecking incomplete events older than this after 3 rechecks (0 disables).")
     plan.add_argument("--plan-include-backfill", action="store_true",
                       help="Treat unknown events older than the oldest known event as work (default: skip them).")
+    plan.add_argument("--known-events-file", type=Path, default=None,
+                      help=("Source event IDs the site already holds with a full card (wp mmaf operations coverage-gaps "
+                            "--format=known); with --plan-include-backfill these are not fetched again."))
     plan.add_argument("--no-plan-confirm", dest="plan_confirm", action="store_false", default=True,
                       help="Do not wait for ENTER after printing the plan.")
 
@@ -1142,7 +1154,7 @@ def _dispatch(args) -> int:
                 recheck_complete_days=args.recheck_complete_days,
                 recheck_known_limit=args.recheck_known_limit,
                 stop_after_known_complete=args.stop_after_known_complete,
-                force_recheck_events=tuple(args.force_recheck_event),
+                force_recheck_events=tuple(args.force_recheck_event) + read_event_list(args.force_recheck_event_file),
                 force_full_scan=args.force_full_scan,
                 skip_known_complete=args.skip_known_complete,
                 cumulative_results=args.cumulative_results,
@@ -1181,6 +1193,7 @@ def _dispatch(args) -> int:
                 plan_lookback_days=args.plan_lookback_days,
                 plan_stale_after_days=args.plan_stale_after_days,
                 plan_include_backfill=bool(args.plan_include_backfill),
+                known_event_ids=read_event_list(args.known_events_file),
             )
         )
         if args.plan_only:
@@ -1190,6 +1203,30 @@ def _dispatch(args) -> int:
         return 0 if summary.get("successful") else 2
 
     return 1
+
+
+def read_event_list(path: Path | None) -> tuple[str, ...]:
+    """Event URLs or source_event_ids, one per line (# comments allowed) or a JSON list / {"events": [...]}."""
+    if path is None:
+        return ()
+    text = Path(path).read_text(encoding="utf-8")
+    values: list[str] = []
+    stripped = text.lstrip()
+    if stripped.startswith(("[", "{")):
+        payload = json.loads(text)
+        items = payload.get("events", []) if isinstance(payload, dict) else payload
+        for item in items:
+            if isinstance(item, dict):
+                item = item.get("event_url") or item.get("source_event_id") or ""
+            values.append(str(item))
+    else:
+        values = [line.split("#", 1)[0] for line in text.splitlines()]
+    seen: dict[str, None] = {}
+    for value in values:
+        value = value.strip()
+        if value:
+            seen.setdefault(value, None)
+    return tuple(seen)
 
 
 def valid_iso_date(value: str) -> str:

@@ -93,3 +93,6 @@ class ScraperConfig:
     plan_lookback_days: int = 30
     plan_stale_after_days: int = 30
     plan_include_backfill: bool = False
+    # Source event IDs the WordPress site already holds with a full results card
+    # (wp mmaf operations coverage-gaps --format=known). Backfill skips them.
+    known_event_ids: tuple[str, ...] = ()

@@ -14,6 +14,7 @@ final class Processor {
         add_action('admin_post_mmaf_retry_preparation',[self::class,'retry']);
         add_action('admin_post_mmaf_run_queued_calculation',[self::class,'run_queued_post']);
         add_action('admin_post_mmaf_request_time_rules',[self::class,'time_rules_post']);
+        add_action('admin_post_mmaf_enqueue_waiting_candidates',[self::class,'enqueue_waiting_post']);
         add_action('mmaf_public_data_changed',static function($reason) {
             if (!WriteGuard::$worker && in_array($reason,['bout','event'],true)) { self::request_refresh(get_current_user_id(),true); }
         });
@@ -22,6 +23,16 @@ final class Processor {
                 try { $result=(new self())->work(min(50,max(1,(int)($assoc['limit']??10)))); }
                 catch (\MMAF\DataEngine\Services\RegularImport\ImportException $e) { $result=['worked'=>false,'blocked'=>$e->reason]; }
                 \WP_CLI::line(wp_json_encode($result));
+            });
+            \WP_CLI::add_command('mmaf data-process enqueue-candidates',static function($args,$assoc) {
+                // Normally tracked, not yet approved fighters with a stored profile whose career was never loaded.
+                $result=self::enqueue_waiting_candidates(isset($assoc['apply']),get_current_user_id());
+                \WP_CLI::line(wp_json_encode($result,JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE));
+            });
+            \WP_CLI::add_command('mmaf data-process refresh-queue',static function($args,$assoc) {
+                // Save as data/latest/source_enrichment_queue.json in the scraper data folder; prepare_fighters.py merges it.
+                $export=(new StaleCandidates())->export(max(1,(int)($assoc['min-age-days']??StaleCandidates::MIN_AGE_DAYS)),max(0,(int)($assoc['limit']??0)));
+                \WP_CLI::line(wp_json_encode($export,JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE));
             });
             \WP_CLI::add_command('mmaf data-process status',static function(){ \WP_CLI::line(wp_json_encode(self::status())); });
             \WP_CLI::add_command('mmaf data-process calculate-queued',static function(){
@@ -85,18 +96,42 @@ final class Processor {
     private static function chain_allowed(array $state): bool {
         return !empty($state['pending']) && (self::auto_calculation() || !empty($state['approved']) || isset($state['frozen_generation']));
     }
+    /**
+     * Who gets the career loaded from the stored profile (bouts, last fight, coverage).
+     * Approved fighters, and also normally tracked candidates that are not approved yet:
+     * without their loaded career, review shows "missing last fight" and "record mismatch"
+     * only because nothing was prepared. Publication and ranking still need approval.
+     */
+    public static function preparation_scope(array $fighter): bool {
+        if(!empty($fighter['is_public']) || (!empty($fighter['is_rankable']) && ($fighter['rankability_status']??'')==='rankable')){return true;}
+        return \MMAF\DataEngine\Services\TrackingService::NORMAL===\MMAF\DataEngine\Services\TrackingService::mode($fighter)
+            && !in_array((string)($fighter['status']??''),['hidden','merged','retired','deleted_soft'],true);
+    }
     public static function enqueue(int $id,int $actor=0,int $job=0): void {
         global $wpdb; $t=Canonical::table_names(); $queue=Schema::tables()['queue'];
         $fighter=$wpdb->get_row($wpdb->prepare("SELECT * FROM {$t['fighters']} WHERE id=%d",$id),ARRAY_A);
         if (!$fighter || $fighter['deleted_soft'] || \MMAF\DataEngine\Services\TrackingService::OPPONENT_ONLY===\MMAF\DataEngine\Services\TrackingService::mode($fighter)) { return; }
 		$paused_due=\MMAF\DataEngine\Services\TrackingService::PAUSED===\MMAF\DataEngine\Services\TrackingService::mode($fighter) && (new \MMAF\DataEngine\Services\TrackingService())->recheck_due($id);
 		if (\MMAF\DataEngine\Services\TrackingService::PAUSED===\MMAF\DataEngine\Services\TrackingService::mode($fighter) && !$paused_due) { return; }
-		if (!$paused_due && !$fighter['is_public'] && (!$fighter['is_rankable'] || $fighter['rankability_status']!=='rankable')) { return; }
+		if (!$paused_due && !self::preparation_scope($fighter)) { return; }
         $profile=(new ProfileStore())->for_fighter($id); $hash=$profile['content_hash']??null;
         $old=$wpdb->get_row($wpdb->prepare("SELECT * FROM $queue WHERE fighter_id=%d",$id),ARRAY_A);
         if ($old && $hash && $old['processed_hash']===$hash && hash_equals((string)($old['processed_context_hash']??''),PreparationFingerprint::for_fighter($id,$hash)) && in_array($old['status'],['completed','review','excluded'],true)) { return; }
         Repository::check($wpdb->query($wpdb->prepare("INSERT INTO $queue (fighter_id,status,requested_hash,import_job_id,actor_user_id,attempts,requested_at) VALUES (%d,'pending',NULLIF(%s,''),%d,%d,0,%s) ON DUPLICATE KEY UPDATE status='pending',requested_hash=VALUES(requested_hash),import_job_id=VALUES(import_job_id),actor_user_id=VALUES(actor_user_id),attempts=0,error_message=NULL,requested_at=VALUES(requested_at),finished_at=NULL,retry_at=NULL,summary_json=NULL",$id,$hash??'',$job,$actor,gmdate('Y-m-d H:i:s'))));
         self::schedule();
+    }
+    /** Candidates whose stored profile was saved while preparation still required approval. */
+    public static function waiting_candidates(int $limit=0): array {
+        global $wpdb;$t=Canonical::table_names();$profiles=Schema::tables()['profiles'];$queue=Schema::tables()['queue'];
+        return $wpdb->get_results("SELECT DISTINCT f.id,f.display_name FROM {$t['fighters']} f JOIN {$t['fighter_sources']} fs ON fs.fighter_id=f.id AND fs.source_type='tapology' JOIN $profiles p ON p.source_type='tapology' AND (p.source_fighter_id=fs.source_fighter_id OR p.source_url=fs.source_url) AND p.payload_json IS NOT NULL WHERE f.deleted_soft=0 AND f.is_public=0 AND f.tracking_mode='normal' AND f.status NOT IN ('hidden','merged','retired','deleted_soft') AND NOT EXISTS (SELECT 1 FROM $queue q WHERE q.fighter_id=f.id AND q.status IN ('completed','pending','excluded')) ORDER BY f.id".($limit>0?' LIMIT '.(int)$limit:''),ARRAY_A)?:[];
+    }
+    public static function enqueue_waiting_candidates(bool $apply,int $actor=0): array {
+        $rows=self::waiting_candidates();
+        if(!$apply){return ['mode'=>'dry_run','candidates'=>count($rows),'sample'=>array_slice(array_map(static fn($r)=>'#'.$r['id'].' '.$r['display_name'],$rows),0,50)];}
+        WriteGuard::assertAllowed();$before=self::pending();
+        foreach($rows as $row){self::enqueue((int)$row['id'],$actor,0);}
+        self::schedule();
+        return ['mode'=>'apply','candidates'=>count($rows),'queued'=>self::pending()-$before];
     }
     public static function pending(int $job=0): int {
         global $wpdb; $queue=Schema::tables()['queue'];
@@ -194,7 +229,7 @@ final class Processor {
         if (\MMAF\DataEngine\Services\TrackingService::OPPONENT_ONLY===\MMAF\DataEngine\Services\TrackingService::mode($fighter)) { return ['review'=>true,'reason'=>'Fighter is outside active tracking.']; }
 		$paused_due=\MMAF\DataEngine\Services\TrackingService::PAUSED===\MMAF\DataEngine\Services\TrackingService::mode($fighter) && (new \MMAF\DataEngine\Services\TrackingService())->recheck_due($id);
 		if (\MMAF\DataEngine\Services\TrackingService::PAUSED===\MMAF\DataEngine\Services\TrackingService::mode($fighter) && !$paused_due) { return ['review'=>true,'reason'=>'Fighter is temporarily outside active tracking.']; }
-		if (!$paused_due && !$fighter['is_public'] && !$fighter['is_rankable'] && !\MMAF\DataEngine\Services\Operations\Authority::allows($operation,$id)) { return ['review'=>true,'reason'=>'Fighter is outside the approved scope.']; }
+		if (!$paused_due && !self::preparation_scope($fighter) && !\MMAF\DataEngine\Services\Operations\Authority::allows($operation,$id)) { return ['review'=>true,'reason'=>'Fighter is outside the approved scope.']; }
         $saved=(new ProfileStore())->for_fighter($id);
         if (!$saved) { return ['review'=>true,'reason'=>'No unambiguous successful stored source profile is available. Existing canonical data is retained.']; }
         $raw=$saved['profile']; $raw['scraped_at']=$saved['source_fetched_at'];
@@ -307,6 +342,12 @@ final class Processor {
         self::approve_queued(get_current_user_id());
         wp_safe_redirect(wp_get_referer() ?: admin_url('admin.php?page=mmaf-rankings'));exit;
     }
+    public static function enqueue_waiting_post(): void {
+        if (!current_user_can(\MMAF\DataEngine\Support\Capabilities::MANAGE)) { wp_die('Access denied.',403); }
+        check_admin_referer('mmaf_enqueue_waiting_candidates');
+        self::enqueue_waiting_candidates(true,get_current_user_id());
+        wp_safe_redirect(wp_get_referer() ?: admin_url('admin.php?page=mmaf-fighters'));exit;
+    }
     public static function time_rules_post(): void {
         if (!current_user_can(\MMAF\DataEngine\Support\Capabilities::MANAGE)) { wp_die('Access denied.',403); }
         check_admin_referer('mmaf_request_time_rules');
@@ -326,6 +367,10 @@ final class Processor {
         if ($manual && $page==='mmaf-rankings') {
             $timeText=!empty($state['time_rules_requested'])?'Provera starosti/neaktivnosti je u toku.':'Provera starosti/neaktivnosti boraca pokreće se samo ručno'.(!empty($state['time_rules_finished_at'])?' (poslednja: '.$state['time_rules_finished_at'].' UTC).':'.');
             echo '<div class="notice notice-info"><p>'.esc_html($timeText).'</p>'.(empty($state['time_rules_requested'])?'<p>'.self::action_button('mmaf_request_time_rules','Proveri starost/neaktivnost').'</p>':'').'</div>';
+        }
+        if ($page==='mmaf-fighters') {
+            $candidates=count(self::waiting_candidates(1001));
+            if ($candidates) { echo '<div class="notice notice-warning"><p>'.esc_html(sprintf('%s kandidata ima sačuvan profil, a karijera im nije učitana (sačuvani su dok je priprema tražila odobrenje). Učitavanje ne objavljuje borca i ne menja ranking; odobrenje ostaje ručno.',$candidates>1000?'1000+':(string)$candidates)).'</p><p>'.self::action_button('mmaf_enqueue_waiting_candidates','Učitaj karijere kandidata').'</p></div>'; }
         }
         if (!$counts && !$state) { return; }
         $text=sprintf('Stored profile preparation: %d pending, %d completed, %d need review, %d failed.',$counts['pending']??0,$counts['completed']??0,$counts['review']??0,$counts['failed']??0);

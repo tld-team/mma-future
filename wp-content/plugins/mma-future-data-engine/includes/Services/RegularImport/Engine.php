@@ -300,7 +300,7 @@ final class Engine {
 						$category=in_array($outcome,[\MMAF\DataEngine\Services\RankingDispositionService::PERMANENT,\MMAF\DataEngine\Services\RankingDispositionService::TEMPORARY],true)?'excluded':($outcome===\MMAF\DataEngine\Services\RankingDispositionService::UNRESOLVED?'review':'unchanged');
 						$this->repo->putItem($id,'ranking_disposition_preview',(string)$fighterId,(string)$fighterId,$category,$decision+['source'=>'incoming_profile']);
 					}
-                    if($fighter && ($fighter['is_public'] || ($fighter['is_rankable'] && $fighter['rankability_status']==='rankable'))){
+                    if($fighter && \MMAF\DataEngine\Services\DataPipeline\Processor::preparation_scope($fighter)){
                         if($raw && ($raw['status']??'')==='success'){
                             $career=(new CareerHistory())->process(\MMAF\DataEngine\Services\DataPipeline\ProfileStore::career_profile($raw,$fighterId),$id,(int)$job['created_by'],false);
                             $this->repo->putItem($id,'stored_career_profile',(string)$fighterId,$key,$career['coverage']['status']==='complete'?'unchanged':'review',$career);

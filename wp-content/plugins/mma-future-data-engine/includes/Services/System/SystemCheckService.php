@@ -541,6 +541,10 @@ final class SystemCheckService {
 
 		$provisional = $this->provisional_tapology_fighters_count();
 		$this->add_check( 'unresolved_provisional_tapology_fighters', $provisional > 0 ? 'warning' : 'pass', 'Unresolved provisional Tapology fighters', $provisional, '0 after full manual review' );
+
+		// Fighters reach the site only through scraped event cards; a card known only from careers hides its participants.
+		$gaps = ( new \MMAF\DataEngine\Services\Operations\CoverageGaps() )->career_only_count( \MMAF\DataEngine\Services\Operations\CoverageGaps::default_from() );
+		$this->add_check( 'period_events_without_scraped_card', $gaps > 0 ? 'warning' : 'pass', 'Events since the period start known only from fighter careers (card never scraped)', $gaps, '0 after a coverage backfill' );
 	}
 
 	private function check_rest_integrity(): void {

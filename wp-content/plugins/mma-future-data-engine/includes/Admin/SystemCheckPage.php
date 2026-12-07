@@ -51,6 +51,8 @@ final class SystemCheckPage {
 				<?php endif; ?>
 			</form>
 
+			<?php self::render_coverage(); ?>
+
 			<?php if ( ! $result ) : ?>
 				<p><?php echo esc_html__( 'No backend system check has been run yet.', 'mma-future-data-engine' ); ?></p>
 			<?php else : ?>
@@ -60,6 +62,56 @@ final class SystemCheckPage {
 			<?php endif; ?>
 		</div>
 		<?php
+	}
+
+	private static function render_coverage(): void {
+		$gaps = new \MMAF\DataEngine\Services\Operations\CoverageGaps();
+		$from = \MMAF\DataEngine\Services\Operations\CoverageGaps::default_from();
+		$rows = $gaps->career_only( $from );
+		$url  = static fn( string $kind ): string => wp_nonce_url( admin_url( 'admin-post.php?action=mmaf_coverage_gaps_export&kind=' . $kind ), 'mmaf_coverage_gaps_export' );
+		?>
+		<h2>Pokrivenost događaja od <?php echo esc_html( $from ); ?></h2>
+		<p>Borci stižu samo kroz skinute kartone događaja. <strong><?php echo (int) count( $rows ); ?></strong> događaja u periodu postoji samo zato što se pominju u karijeri nekog borca — njihov karton nikad nije skinut, pa ostali učesnici fale. UFC, Road to UFC i Contender Series se ne računaju.</p>
+		<p>
+			<a class="button button-primary" href="<?php echo esc_url( $url( 'urls' ) ); ?>">Spisak za scraper (URL-ovi, uključuje i događaje iz sačuvanih profila)</a>
+			<a class="button" href="<?php echo esc_url( $url( 'known' ) ); ?>">Događaji koje sajt već ima (za dopunu listinga)</a>
+			<a class="button" href="<?php echo esc_url( $url( 'json' ) ); ?>">Pun izveštaj (JSON, sa kontrolnom listom)</a>
+		</p>
+		<p>Kandidati čiji je sačuvani profil stariji od <?php echo (int) \MMAF\DataEngine\Services\DataPipeline\StaleCandidates::MIN_AGE_DAYS; ?> dana ne mogu da prođu proveru karijere, a ranking refresh ih ne pokriva jer još nisu na rang listi.
+			<a class="button" href="<?php echo esc_url( $url( 'stale' ) ); ?>">Red za osvežavanje (source_enrichment_queue.json)</a></p>
+		<?php if ( $rows ) : ?>
+			<details><summary>Najnovijih <?php echo (int) min( 30, count( $rows ) ); ?></summary><table class="widefat striped"><tbody>
+			<?php foreach ( array_slice( $rows, 0, 30 ) as $row ) : ?>
+				<tr><td><?php echo esc_html( $row['event_date'] ); ?></td><td><?php echo esc_html( $row['event_name'] ); ?></td><td><?php echo (int) $row['known_bouts']; ?> poznatih borbi</td><td><?php if ( $row['event_url'] ) : ?><a href="<?php echo esc_url( $row['event_url'] ); ?>" target="_blank" rel="noopener noreferrer">Tapology</a><?php endif; ?></td></tr>
+			<?php endforeach; ?>
+			</tbody></table></details>
+		<?php endif;
+	}
+
+	public static function handle_coverage_export(): void {
+		if ( ! current_user_can( Capabilities::MANAGE ) ) { wp_die( 'Forbidden', 403 ); }
+		check_admin_referer( 'mmaf_coverage_gaps_export' );
+		if ( function_exists( 'set_time_limit' ) ) { @set_time_limit( 300 ); }
+		$kind = sanitize_key( wp_unslash( $_GET['kind'] ?? 'urls' ) );
+		$gaps = new \MMAF\DataEngine\Services\Operations\CoverageGaps();
+		$from = \MMAF\DataEngine\Services\Operations\CoverageGaps::default_from();
+		$stamp = gmdate( 'Ymd-His' );
+		if ( 'stale' === $kind ) {
+			$body = wp_json_encode( ( new \MMAF\DataEngine\Services\DataPipeline\StaleCandidates() )->export(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ); $name = 'source_enrichment_queue.json'; $type = 'application/json';
+		} elseif ( 'known' === $kind ) {
+			$body = implode( "\n", $gaps->known( $from ) ) . "\n"; $name = "known-events-$stamp.txt"; $type = 'text/plain';
+		} elseif ( 'json' === $kind ) {
+			$body = wp_json_encode( $gaps->report( $from ), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ); $name = "coverage-gaps-$stamp.json"; $type = 'application/json';
+		} else {
+			$lines = array( '# Events since ' . $from . ' without a scraped results card; use with --force-recheck-event-file' );
+			foreach ( $gaps->report( $from )['events'] as $event ) { if ( ! empty( $event['event_url'] ) ) { $lines[] = $event['event_url'] . '  # ' . $event['event_date'] . ' ' . $event['event_name']; } }
+			$body = implode( "\n", $lines ) . "\n"; $name = "coverage-gaps-$stamp.txt"; $type = 'text/plain';
+		}
+		nocache_headers();
+		header( 'Content-Type: ' . $type . '; charset=utf-8' );
+		header( 'Content-Disposition: attachment; filename="' . $name . '"' );
+		echo $body; // phpcs:ignore WordPress.Security.EscapeOutput -- plain-text download.
+		exit;
 	}
 
 	private static function render_summary( array $result ): void {

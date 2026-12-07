@@ -167,6 +167,14 @@ def test_unknown_events_before_coverage_start_are_skipped_unless_backfilling():
     assert classifier(state, include_backfill=True).classify(item(2, 45)).action == WORK
 
 
+def test_backfill_skips_events_wordpress_already_holds():
+    state = bundle([known(1, 30)])
+    c = classifier(state, include_backfill=True, known_elsewhere_ids={sid(2)})
+    assert c.classify(item(2, 45)).reason == "known_in_wordpress"
+    assert c.classify(item(2, 45)).action == SETTLED
+    assert c.classify(item(3, 45)).action == WORK
+
+
 def test_ufc_forced_checkpoint_and_cooldown_overrides():
     state = bundle([known(1, 5)])
     c = classifier(

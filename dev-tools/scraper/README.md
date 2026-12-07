@@ -73,6 +73,8 @@ python -m mma_future_scraper.cli run --recheck-known-limit 50
 python -m mma_future_scraper.cli run --stop-after-known-complete 20
 python -m mma_future_scraper.cli run --force-recheck-event tapology_event_141836
 python -m mma_future_scraper.cli run --force-recheck-event https://www.tapology.com/fightcenter/events/141836-example
+python -m mma_future_scraper.cli run --results-only --force-recheck-event-file coverage-gaps.txt   # from wp mmaf operations coverage-gaps --format=urls
+python -m mma_future_scraper.cli run --results-only --plan-listing --plan-include-backfill --plan-lookback-days 220 --known-events-file known-events.txt   # see docs/COVERAGE_BACKFILL.md
 python -m mma_future_scraper.cli run --force-full-scan
 python -m mma_future_scraper.cli run --mode backfill --skip-known-complete
 python -m mma_future_scraper.cli run --no-enrich-fighter-profiles
