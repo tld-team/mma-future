@@ -163,8 +163,19 @@ def test_newer_partial_coverage_reopens_a_complete_event():
 
 def test_unknown_events_before_coverage_start_are_skipped_unless_backfilling():
     state = bundle([known(1, 30)])
-    assert classifier(state).classify(item(2, 45)).action == SKIP
-    assert classifier(state, include_backfill=True).classify(item(2, 45)).action == WORK
+    # 200 days before NOW is before the scoring period start (2026-05-09).
+    assert classifier(state).classify(item(2, 200)).action == SKIP
+    assert classifier(state).classify(item(2, 200)).reason == "before_coverage_start"
+    assert classifier(state, include_backfill=True).classify(item(2, 200)).action == WORK
+
+
+def test_unknown_events_inside_the_scoring_period_are_always_work():
+    state = bundle([known(1, 30)])
+    decision = classifier(state).classify(item(2, 45))
+    assert decision.action == WORK and decision.reason == "period_backfill"
+    # The first day of the period counts; the day before does not.
+    assert classifier(state).classify(item(3, 192)).reason == "period_backfill"
+    assert classifier(state).classify(item(4, 193)).reason == "before_coverage_start"
 
 
 def test_backfill_skips_events_wordpress_already_holds():
@@ -263,7 +274,7 @@ def test_nothing_to_do_and_targets_missing_from_listing_are_reported():
     state = bundle([known(1, 1), known(2, 2), open_event], [queued(9, 3, "in_progress")])
     planner = run_planner(
         ListingPlanner(classifier(state), max_pages=5, settle_pages=1, date_margin_days=0),
-        [[item(1, 1)], [item(2, 2)], [item(3, 10, event_name="old")]],
+        [[item(1, 1)], [item(2, 2)], [item(3, 200, event_name="old")]],
     )
     report = planner.report(plan_id="p", generated_at=NOW.isoformat())
     assert report["work_events_count"] == 0 and report["recommended_max_pages"] == 0

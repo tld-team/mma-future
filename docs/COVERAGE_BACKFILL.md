@@ -4,7 +4,9 @@ Svaki borac na sajt stiže kroz **redovni scrape kartona događaja**. Ako karton
 
 ## Zašto je nastala rupa (decembar 2026)
 
-Lokalno stanje scrapera (`data/state/events_index.json`) počinje od 12. 9. 2026. Planer listinga preskače nepoznate događaje starije od najstarijeg poznatog (`before_coverage_start`), pa period od početka formule (9. 5. 2026) do 11. 9. 2026 nikad nije sistematski prođen. Događaji iz tog perioda na sajtu postoje samo ako ih je doneo raniji uvoz ili ako se pominju u karijeri nekog borca. Primeri: PFL New York (31. 7.) i Super RIZIN 5 (10. 9.) — zato su Usman Nurmagomedov i Razhabali Shaydullaev stigli samo kroz probni CSV.
+Lokalno stanje scrapera (`data/state/events_index.json`) počinje od 12. 9. 2026. Planer listinga je preskakao nepoznate događaje starije od najstarijeg poznatog (`before_coverage_start`), pa period od početka formule (9. 5. 2026) do 11. 9. 2026 nikad nije sistematski prođen.
+
+Od decembra 2026 planer nepoznat događaj sa datumom od početka perioda uvek tretira kao posao (`period_backfill`); `before_coverage_start` važi samo pre 9. 5. 2026. Kad se listing namerno prolazi duboko, uvek dodaj `--known-events-file`, inače se ponovo skidaju i događaji koje sajt već ima iz ranijih uvoza. Događaji iz tog perioda na sajtu postoje samo ako ih je doneo raniji uvoz ili ako se pominju u karijeri nekog borca. Primeri: PFL New York (31. 7.) i Super RIZIN 5 (10. 9.) — zato su Usman Nurmagomedov i Razhabali Shaydullaev stigli samo kroz probni CSV.
 
 ## Gde se vidi
 

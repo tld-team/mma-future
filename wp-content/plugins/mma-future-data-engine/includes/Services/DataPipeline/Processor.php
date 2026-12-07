@@ -26,7 +26,8 @@ final class Processor {
             });
             \WP_CLI::add_command('mmaf data-process enqueue-candidates',static function($args,$assoc) {
                 // Normally tracked, not yet approved fighters with a stored profile whose career was never loaded.
-                $result=self::enqueue_waiting_candidates(isset($assoc['apply']),get_current_user_id());
+                try { $result=self::enqueue_waiting_candidates(isset($assoc['apply']),get_current_user_id()); }
+                catch (\MMAF\DataEngine\Services\RegularImport\ImportException $e) { \WP_CLI::error($e->getMessage().' Nothing was queued; run the command again.'); }
                 \WP_CLI::line(wp_json_encode($result,JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE));
             });
             \WP_CLI::add_command('mmaf data-process refresh-queue',static function($args,$assoc) {
