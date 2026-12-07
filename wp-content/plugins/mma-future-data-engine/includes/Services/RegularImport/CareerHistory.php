@@ -41,7 +41,7 @@ final class CareerHistory {
 			$matches = $sources->find_by_normalized_source_url( 'tapology', $identity['canonical_url'] );
 			$source = count( $matches ) === 1 ? $matches[0] : null;
 		}
-		if ( ! $fighter || ! empty( $fighter['deleted_soft'] ) || ( empty( $fighter['is_public'] ) && ( empty( $fighter['is_rankable'] ) || 'rankable' !== $fighter['rankability_status'] ) && !\MMAF\DataEngine\Services\Operations\Authority::allows($operation,$id) ) || ! $source || (int) $source['fighter_id'] !== $id ) { throw new ImportException( 'Career target no longer matches its canonical identity or approved scope: ' . $id, 'identity' ); }
+		if ( ! $fighter || ! empty( $fighter['deleted_soft'] ) || ( ! \MMAF\DataEngine\Services\DataPipeline\Processor::preparation_scope( $fighter ) && !\MMAF\DataEngine\Services\Operations\Authority::allows($operation,$id) ) || ! $source || (int) $source['fighter_id'] !== $id ) { throw new ImportException( 'Career target no longer matches its canonical identity or approved scope: ' . $id, 'identity' ); }
 		return $fighter;
 	}
 	public function process( array $profile, int $job, int $actor, bool $apply, int $operation=0 ): array {
