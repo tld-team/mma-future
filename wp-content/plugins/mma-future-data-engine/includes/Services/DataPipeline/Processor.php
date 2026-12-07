@@ -121,15 +121,29 @@ final class Processor {
         self::schedule();
     }
     /** Candidates whose stored profile was saved while preparation still required approval. */
+    /** Indexed lookups only: an OR join between sources and snapshots scans every stored profile. */
+    public static function stored_profile_exists_sql(string $source_alias): string {
+        $profiles=Schema::tables()['profiles'];
+        return "(EXISTS (SELECT 1 FROM $profiles p WHERE p.source_type='tapology' AND p.source_fighter_id={$source_alias}.source_fighter_id AND p.payload_json IS NOT NULL)"
+            ." OR EXISTS (SELECT 1 FROM $profiles p WHERE p.source_type='tapology' AND p.source_url={$source_alias}.source_url AND p.payload_json IS NOT NULL))";
+    }
     public static function waiting_candidates(int $limit=0): array {
-        global $wpdb;$t=Canonical::table_names();$profiles=Schema::tables()['profiles'];$queue=Schema::tables()['queue'];
-        return $wpdb->get_results("SELECT DISTINCT f.id,f.display_name FROM {$t['fighters']} f JOIN {$t['fighter_sources']} fs ON fs.fighter_id=f.id AND fs.source_type='tapology' JOIN $profiles p ON p.source_type='tapology' AND (p.source_fighter_id=fs.source_fighter_id OR p.source_url=fs.source_url) AND p.payload_json IS NOT NULL WHERE f.deleted_soft=0 AND f.is_public=0 AND f.tracking_mode='normal' AND f.status NOT IN ('hidden','merged','retired','deleted_soft') AND NOT EXISTS (SELECT 1 FROM $queue q WHERE q.fighter_id=f.id AND q.status IN ('completed','pending','excluded')) ORDER BY f.id".($limit>0?' LIMIT '.(int)$limit:''),ARRAY_A)?:[];
+        global $wpdb;$t=Canonical::table_names();$queue=Schema::tables()['queue'];
+        return $wpdb->get_results("SELECT DISTINCT f.id,f.display_name FROM {$t['fighters']} f JOIN {$t['fighter_sources']} fs ON fs.fighter_id=f.id AND fs.source_type='tapology' WHERE f.deleted_soft=0 AND f.is_public=0 AND f.tracking_mode='normal' AND f.status NOT IN ('hidden','merged','retired','deleted_soft') AND NOT EXISTS (SELECT 1 FROM $queue q WHERE q.fighter_id=f.id AND q.status IN ('completed','pending','excluded')) AND ".self::stored_profile_exists_sql('fs')." ORDER BY f.id".($limit>0?' LIMIT '.(int)$limit:''),ARRAY_A)?:[];
+    }
+    /** Cached count for the Fighters page notice; never computed on every page view. */
+    public static function waiting_candidates_count(): int {
+        $cached=get_transient('mmaf_waiting_candidates_count');
+        if($cached!==false){return (int)$cached;}
+        $count=count(self::waiting_candidates(1001));set_transient('mmaf_waiting_candidates_count',$count,10*MINUTE_IN_SECONDS);
+        return $count;
     }
     public static function enqueue_waiting_candidates(bool $apply,int $actor=0): array {
         $rows=self::waiting_candidates();
         if(!$apply){return ['mode'=>'dry_run','candidates'=>count($rows),'sample'=>array_slice(array_map(static fn($r)=>'#'.$r['id'].' '.$r['display_name'],$rows),0,50)];}
         WriteGuard::assertAllowed();$before=self::pending();
         foreach($rows as $row){self::enqueue((int)$row['id'],$actor,0);}
+        delete_transient('mmaf_waiting_candidates_count');
         self::schedule();
         return ['mode'=>'apply','candidates'=>count($rows),'queued'=>self::pending()-$before];
     }
@@ -369,7 +383,7 @@ final class Processor {
             echo '<div class="notice notice-info"><p>'.esc_html($timeText).'</p>'.(empty($state['time_rules_requested'])?'<p>'.self::action_button('mmaf_request_time_rules','Proveri starost/neaktivnost').'</p>':'').'</div>';
         }
         if ($page==='mmaf-fighters') {
-            $candidates=count(self::waiting_candidates(1001));
+            $candidates=self::waiting_candidates_count();
             if ($candidates) { echo '<div class="notice notice-warning"><p>'.esc_html(sprintf('%s kandidata ima sačuvan profil, a karijera im nije učitana (sačuvani su dok je priprema tražila odobrenje). Učitavanje ne objavljuje borca i ne menja ranking; odobrenje ostaje ručno.',$candidates>1000?'1000+':(string)$candidates)).'</p><p>'.self::action_button('mmaf_enqueue_waiting_candidates','Učitaj karijere kandidata').'</p></div>'; }
         }
         if (!$counts && !$state) { return; }
