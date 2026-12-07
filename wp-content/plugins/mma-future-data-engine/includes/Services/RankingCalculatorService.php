@@ -329,6 +329,7 @@ final class RankingCalculatorService {
 		$career_records = new \MMAF\DataEngine\Services\Scoring\CareerRecords();
 		$records = $career_records->for_fighters( $ids );
 		$known_records = $career_records->known_for_fighters( $ids );
+		$other_sports = \MMAF\DataEngine\Services\OtherSports::states( $ids );
 		$histories = array();
 		foreach ( ( new \MMAF\DataEngine\Repositories\FighterStatsRepository() )->history_for_fighters( $ids ) as $row ) {
 			$histories[ (int) $row['fighter_id'] ][] = $row;
@@ -362,6 +363,7 @@ final class RankingCalculatorService {
 
 		foreach ( $fighters as $fighter ) {
 			$id = (int) $fighter['id'];
+			$fighter['other_sports_review_open'] = 'open' === ( $other_sports[ $id ] ?? null );
 			$career = $records[ $id ] ?? null;
 			$history = $histories[ $id ] ?? array();
 			$accepted_ids = array_map(
@@ -499,6 +501,7 @@ final class RankingCalculatorService {
 		$career_records = new \MMAF\DataEngine\Services\Scoring\CareerRecords();
 		$records = $career_records->for_fighters( $ids );
 		$known_records = $career_records->known_for_fighters( $ids );
+		$other_sports = \MMAF\DataEngine\Services\OtherSports::states( $ids );
 		$histories = array();
 		foreach ( ( new \MMAF\DataEngine\Repositories\FighterStatsRepository() )->history_for_fighters( $ids ) as $row ) {
 			$histories[ (int) $row['fighter_id'] ][] = $row;
@@ -532,6 +535,7 @@ final class RankingCalculatorService {
 
 		foreach ( $fighters as $fighter ) {
 			$id = (int) $fighter['id'];
+			$fighter['other_sports_review_open'] = 'open' === ( $other_sports[ $id ] ?? null );
 			$career = $records[ $id ] ?? null;
 			$history = $histories[ $id ] ?? array();
 			$accepted_ids = array_map(

@@ -154,12 +154,12 @@ final class EligibilityService {
 			array( 'in_ufc' => $in_ufc )
 		);
 
-		$fighter_id = (int) ( $fighter['id'] ?? 0 );
+		// Set by the calculator from OtherSports::states() for the whole batch.
 		$this->gate(
 			$gates,
 			'other_sports_review',
-			! $fighter_id || ! OtherSports::open( $fighter_id ),
-			OtherSports::REVIEW_REASON,
+			empty( $fighter['other_sports_review_open'] ),
+			'other_sports_review_required', // OtherSports::REVIEW_REASON
 			$reasons
 		);
 

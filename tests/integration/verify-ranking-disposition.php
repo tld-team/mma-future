@@ -127,7 +127,7 @@ try {
 	disposition_expect( 'open' === OtherSports::state( $keep['fighter_id'] ), 'a stored profile with a boxing bout opens the other-sports review' );
 	$keep_decision = $service->classify( $repo->find( $keep['fighter_id'] ), $reference );
 	disposition_expect( RankingDispositionService::UNRESOLVED === $keep_decision['outcome'] && array( OtherSports::REVIEW_REASON ) === $keep_decision['reasons'], 'an otherwise rankable fighter waits for the admin only because of other sports' );
-	$keep_eligibility = ( new EligibilityService() )->evaluate( $repo->find( $keep['fighter_id'] ), array( 'wins' => 1, 'losses' => 0 ), $reference );
+	$keep_eligibility = ( new EligibilityService() )->evaluate( $repo->find( $keep['fighter_id'] ) + array( 'other_sports_review_open' => 'open' === ( OtherSports::states( array( $keep['fighter_id'] ) )[ $keep['fighter_id'] ] ?? null ) ), array( 'wins' => 1, 'losses' => 0 ), $reference );
 	disposition_expect( in_array( OtherSports::REVIEW_REASON, $keep_eligibility['reasons'], true ), 'while the review is open the fighter is not on the ranking' );
 	disposition_expect( 1 === OtherSports::keep( array( $keep['fighter_id'] ), 1 ) && 'kept' === OtherSports::state( $keep['fighter_id'] ), 'keep records the decision' );
 	( new ProfileStore() )->put( $boxing_profile( $keep, 948880022, '2026-11-03T10:00:00Z' ), 'tapology_fighter_profiles_v0_1' );
