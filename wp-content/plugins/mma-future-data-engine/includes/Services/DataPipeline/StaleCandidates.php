@@ -4,93 +4,111 @@ namespace MMAF\DataEngine\Services\DataPipeline;
 use MMAF\DataEngine\Migrations\Schema as Canonical;
 
 /**
- * Every Tapology profile the ranking still owes a scrape, in one list: stored profiles too old for
- * career verification (ranked fighters included, so they do not drop out) and normally tracked
- * fighters who fought on a scraped card in the period but never got a stored profile.
- * Exported as mmaf_source_enrichment_v1; the operator's prepare_fighters.py appends it to the
- * regular event-driven queue from data/latest/source_enrichment_queue.json.
+ * Tapology profiles the ranking still owes, and nothing else. A fighter is listed only when
+ *  - the ranking rules can still admit them on the data the site has: normally tracked, not UFC,
+ *    a date of birth or birth year (age 34 or less), at most 30 professional fights, within the
+ *    loss limit for their wins, at least one win or loss, a fight since the period start; and
+ *  - a fresh scrape changes something: the stored profile has no versioned whole-career evidence
+ *    (older parser), or the site knows a fight newer than the profile.
+ * Age alone never puts a profile here (Formula v2.1): without a new fight nothing changed on the
+ * source, and a new fight brings the profile in with the regular event scrape anyway. Fighters
+ * without a date of birth wait for manual data and are not scraped for it.
  *
- * SQL only: loading every stored profile in PHP timed out the admin download.
+ * Exported as mmaf_source_enrichment_v1; the operator's prepare_fighters.py appends it after the
+ * regular event-driven queue from data/latest/source_enrichment_queue.json.
  */
 final class StaleCandidates {
-    public const MIN_AGE_DAYS=20;
     /** Order of the list; a lower tier is closer to (or already on) the ranking. */
-    public const TIERS=[0=>'ranked',1=>'awaiting_approval',2=>'approved_unranked',3=>'profile_missing',4=>'other'];
+    public const TIERS=[0=>'ranked',1=>'awaiting_approval',2=>'approved_unranked',3=>'other'];
 
-    public function items(int $min_age_days=self::MIN_AGE_DAYS,int $limit=0): array {
+    public function items(int $limit=0): array {
         global $wpdb;$t=Canonical::table_names();$profiles=Schema::tables()['profiles'];
-        $cutoff=gmdate('Y-m-d H:i:s',time()-max(1,$min_age_days)*86400);
         $period=\MMAF\DataEngine\Services\Formula\FormulaV17::PERIOD_START;
         $readiness=\MMAF\DataEngine\Services\Operations\Schema::tables()['readiness'];
-        $assessments=\MMAF\DataEngine\Services\Scoring\Schema::tables()['assessments'];
+        $scoring=\MMAF\DataEngine\Services\Scoring\Schema::tables();
+        $eligibility=\MMAF\DataEngine\Services\Formula\FormulaRegistry::current_config()['eligibility'];
+        $max_age=(int)$eligibility['max_age'];$max_fights=(int)$eligibility['max_pro_fights_count'];
+        $loss_limit='CASE';
+        $limits=$eligibility['loss_limit_by_wins'];krsort($limits,SORT_NUMERIC);
+        foreach($limits as $wins=>$losses){$loss_limit.=' WHEN w>='.(int)$wins.' THEN '.(int)$losses;}
+        $loss_limit.=' ELSE 1000 END';
         $run=(int)((new \MMAF\DataEngine\Repositories\RankingRunRepository())->get_active_ranking_run_id()??0);
         $registry=\MMAF\DataEngine\Services\Priorities\Schema::table();
         // The client's list of once-missed fighters only moves them up inside their tier; it is never a source.
         $client=$wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s',$registry))===$registry
             ?"EXISTS (SELECT 1 FROM $registry pt WHERE pt.fighter_id=f.id AND pt.is_active=1)":'0';
-        // Scrape scope: normally tracked and not excluded by the rules.
-        $scope="f.deleted_soft=0 AND f.in_ufc=0 AND f.tracking_mode='normal'
-               AND f.status NOT IN ('hidden','merged','retired','deleted_soft')
-               AND COALESCE(f.rankability_status,'') NOT LIKE 'ineligible%%'";
-        $columns="f.id,f.display_name,MAX(e.event_date) last_fight_date,MAX($client) client_priority,
-                  MAX(COALESCE(a.total_score,CAST(JSON_UNQUOTE(JSON_EXTRACT(a.assessment_json,'$.known_points')) AS DECIMAL(12,3)))) score,
-                  COALESCE(MAX(s.wins),0)-COALESCE(MAX(s.losses),0) balance";
-        $joins="JOIN {$t['bout_participants']} bp ON bp.fighter_id=f.id
-                JOIN {$t['bouts']} b ON b.id=bp.bout_id AND b.deleted_soft=0
-                JOIN {$t['events']} e ON e.id=b.event_id AND e.deleted_soft=0
-                LEFT JOIN {$t['fighter_stats_current']} s ON s.fighter_id=f.id
-                LEFT JOIN $assessments a ON a.ranking_run_id=$run AND a.fighter_id=f.id";
-        // Stored profile older than the limit.
-        $stale=$wpdb->get_results($wpdb->prepare(
-            "SELECT $columns,p.source_fighter_id,p.source_url,p.source_fetched_at,
-                    CASE WHEN EXISTS (SELECT 1 FROM {$t['ranking_current']} rc WHERE rc.fighter_id=f.id) THEN 0
-                         WHEN NOT (f.is_public=1 AND f.is_rankable=1) AND EXISTS (SELECT 1 FROM $readiness r WHERE r.fighter_id=f.id AND r.preparation_state IN ('ready','preparing')) THEN 1
-                         WHEN f.is_public=1 AND f.is_rankable=1 THEN 2
-                         ELSE 4 END tier
-             FROM {$t['fighters']} f
-             JOIN {$t['fighter_sources']} fs ON fs.fighter_id=f.id AND fs.source_type='tapology'
-             JOIN $profiles p ON p.source_type='tapology' AND p.source_fighter_id=fs.source_fighter_id AND p.payload_json IS NOT NULL
-             $joins
-             WHERE $scope AND p.source_fetched_at<%s
-             GROUP BY f.id,f.display_name,f.is_public,f.is_rankable,p.source_fighter_id,p.source_url,p.source_fetched_at
-             HAVING last_fight_date>=%s",
-            $cutoff,$period
+        // The professional record from the latest Tapology observation (a protected correction wins);
+        // without one, the results the site holds.
+        $record="SELECT c.fighter_id,c.record_json FROM {$scoring['career']} c JOIN (
+                    SELECT fighter_id,CAST(SUBSTRING_INDEX(GROUP_CONCAT(id ORDER BY protected DESC,id DESC),',',1) AS UNSIGNED) id
+                    FROM {$scoring['career']} WHERE record_json IS NOT NULL GROUP BY fighter_id) latest ON latest.id=c.id";
+        $rows=$wpdb->get_results($wpdb->prepare(
+            "SELECT * FROM (
+               SELECT f.id,f.display_name,p.id snapshot_id,p.source_fighter_id,p.source_url,p.source_fetched_at,
+                      MAX(e.event_date) last_fight_date,MAX($client) client_priority,
+                      MAX(COALESCE(a.total_score,CAST(JSON_UNQUOTE(JSON_EXTRACT(a.assessment_json,'$.known_points')) AS DECIMAL(12,3)))) score,
+                      COALESCE(MAX(CAST(JSON_EXTRACT(cr.record_json,'$.wins') AS UNSIGNED)),SUM(bp.result_for_fighter='win')) w,
+                      COALESCE(MAX(CAST(JSON_EXTRACT(cr.record_json,'$.losses') AS UNSIGNED)),SUM(bp.result_for_fighter='loss')) l,
+                      COALESCE(MAX(CAST(JSON_EXTRACT(cr.record_json,'$.draws') AS UNSIGNED)),SUM(bp.result_for_fighter='draw')) d,
+                      COALESCE(MAX(CAST(JSON_EXTRACT(cr.record_json,'$.nc') AS UNSIGNED)),SUM(bp.result_for_fighter='no_contest')) nc,
+                      CASE WHEN EXISTS (SELECT 1 FROM {$t['ranking_current']} rc WHERE rc.fighter_id=f.id) THEN 0
+                           WHEN NOT (f.is_public=1 AND f.is_rankable=1) AND EXISTS (SELECT 1 FROM $readiness r WHERE r.fighter_id=f.id AND r.preparation_state IN ('ready','preparing')) THEN 1
+                           WHEN f.is_public=1 AND f.is_rankable=1 THEN 2
+                           ELSE 3 END tier
+               FROM {$t['fighters']} f
+               JOIN {$t['fighter_sources']} fs ON fs.fighter_id=f.id AND fs.source_type='tapology'
+               JOIN $profiles p ON p.source_type='tapology' AND p.source_fighter_id=fs.source_fighter_id AND p.payload_json IS NOT NULL
+               JOIN {$t['bout_participants']} bp ON bp.fighter_id=f.id
+               JOIN {$t['bouts']} b ON b.id=bp.bout_id AND b.deleted_soft=0
+               JOIN {$t['events']} e ON e.id=b.event_id AND e.deleted_soft=0
+               LEFT JOIN ($record) cr ON cr.fighter_id=f.id
+               LEFT JOIN {$scoring['assessments']} a ON a.ranking_run_id=$run AND a.fighter_id=f.id
+               WHERE f.deleted_soft=0 AND f.in_ufc=0 AND f.tracking_mode='normal'
+                 AND f.status NOT IN ('hidden','merged','retired','deleted_soft')
+                 AND COALESCE(f.rankability_status,'') NOT LIKE 'ineligible%%'
+                 AND ((f.date_of_birth IS NOT NULL AND TIMESTAMPDIFF(YEAR,f.date_of_birth,UTC_DATE())<=%d)
+                      OR (f.date_of_birth IS NULL AND f.birth_year IS NOT NULL AND YEAR(UTC_DATE())-f.birth_year<=%d))
+               GROUP BY f.id,f.display_name,f.is_public,f.is_rankable,p.id,p.source_fighter_id,p.source_url,p.source_fetched_at
+             ) owed
+             WHERE last_fight_date>=%s AND w+l>=1 AND w+l+d+nc<=%d AND l<=($loss_limit)",
+            $max_age,$max_age+1,$period,$max_fights
         ),ARRAY_A)?:[];
-        if($wpdb->last_error){throw new \RuntimeException('Cannot read stale stored profiles.');}
-        // No stored profile, but the fighter is on a card the site scraped inside the period. Fighters known only
-        // from somebody's career (event status 'valid') stay out, as agreed for opponents.
-        $missing=$wpdb->get_results($wpdb->prepare(
-            "SELECT $columns,fs.source_fighter_id,fs.source_url,NULL source_fetched_at,3 tier
-             FROM {$t['fighters']} f
-             JOIN {$t['fighter_sources']} fs ON fs.fighter_id=f.id AND fs.source_type='tapology' AND COALESCE(fs.source_url,'')<>''
-             $joins
-             WHERE $scope AND e.status='completed' AND e.event_date>=%s AND e.event_date<=UTC_DATE()
-               AND NOT ".Processor::stored_profile_exists_sql('fs')."
-             GROUP BY f.id,f.display_name,fs.source_fighter_id,fs.source_url",
-            $period
-        ),ARRAY_A)?:[];
-        if($wpdb->last_error){throw new \RuntimeException('Cannot read fighters without a stored profile.');}
+        if($wpdb->last_error){throw new \RuntimeException('Cannot read owed ranking profiles.');}
         // A fighter with two Tapology sources appears once, with the first row read.
-        $rows=[];
-        foreach(array_merge($stale,$missing) as $row){$rows[$row['id']]??=$row;}
-        $rows=array_values($rows);
-        usort($rows,static fn($a,$b)=>[(int)$a['tier'],-(int)$a['client_priority'],$a['score']===null?1:0,-(float)$a['score'],-(int)$a['balance'],$b['last_fight_date'],(int)$a['id']]
-            <=>[(int)$b['tier'],-(int)$b['client_priority'],$b['score']===null?1:0,-(float)$b['score'],-(int)$b['balance'],$a['last_fight_date'],(int)$b['id']]);
-        if($limit>0){$rows=array_slice($rows,0,$limit);}
-        $items=[];$count=count($rows);
-        foreach($rows as $position=>$row){
-            $tier=(int)$row['tier'];
-            $reason=$tier===0?'ranked_profile_expiring':($tier===3?'event_participant_profile_missing':'candidate_profile_stale');
+        $unique=[];foreach($rows as $row){$unique[$row['id']]??=$row;}$rows=array_values($unique);
+        // Which stored profiles lack versioned whole-career evidence; payloads are read only for rule-passing fighters.
+        $complete=[];
+        foreach(array_chunk(array_map('intval',array_column($rows,'snapshot_id')),200) as $chunk){
+            $in=implode(',',$chunk);
+            foreach($wpdb->get_results("SELECT id FROM $profiles WHERE id IN ($in) AND JSON_VALID(payload_json)
+                AND JSON_UNQUOTE(JSON_EXTRACT(payload_json,'$.parser_version'))='profile_dom_v4'
+                AND JSON_UNQUOTE(JSON_EXTRACT(payload_json,'$.career_history_evidence.complete'))='true'",ARRAY_A)?:[] as $hit){$complete[(int)$hit['id']]=true;}
+            if($wpdb->last_error){throw new \RuntimeException('Cannot read stored career evidence.');}
+        }
+        $owed=[];
+        foreach($rows as $row){
+            $fetched=substr((string)$row['source_fetched_at'],0,10);
+            if(!isset($complete[(int)$row['snapshot_id']])){$row['reason']='career_evidence_missing';}
+            elseif($fetched==='' || $row['last_fight_date']>$fetched){$row['reason']='new_fight_after_profile';}
+            else{continue;}
+            $owed[]=$row;
+        }
+        usort($owed,static fn($a,$b)=>[(int)$a['tier'],-(int)$a['client_priority'],$a['score']===null?1:0,-(float)$a['score'],(int)$a['l']-(int)$a['w'],$b['last_fight_date'],(int)$a['id']]
+            <=>[(int)$b['tier'],-(int)$b['client_priority'],$b['score']===null?1:0,-(float)$b['score'],(int)$b['l']-(int)$b['w'],$a['last_fight_date'],(int)$b['id']]);
+        if($limit>0){$owed=array_slice($owed,0,$limit);}
+        $items=[];$count=count($owed);
+        foreach($owed as $position=>$row){
             // prepare_fighters.py keeps enrichment items at priority >= 1000 and keeps the list order.
-            $items[]=['source_fighter_id'=>$row['source_fighter_id'],'source_url'=>$row['source_url'],'display_name'=>$row['display_name'],'fighter_id'=>(int)$row['id'],'action'=>'refresh_source_evidence','fetch_scope'=>'professional_mma_career','force_refresh'=>true,'stale_reason'=>$reason,'priority'=>1000+$count-$position,'ranking_tier'=>$tier,'client_priority'=>(bool)$row['client_priority'],'score'=>$row['score']===null?null:(float)$row['score'],'profile_fetched_at'=>$row['source_fetched_at'],'last_fight_date'=>$row['last_fight_date']];
+            $items[]=['source_fighter_id'=>$row['source_fighter_id'],'source_url'=>$row['source_url'],'display_name'=>$row['display_name'],'fighter_id'=>(int)$row['id'],'action'=>'refresh_source_evidence','fetch_scope'=>'professional_mma_career','force_refresh'=>true,'stale_reason'=>$row['reason'],'priority'=>1000+$count-$position,'ranking_tier'=>(int)$row['tier'],'client_priority'=>(bool)$row['client_priority'],'score'=>$row['score']===null?null:(float)$row['score'],'record'=>$row['w'].'-'.$row['l'].'-'.$row['d'].'-'.$row['nc'],'profile_fetched_at'=>$row['source_fetched_at'],'last_fight_date'=>$row['last_fight_date']];
         }
         return $items;
     }
 
-    public function export(int $min_age_days=self::MIN_AGE_DAYS,int $limit=0): array {
-        $items=$this->items($min_age_days,$limit);
-        $tiers=array_fill_keys(self::TIERS,0);
-        foreach($items as $item){++$tiers[self::TIERS[$item['ranking_tier']]];}
-        return ['schema_version'=>'mmaf_source_enrichment_v1','contract_version'=>1,'generated_at'=>gmdate('c'),'purpose'=>'owed_ranking_profiles','min_age_days'=>$min_age_days,'tiers'=>$tiers,'items'=>$items];
+    public function export(int $limit=0): array {
+        $items=$this->items($limit);
+        $tiers=array_fill_keys(self::TIERS,0);$reasons=[];
+        foreach($items as $item){++$tiers[self::TIERS[$item['ranking_tier']]];$reasons[$item['stale_reason']]=($reasons[$item['stale_reason']]??0)+1;}
+        // min_age_days: prepare_fighters.py skips profiles it fetched locally within this many days (not imported yet).
+        return ['schema_version'=>'mmaf_source_enrichment_v1','contract_version'=>1,'generated_at'=>gmdate('c'),'purpose'=>'owed_ranking_profiles','min_age_days'=>20,'tiers'=>$tiers,'reasons'=>$reasons,'items'=>$items];
     }
 }

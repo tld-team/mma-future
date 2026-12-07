@@ -642,7 +642,7 @@ final class FighterReadinessService {
 		$saved = ( new \MMAF\DataEngine\Services\DataPipeline\ProfileStore() )->for_fighter( $fighter_id );
 		$profile = $saved['profile'] ?? null;
 		$verified = $saved['source_fetched_at'] ?? null;
-		if ( ! is_array( $profile ) || ( $profile['status'] ?? '' ) !== 'success' || ! \MMAF\DataEngine\Services\Scoring\CareerAssessment::fresh( $verified, $calculated_at ) || ! \MMAF\DataEngine\Services\Scoring\CareerAssessment::source_proof( $profile, $verified ) ) {
+		if ( ! is_array( $profile ) || ( $profile['status'] ?? '' ) !== 'success' || ! \MMAF\DataEngine\Services\Scoring\CareerAssessment::fresh( $verified, $calculated_at, \MMAF\DataEngine\Services\Formula\FormulaRegistry::verification_max_days() ) || ! \MMAF\DataEngine\Services\Scoring\CareerAssessment::source_proof( $profile, $verified ) ) {
 			return null;
 		}
 		$record_summary = $profile['record_summary'] ?? array();

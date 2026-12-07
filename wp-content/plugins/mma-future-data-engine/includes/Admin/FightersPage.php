@@ -391,10 +391,11 @@ final class FightersPage {
                         // Explain the common states instead of listing checks that are only their consequence.
                         $never_fetched = ($live['reason'] ?? '') === 'stored_profile_missing' && empty($meta['last_attempt_at']);
                         $not_loaded = !$never_fetched && $live['state'] === 'ready' && empty($meta['identity_conflict']) && empty($meta['coverage_status']) && (int)($meta['successful_profile_count'] ?? 0) === 1 && ($meta['preparation_status'] ?? '') !== 'completed';
-                        $profile_stale = !empty($meta['source_fetched_at']) && strtotime((string)$meta['source_fetched_at'].' UTC') < time() - 30 * DAY_IN_SECONDS;
+                        $max_age = \MMAF\DataEngine\Services\Formula\FormulaRegistry::verification_max_days();
+                        $profile_stale = $max_age !== null && !empty($meta['source_fetched_at']) && strtotime((string)$meta['source_fetched_at'].' UTC') < time() - $max_age * DAY_IN_SECONDS;
                         if ($never_fetched) { $attention = 'Profil nije skidan — poznat samo kao protivnik iz tuđe karijere'; }
                         elseif ($not_loaded) { $attention = 'Karijera još nije učitana iz sačuvanog profila'; }
-                        if ($profile_stale && !$never_fetched && $live['state'] !== 'excluded') { $attention .= ($attention ? ' · ' : '') . 'profil stariji od 30 dana (red za osvežavanje)'; }
+                        if ($profile_stale && !$never_fetched && $live['state'] !== 'excluded') { $attention .= ($attention ? ' · ' : '') . 'profil stariji od ' . $max_age . ' dana (red za osvežavanje)'; }
                         $import = $membership[$id] ?? 0;
                         $tone = in_array($state, ['Failed', 'Needs review'], true) ? 'warning' : (in_array($state, ['Prepared', 'Ready for preparation'], true) ? 'success' : 'neutral');
                         $career_summary = ($career['status'] ?? '') === 'accepted' ? self::record_summary((array)($career['record'] ?? [])) : 'Career record not confirmed';

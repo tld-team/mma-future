@@ -60,7 +60,7 @@ final class RankingCalculatorService {
 
 	public function __construct(?string $version=null) {
         $this->version=$version??FormulaRegistry::current_version();
-		if(!in_array($this->version,['v1.5','v1.6','v1.7','v1.8','v1.9','v2.0'],true)){throw new \InvalidArgumentException('Only v1.5, v1.6, v1.7, v1.8, v1.9 and v2.0 calculation engines are supported.');}
+		if(!in_array($this->version,['v1.5','v1.6','v1.7','v1.8','v1.9','v2.0','v2.1'],true)){throw new \InvalidArgumentException('Only v1.5, v1.6, v1.7, v1.8, v1.9 and v2.0 calculation engines are supported.');}
         $this->config=FormulaRegistry::config_for_version($this->version);
 		$this->runs       = new RankingRunRepository();
 		$this->rankings   = new RankingCurrentRepository();
@@ -500,7 +500,7 @@ final class RankingCalculatorService {
 		}
 		$items = $ids ? $this->scoring_items_by_fighter( $ids ) : array();
 		$sources = $ids ? $this->runs->source_types_by_fighter( $ids ) : array();
-		$hybrid = new \MMAF\DataEngine\Services\Scoring\CareerAssessment();
+		$hybrid = new \MMAF\DataEngine\Services\Scoring\CareerAssessment( $this->version );
 		$rows = array();
 		$assessments = array();
 		$summary = array(

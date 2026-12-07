@@ -7,15 +7,17 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 final class FormulaRegistry {
 	public static function current_version(): string {
-		return FormulaV20::VERSION;
+		return FormulaV21::VERSION;
 	}
 
 	public static function current_config(): array {
-		return FormulaV20::config();
+		return FormulaV21::config();
 	}
 
 	public static function config_for_version( string $formula_version ): array {
 		switch ( $formula_version ) {
+			case FormulaV21::VERSION:
+				return FormulaV21::config();
 			case FormulaV20::VERSION:
 				return FormulaV20::config();
 			case FormulaV19::VERSION:
@@ -47,6 +49,7 @@ final class FormulaRegistry {
 			FormulaV18::VERSION,
 			FormulaV19::VERSION,
 			FormulaV20::VERSION,
+			FormulaV21::VERSION,
 		);
 	}
 
@@ -55,12 +58,12 @@ final class FormulaRegistry {
 	}
 
 	public static function uses_direct_scores( string $formula_version ): bool {
-		return in_array($formula_version,[FormulaV15::VERSION,FormulaV16::VERSION,FormulaV17::VERSION,FormulaV18::VERSION,FormulaV19::VERSION,FormulaV20::VERSION],true);
+		return in_array($formula_version,[FormulaV15::VERSION,FormulaV16::VERSION,FormulaV17::VERSION,FormulaV18::VERSION,FormulaV19::VERSION,FormulaV20::VERSION,FormulaV21::VERSION],true);
 	}
 
 	/** Whole-career formulas share scope, evidence contract and frozen assessment replay. */
 	public static function career_versions(): array {
-		return array( FormulaV18::VERSION, FormulaV19::VERSION, FormulaV20::VERSION );
+		return array( FormulaV18::VERSION, FormulaV19::VERSION, FormulaV20::VERSION, FormulaV21::VERSION );
 	}
 
 	public static function is_career_version( ?string $formula_version ): bool {
@@ -78,6 +81,9 @@ final class FormulaRegistry {
 	}
 
 	public static function career_formula( string $formula_version ): FormulaV18 {
+		if ( FormulaV21::VERSION === $formula_version ) {
+			return new FormulaV21();
+		}
 		if ( FormulaV20::VERSION === $formula_version ) {
 			return new FormulaV20();
 		}
@@ -88,6 +94,18 @@ final class FormulaRegistry {
 			return new FormulaV18();
 		}
 		throw new \InvalidArgumentException( 'Not a whole-career formula version: ' . $formula_version );
+	}
+
+	/**
+	 * Days a verified source profile counts as current for a career formula; null means it stays
+	 * current until a known professional result is missing from it (v2.1+).
+	 */
+	public static function verification_max_days( ?string $formula_version = null ): ?int {
+		$scope = self::config_for_version( $formula_version ?? self::current_version() )['scoring_scope'] ?? array();
+		if ( ! array_key_exists( 'max_verification_age_days', $scope ) ) {
+			return FormulaV18::MAX_VERIFICATION_AGE_DAYS;
+		}
+		return null === $scope['max_verification_age_days'] ? null : (int) $scope['max_verification_age_days'];
 	}
 
 	/** Points for one known KO/TKO or submission win; null when the version has no direct finish points. */

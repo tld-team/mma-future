@@ -198,10 +198,15 @@ The synthetic recovery cohort demonstrates preserved observations and complete
 evidence through the actual Python-to-PHP import, but is not a claim that the
 legacy careers have been repaired.
 
-## Refresh ageing ranking evidence daily
+## Refresh ageing ranking evidence (v1.8–v2.0 only)
 
-The formula keeps a fighter in the main ranking only while their whole-career
-profile evidence is at most 30 days old at calculation time
+From Formula v2.1 profile evidence no longer expires: a fighter without a new
+fight keeps a verified career, and a new fight brings the profile in with the
+regular event scrape. The queue below is needed only to keep a v1.8–v2.0 run
+current.
+
+Formulas v1.8–v2.0 keep a fighter in the main ranking only while their
+whole-career profile evidence is at most 30 days old at calculation time
 (`FormulaV18::MAX_VERIFICATION_AGE_DAYS`); otherwise they move to the
 provisional list with `career_verification_stale`. The strict daily queue only
 follows new or changed events, so a ranked fighter who does not fight for a

@@ -32,7 +32,7 @@ final class Processor {
             });
             \WP_CLI::add_command('mmaf data-process refresh-queue',static function($args,$assoc) {
                 // Save as data/latest/source_enrichment_queue.json in the scraper data folder; prepare_fighters.py merges it.
-                $export=(new StaleCandidates())->export(max(1,(int)($assoc['min-age-days']??StaleCandidates::MIN_AGE_DAYS)),max(0,(int)($assoc['limit']??0)));
+                $export=(new StaleCandidates())->export(max(0,(int)($assoc['limit']??0)));
                 \WP_CLI::line(wp_json_encode($export,JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE));
             });
             \WP_CLI::add_command('mmaf data-process status',static function(){ \WP_CLI::line(wp_json_encode(self::status())); });

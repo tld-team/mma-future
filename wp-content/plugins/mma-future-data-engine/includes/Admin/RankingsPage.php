@@ -601,6 +601,7 @@ final class RankingsPage {
 	}
 
 	private static function preview_score_description( string $formula_version ): string {
+		if($formula_version==='v2.1'){return 'Formula v2.1: scored like v2.0. A verified career stays current until the site knows a professional result missing from the stored profile; it no longer expires after 30 days.';}
 		if($formula_version==='v2.0'){return 'Formula v2.0: base points (+0.5 win, −1.5 loss), +0.25 per known KO/TKO or submission win, opponent quality and one age adjustment across the whole professional MMA career. Win-opponent quality is rated once: the pre-fight W−L of every beaten opponent with a known record is added up and scored on the opponent-differential table (−2 to +10). Each loss keeps its own loss-quality penalty. Unknown opponent records are left out of the sum; incomplete history and conflicts stay provisional. Fewer than 5 career wins allows at most 1 career loss.';}
 		if($formula_version==='v1.9'){return 'Formula v1.9: base points (+0.5 win, −1.5 loss), +0.25 per known KO/TKO or submission win and opponent quality across the whole professional MMA career, plus one age adjustment. Unknown opponent quality or method adds a neutral 0; incomplete history and conflicts stay provisional. Fewer than 5 career wins allows at most 1 career loss.';}
 		if($formula_version==='v1.8'){return 'Formula v1.8: base points, known finishes (+1 each) and opponent quality across the whole professional MMA career. Unknown opponent quality or method adds a neutral 0; incomplete history and conflicts stay provisional.';}

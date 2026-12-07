@@ -49,31 +49,24 @@ Kandidati sačuvani pre ove promene: dugme **Učitaj karijere kandidata** na Fig
 
 ## Profili koje ranking duguje (red za osvežavanje)
 
-Formula prihvata proveru karijere samo ako je profil skinut u poslednjih 30 dana (`FormulaV18::MAX_VERIFICATION_AGE_DAYS`). Borac sa starijim profilom ide u provisional ili ineligible („last successful check is older than the verification window"), a borac sa skinutog kartona bez sačuvanog profila ne može ni da se pripremi.
+Od Formule v2.1 provera karijere ne zastareva: ako borac nije imao novu borbu, na Tapology-ju se ništa nije promenilo i profil ostaje važeći. Nova borba stiže redovnim scrape-om događaja, a sa njom i borčev profil.
 
-**System Check → Red za osvežavanje** (ili `wp mmaf data-process refresh-queue > source_enrichment_queue.json`) daje jedan `mmaf_source_enrichment_v1` spisak svih takvih profila. Svi su normalno praćeni, nisu UFC ni isključeni pravilima i borili su se od početka perioda. Redosled (`ranking_tier`):
+**System Check → Red za osvežavanje** (ili `wp mmaf data-process refresh-queue > source_enrichment_queue.json`) daje samo borce kojima novo skidanje nešto menja:
 
-| | Grupa | `stale_reason` |
-|---|---|---|
-| 0 | Na rang listi, profil stariji od 20 dana (da ne ispadnu) | `ranked_profile_expiring` |
-| 1 | Čeka odobrenje | `candidate_profile_stale` |
-| 2 | Odobreni, a nisu na rang listi | `candidate_profile_stale` |
-| 3 | Nema sačuvan profil, a bio je na skinutom kartonu iz perioda | `event_participant_profile_missing` |
-| 4 | Ostali | `candidate_profile_stale` |
+1. **prolaze pravila** po podacima koje sajt ima: normalno praćen, nije UFC, ima DoB ili godinu rođenja (najviše 34 godine), najviše 30 borbi, u granici poraza za broj pobeda, bar jedna pobeda ili poraz, borba od početka perioda;
+2. **i** sačuvani profil nema dokaz cele karijere (stari parser, `career_evidence_missing`) **ili** sajt zna za borbu noviju od profila (`new_fight_after_profile`).
 
-Unutar grupe: prvo imena sa klijentove kontrolne liste (samo redosled, nije izvor), pa poeni iz aktivnog obračuna, pa W–L, pa poslednja borba. Protivnici poznati samo iz tuđe karijere se ne skidaju.
+Borci bez DoB-a ne ulaze: čekaju ručni unos (Tapology taj podatak nema). Kad se DoB unese, sami ulaze u spisak ako im profil nešto duguje. Redosled: rangirani, čekaju odobrenje, odobreni, ostali; unutar grupe prvo imena sa klijentove kontrolne liste (samo redosled), pa poeni iz aktivnog obračuna.
 
 ### Rutina uz redovni run
 
 1. Posle skidanja događaja: System Check → *Red za osvežavanje* → sačuvaj kao `app/public/dev-tools/scraper/data/latest/source_enrichment_queue.json`.
-2. `prepare_fighters.py`: prvo novi borci iz događaja, pa dugovani profili po redu. Profili koje je scraper lokalno skinuo u poslednjih 20 dana se preskaču, pa se skripta može ponavljati usred posla. `--enrichment-limit N` ograničava koliko dugovanih ulazi u jedan run.
-3. `run-fighters.command`, paket, import. Import sam ponovo priprema borce i proverava karijeru; ručno ostaju draft, odobravanje i aktivacija.
-4. Posle importa izvoz se smanjuje. Posle prvog čišćenja zaostatka svaki run nosi samo dnevni priliv (oko 1/30 rangiranih i kandidata dnevno).
+2. `prepare_fighters.py`: prvo novi borci iz događaja, pa ovaj spisak. Profili koje je scraper lokalno skinuo u poslednjih 20 dana (još neuvezeni) se preskaču. `--enrichment-limit N` ograničava koliko ulazi u jedan run.
+3. `run-fighters.command`, paket, import. Import sam ponovo priprema borce; ručno ostaju draft, odobravanje i aktivacija.
 
-Poseban scraper red `build-ranking-refresh-queue` više nije potreban za rangirane; oni su grupa 0.
+Poseban scraper red `build-ranking-refresh-queue` (osvežavanje na 20–30 dana) od v2.1 nije potreban.
 
 ## Lista boraca
 
 - „Profil nije skidan — poznat samo kao protivnik iz tuđe karijere": borac postoji samo kao protivnik; po dogovoru od 22. 11. takvi se ne skidaju, osim ako dođu kroz karton događaja iz perioda.
 - „Karijera još nije učitana iz sačuvanog profila": provere ispod (missing last fight, record mismatch…) su posledica, ne uzrok.
-- „profil stariji od 30 dana": u redu za osvežavanje.
