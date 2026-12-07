@@ -19,6 +19,7 @@ final class FighterService {
 		'ineligible_too_many_fights',
 		'ineligible_ufc',
 		'ineligible_loss_limit',
+		'ineligible_other_sports',
 	);
 
 	private const MALE_WEIGHT_CLASSES = array(

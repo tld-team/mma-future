@@ -129,6 +129,7 @@ final class TrackingService {
 
 	private function rankability_status( string $mode, string $reason ): string {
 		if ( self::PAUSED === $mode ) { return false !== strpos( $reason, 'inactive' ) ? 'ineligible_inactive' : ( false !== strpos( $reason, 'loss' ) ? 'ineligible_loss_limit' : 'pending_review' ); }
+		if ( false !== strpos( $reason, 'other_sports' ) ) { return OtherSports::RANKABILITY_STATUS; }
 		if ( false !== strpos( $reason, 'ufc' ) ) { return 'ineligible_ufc'; }
 		if ( false !== strpos( $reason, 'age' ) ) { return 'ineligible_age'; }
 		if ( false !== strpos( $reason, 'fight' ) || false !== strpos( $reason, 'bout' ) ) { return 'ineligible_too_many_fights'; }

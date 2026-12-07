@@ -58,6 +58,32 @@ final class CareerRecords {
         Transaction::after_commit(static function(){do_action('mmaf_public_data_changed','career_record');});
         return $data;
     }
+    /**
+     * The latest professional record the source stated for each fighter, accepted or not, still bound
+     * to the fighter's current source. Exclusion rules only (loss limit, fight count) for fighters
+     * without an accepted record: such an exclusion is temporary and never ranks anybody.
+     */
+    public function known_for_fighters(array $ids): array {
+        if(version_compare((string)get_option('mmaf_db_version','0'),'1.11.0','<')){return [];}
+        global $wpdb;$table=Schema::tables()['career'];$in=implode(',',array_filter(array_map('intval',$ids)));
+        if(!$in){return [];}
+        $rows=$wpdb->get_results("SELECT fighter_id,source_type,source_fighter_id,protected,status,observed_at,record_json,evidence_json FROM $table WHERE fighter_id IN ($in) AND record_json IS NOT NULL ORDER BY fighter_id,protected DESC,observed_at DESC,id DESC",ARRAY_A);
+        if($wpdb->last_error){throw new \RuntimeException('Cannot read career observations: '.$wpdb->last_error);}
+        $canonical=\MMAF\DataEngine\Migrations\Schema::table_names();$bindings=[];
+        foreach($wpdb->get_results("SELECT fighter_id,source_type,source_fighter_id FROM {$canonical['fighter_sources']} WHERE fighter_id IN ($in)",ARRAY_A)?:[] as $binding){$bindings[(int)$binding['fighter_id']][$binding['source_type']][$binding['source_fighter_id']]=true;}
+        if($wpdb->last_error){throw new \RuntimeException('Cannot verify career source identity.');}
+        $out=[];
+        foreach($rows as $row){
+            $id=(int)$row['fighter_id'];
+            if(isset($out[$id]) || (!$row['protected'] && empty($bindings[$id][$row['source_type']][$row['source_fighter_id']]))){continue;}
+            // Only a record the source labelled as professional MMA, even when its proof is incomplete.
+            $proof=(array)(json_decode((string)$row['evidence_json'],true)['proof']??[]);
+            if(!$row['protected'] && $row['status']!=='accepted' && ($proof['scope']??'')!=='professional_mma'){continue;}
+            $record=self::counts((array)json_decode((string)$row['record_json'],true));
+            if($record){$out[$id]=['record'=>$record,'status'=>$row['status'],'observed_at'=>$row['observed_at'],'source'=>$row['status']==='accepted'?'accepted_source_record':'unverified_source_record'];}
+        }
+        return $out;
+    }
     public function for_fighters(array $ids): array {
         if(version_compare((string)get_option('mmaf_db_version','0'),'1.11.0','<')){return [];}
         global $wpdb;$table=Schema::tables()['career'];$in=implode(',',array_map('intval',$ids));

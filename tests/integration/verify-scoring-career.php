@@ -137,6 +137,14 @@ try{
     $blocked19=$calculator19->score_batch($two,'2026-11-05','2026-11-05 11:00:02');$allowed18=$calculator->score_batch($two,'2026-11-05','2026-11-05 11:00:03');
     career_v18_check(empty($blocked19['rows']) && in_array('ineligible_loss_limit',$blocked19['assessments'][$c['fighter_id']]['reasons']??[],true),'v1.9 excludes a 1–2 career by the loss limit below five wins');
     career_v18_check(!in_array('ineligible_loss_limit',$allowed18['assessments'][$c['fighter_id']]['reasons']??[],true),'v1.8 keeps its original loss table for reproducibility');
+
+    // A record the source stated but that is not accepted yet still applies the loss limit.
+    $u=fixture_fighter(97981104,'Career Unconfirmed Losses',$flags);
+    $unconfirmed=fixture_profile($u,array_reverse($loss_rows),['wins'=>1,'losses'=>2,'draws'=>0,'no_contests'=>0],['scraped_at'=>'2026-11-04T10:00:00Z','career_record_evidence'=>['scope'=>'professional_mma','verified'=>false]]);
+    $store->put($unconfirmed,'tapology_fighter_profiles_v0_1');
+    $unconfirmed_run=$calculator19->score_batch($runs->list_fighters_with_stats([$u['fighter_id']]),'2026-11-05','2026-11-05 11:00:04');
+    $unconfirmed_eligibility=$unconfirmed_run['assessments'][$u['fighter_id']]['eligibility']??[];
+    career_v18_check(empty($unconfirmed_run['rows']) && in_array('ineligible_loss_limit',$unconfirmed_run['assessments'][$u['fighter_id']]['reasons']??[],true) && ($unconfirmed_eligibility['loss_limit']['record_source']??null)==='unverified_source_record','an unconfirmed 1–2 source record is excluded by the loss limit instead of counting as 0–0');
 }finally{
     Transaction::rollback();WriteGuard::$worker=false;
 }

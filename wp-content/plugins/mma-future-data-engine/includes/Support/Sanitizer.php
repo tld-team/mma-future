@@ -22,6 +22,7 @@ final class Sanitizer {
 		'ineligible_ufc',
 		'ineligible_too_many_fights',
 		'ineligible_loss_limit',
+		'ineligible_other_sports',
 		'insufficient_data',
 		'pending_review',
 		'not_public',

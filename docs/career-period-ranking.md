@@ -178,6 +178,23 @@ A main v1.7 position requires:
 - a known method for every recent win;
 - at least one career win or loss and all existing age, career-fight-count, loss-limit, UFC, tracking, rankability and publication rules.
 
+### Exclusion before manual work (December 2026)
+
+Every rule that can exclude a fighter is checked before anybody is asked for data:
+
+- **Record not accepted yet.** The latest record the source stated (`CareerRecords::known_for_fighters()`, status `review` included) still applies the loss limit and the 30-bout limit; the bout count also takes the site's own results when they are higher. Such an exclusion is temporary (`paused`, `ineligible_loss_limit` / `ineligible_too_many_fights`, evidence `record_source: unverified_source_record`) and is re-checked with the next fight. The calculation uses the same record for the same two gates (`EligibilityService::evaluate(..., $known_record)`), so an unconfirmed 1–2 is `ineligible` instead of counting as 0–0. It never admits anybody.
+- **Last fight not verified.** The 24-month inactivity rule uses the latest fight known anywhere (site results or the stored profile).
+- **Date of birth missing.** Only after all of the above: `age_unresolved` is the first reason, so Fighters → *Fali samo DoB* (ordered by points in the active run) lists exactly the fighters that a date of birth could bring to the ranking.
+
+### Bouts in other sports
+
+The client decides about fighters with completed bouts in boxing, kickboxing, muay thai, grappling, wrestling, bare knuckle and other non-MMA sports (amateur and modified-rules MMA are MMA). `OtherSports` keeps one review item per fighter (`other_sports_review:fighter:<id>`), opened when a stored profile shows such bouts. The fighter is asked about only when nothing else excludes them; while the review is open they are not on the ranking (`other_sports_review_required`, provisional). Fighters → *Drugi sportovi* or the fighter page:
+
+- **Zadrži** — normal candidate from now on; never asked again, even after another bout in another sport.
+- **Ukloni** — opponent-only (`ineligible_other_sports`), never scraped or put in review again.
+
+Existing profiles: `wp mmaf fighter other-sports-scan` (report) and `--apply`.
+
 An unknown method on a recent loss does not block the result. A fighter with no recent fight may rank when the source positively confirms the empty period and supplies a last professional fight date for the 24-month activity rule. `sample_size` continues to mean recent W/L scoring rows and may therefore be zero.
 
 Incomplete calculations have `score`, `raw_score`, and assessment `total_score` set to `null` and receive no main position. `known_points` may expose the sum of currently known components, but it is explicitly provisional and is not a lower bound.

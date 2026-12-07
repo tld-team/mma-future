@@ -19,7 +19,8 @@ final class Presentation {
             'identity_changed'=>'Saved source identity changed','identity_or_facts_review'=>'Source identity or facts need individual review',
             'ranking_ineligible'=>'Prepared, but existing ranking rules are not satisfied','fighter_not_found'=>'Selected fighter no longer exists',
             'confirmed_ufc_signing'=>'Confirmed UFC fighter (current or former roster)','age_over_34'=>'Age limit reached','confirmed_pro_fights_over_30'=>'More than 30 professional MMA bouts',
-            'loss_limit'=>'Loss limit exceeded for accepted record','inactive_24_months'=>'Inactive for at least 24 months',
+            'loss_limit'=>'Loss limit exceeded','pro_fights_over_30_unconfirmed'=>'More than 30 professional bouts (record not yet confirmed)',
+            'other_sports_review_required'=>'Bouts in other sports: admin decides','other_sports_removed'=>'Removed by admin: bouts in other sports','ineligible_other_sports'=>'Removed by admin: bouts in other sports','inactive_24_months'=>'Inactive for at least 24 months',
             'age_unresolved'=>'Date of birth is not sufficiently confirmed','last_professional_fight_unconfirmed'=>'Last professional fight is not sufficiently confirmed',
             'professional_record_unconfirmed'=>'Professional record is not sufficiently confirmed','ranking_evidence_unresolved'=>'Ranking evidence needs review',
         ][$value]??ucfirst(str_replace('_',' ',$value));

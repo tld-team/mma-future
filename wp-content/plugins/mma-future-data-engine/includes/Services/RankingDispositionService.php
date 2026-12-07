@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
  * disposition.  The decision only uses accepted professional-MMA evidence.
  */
 final class RankingDispositionService {
-	public const RULE_VERSION = 'ranking-disposition-v2';
+	public const RULE_VERSION = 'ranking-disposition-v3';
 	public const PERMANENT = 'permanent_exclusion';
 	public const TEMPORARY = 'temporary_exclusion';
 	public const CANDIDATE = 'candidate';
@@ -62,7 +62,15 @@ final class RankingDispositionService {
 		if ( $reasons ) { return $this->result( self::PERMANENT, $reasons, $reference_date, $formula, $record, $evidence ); }
 
 		if ( ! $accepted ) {
-			return $this->result( self::UNRESOLVED, array( 'professional_record_unconfirmed' ), $reference_date, $formula, $record, $evidence );
+			// Waiting for a confirmed record (or a date of birth) must not keep a fighter in review
+			// when what is already known excludes them: the record the source stated, the results the
+			// site holds and the latest known fight. Such an exclusion is temporary and is re-checked
+			// whenever the record is confirmed.
+			$temporary = $this->unconfirmed_exclusions( $id, $config, $reference_date, $evidence );
+			if ( $temporary ) { return $this->result( self::TEMPORARY, $temporary, $reference_date, $formula, $record, $evidence ); }
+			// A missing date of birth comes first: it is the manual step that unblocks the rest
+			// (the owed-profile list only takes fighters with an age).
+			return $this->result( self::UNRESOLVED, array_merge( $age_resolved ? array() : array( 'age_unresolved' ), array( 'professional_record_unconfirmed' ) ), $reference_date, $formula, $record, $evidence );
 		}
 		$temporary = array();
 		$wins = (int) $record['record']['wins']; $losses = (int) $record['record']['losses'];
@@ -74,11 +82,19 @@ final class RankingDispositionService {
 		if ( ! empty( $activity['verified'] ) && ! empty( $activity['date'] ) ) {
 			$evidence['last_fight'] = $activity;
 			if ( $this->inactive( $activity['date'], $reference_date, (int) $config['inactivity_months'] ) ) { $temporary[] = 'inactive_' . (int) $config['inactivity_months'] . '_months'; }
+		} else {
+			$known = $this->latest_known_fight_date( $id );
+			if ( $known && $this->inactive( $known, $reference_date, (int) $config['inactivity_months'] ) ) {
+				$evidence['last_fight'] = array( 'verified' => false, 'date' => $known, 'source' => 'latest_known_fight' );
+				$temporary[] = 'inactive_' . (int) $config['inactivity_months'] . '_months';
+			}
 		}
 		if ( $temporary ) { return $this->result( self::TEMPORARY, $temporary, $reference_date, $formula, $record, $evidence ); }
 		$unresolved = array();
 		if ( ! $age_resolved ) { $unresolved[] = 'age_unresolved'; }
 		if ( empty( $activity['verified'] ) || empty( $activity['date'] ) ) { $unresolved[] = 'last_professional_fight_unconfirmed'; }
+		// Bouts in other sports are the admin's call, asked only once nothing else excludes the fighter.
+		if ( ! $unresolved && $id && OtherSports::open( $id ) ) { $unresolved[] = OtherSports::REVIEW_REASON; }
 		return $this->result( $unresolved ? self::UNRESOLVED : self::CANDIDATE, $unresolved, $reference_date, $formula, $record, $evidence );
 	}
 
@@ -156,7 +172,7 @@ final class RankingDispositionService {
 	 */
 	public function backfill_step( int $actor = 0, int $limit = 100, bool $apply = false, bool $reset = false ): array {
 		$limit = min( 500, max( 1, $limit ) );
-		$option = 'mmaf_ranking_disposition_backfill_v2';
+		$option = 'mmaf_ranking_disposition_backfill_v3';
 		if ( $reset && $apply ) { delete_option( $option ); }
 		$state = (array) get_option( $option, array() );
 		if ( $apply && ! empty( $state['completed_at'] ) ) {
@@ -190,6 +206,29 @@ final class RankingDispositionService {
 			if ( $counts['applied'] ) { \MMAF\DataEngine\Services\DataPipeline\Processor::request_refresh( $actor, true ); }
 		}
 		return array( 'completed' => $completed, 'cursor' => $last, 'items' => $items, 'counts' => $counts, 'dry_run' => ! $apply );
+	}
+
+	/**
+	 * Read-only totals of what a full pass would decide, by outcome and reason. Changes nothing.
+	 * Each entry keeps up to $samples fighters so the operator can check them before --apply.
+	 */
+	public function preview_all( int $samples = 5 ): array {
+		global $wpdb; $table = Schema::table_names()['fighters']; $cursor = 0;
+		$outcomes = array(); $reasons = array(); $examples = array(); $total = 0;
+		do {
+			$rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM $table WHERE deleted_soft=0 AND id>%d ORDER BY id ASC LIMIT 200", $cursor ), ARRAY_A ) ?: array();
+			foreach ( $rows as $fighter ) {
+				$cursor = (int) $fighter['id']; ++$total;
+				$decision = $this->classify( $fighter ); $outcome = (string) $decision['outcome'];
+				$outcomes[ $outcome ] = ( $outcomes[ $outcome ] ?? 0 ) + 1;
+				foreach ( $decision['reasons'] ?: array( 'none' ) as $reason ) {
+					$key = $outcome . ':' . $reason; $reasons[ $key ] = ( $reasons[ $key ] ?? 0 ) + 1;
+					if ( count( $examples[ $key ] ?? array() ) < $samples ) { $examples[ $key ][] = array( 'fighter_id' => $cursor, 'display_name' => $fighter['display_name'], 'tracking_mode' => TrackingService::mode( $fighter ), 'record_source' => $decision['evidence']['record_source'] ?? null ); }
+				}
+			}
+		} while ( count( $rows ) === 200 );
+		ksort( $reasons );
+		return array( 'dry_run' => true, 'rule_version' => self::RULE_VERSION, 'fighters' => $total, 'outcomes' => $outcomes, 'reasons' => $reasons, 'examples' => $examples );
 	}
 
 	/** Check a small rotating slice for age/inactivity transitions without scraping. */
@@ -258,6 +297,55 @@ final class RankingDispositionService {
 		}
 		return array( 'verified' => null !== $latest, 'date' => $latest, 'source' => 'complete_stored_profile', 'verified_at' => $stored['source_fetched_at'] ?? null );
 	}
+	/** Temporary exclusions provable without an accepted record. */
+	private function unconfirmed_exclusions( int $id, array $config, string $reference_date, array &$evidence ): array {
+		if ( ! $id ) { return array(); }
+		$temporary = array();
+		$known = ( new \MMAF\DataEngine\Services\Scoring\CareerRecords() )->known_for_fighters( array( $id ) )[ $id ] ?? null;
+		$site = ( new \MMAF\DataEngine\Repositories\FighterStatsRepository() )->records_for_fighters( array( $id ) )[ $id ] ?? null;
+		$site_total = $site ? (int) $site['wins'] + (int) $site['losses'] + (int) $site['draws'] + (int) $site['nc'] : 0;
+		// The results the site holds are a lower bound of the career, so they can only prove "too many".
+		$fights = max( (int) ( $known['record']['pro_fights_count'] ?? 0 ), $site_total );
+		if ( $fights > (int) $config['max_pro_fights_count'] ) {
+			$temporary[] = 'pro_fights_over_' . (int) $config['max_pro_fights_count'] . '_unconfirmed';
+			$evidence['pro_fights'] = array( 'count' => $fights, 'source_record' => $known['record'] ?? null, 'site_results' => $site_total );
+		}
+		// Wins and losses come only from the record the source stated: a partial site career could
+		// show fewer wins than the fighter has and exclude them wrongly.
+		if ( $known ) {
+			$wins = (int) $known['record']['wins']; $losses = (int) $known['record']['losses'];
+			$allowed = $this->loss_limit( $wins, (array) ( $config['loss_limit_by_wins'] ?? array() ) );
+			if ( null !== $allowed && $losses > $allowed ) {
+				$temporary[] = 'loss_limit';
+				$evidence['record'] = array( 'wins' => $wins, 'losses' => $losses, 'allowed_losses' => $allowed, 'source' => $known['source'], 'observed_at' => $known['observed_at'] );
+			}
+		}
+		$last = $this->latest_known_fight_date( $id );
+		if ( $last && $this->inactive( $last, $reference_date, (int) $config['inactivity_months'] ) ) {
+			$temporary[] = 'inactive_' . (int) $config['inactivity_months'] . '_months';
+			$evidence['last_fight'] = array( 'verified' => false, 'date' => $last, 'source' => 'latest_known_fight' );
+		}
+		if ( $temporary ) { $evidence['record_source'] = 'unverified_source_record'; }
+		return $temporary;
+	}
+	/**
+	 * Latest professional MMA result known anywhere: the site's results and the stored profile's
+	 * history. A newer fight reaches the site through the regular event scrape, so this is safe for
+	 * the (temporary, re-checked) inactivity exclusion even when the career is not verified.
+	 */
+	private function latest_known_fight_date( int $fighter_id ): ?string {
+		global $wpdb; $t = Schema::table_names(); $today = gmdate( 'Y-m-d' );
+		$latest = $wpdb->get_var( $wpdb->prepare( "SELECT MAX(e.event_date) FROM {$t['bout_participants']} p JOIN {$t['bouts']} b ON b.id=p.bout_id JOIN {$t['events']} e ON e.id=b.event_id WHERE p.fighter_id=%d AND b.deleted_soft=0 AND e.deleted_soft=0 AND b.status IN ('valid','completed') AND p.result_for_fighter IN ('win','loss','draw','no_contest') AND e.event_date<=UTC_DATE()", $fighter_id ) );
+		$latest = is_string( $latest ) && '' !== $latest ? $latest : null;
+		$stored = ( new ProfileStore() )->for_fighter( $fighter_id );
+		foreach ( (array) ( $stored['profile']['fight_history'] ?? array() ) as $fight ) {
+			if ( 'mma' !== ( $fight['discipline'] ?? '' ) || ! empty( $fight['is_amateur'] ) || ! empty( $fight['is_upcoming'] ) || ! in_array( (string) ( $fight['result'] ?? '' ), array( 'win','loss','draw','no_contest' ), true ) ) { continue; }
+			$date = (string) ( $fight['fight_date'] ?? $fight['event_date'] ?? '' );
+			if ( preg_match( '/^\d{4}-\d{2}-\d{2}$/D', $date ) && $date <= $today && ( null === $latest || $date > $latest ) ) { $latest = $date; }
+		}
+		// Only a fighter the site knows something about can be called inactive.
+		return $latest;
+	}
 	private function identity_conflict( int $fighter_id ): bool {
 		global $wpdb; $table = Schema::table_names()['fighter_sources'];
 		$count = $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(DISTINCT other.fighter_id) FROM $table mine JOIN $table other ON other.source_type=mine.source_type AND other.fighter_id<>mine.fighter_id AND ((mine.source_fighter_id IS NOT NULL AND mine.source_fighter_id<>'' AND other.source_fighter_id=mine.source_fighter_id) OR (mine.source_url IS NOT NULL AND mine.source_url<>'' AND other.source_url=mine.source_url)) WHERE mine.fighter_id=%d", $fighter_id ) );
@@ -275,6 +363,10 @@ final class RankingDispositionService {
 	}
 	private function loss_limit( int $wins, array $limits ): ?int { krsort($limits,SORT_NUMERIC); foreach ( $limits as $minimum => $maximum ) { if ( $wins >= (int) $minimum ) { return (int) $maximum; } } return null; }
 	private function permanent_status( array $reasons ): string { if ( in_array( 'confirmed_ufc_signing', $reasons, true ) ) { return 'ineligible_ufc'; } if ( array_filter( $reasons, static fn( $r ) => str_starts_with( $r, 'age_over_' ) ) ) { return 'ineligible_age'; } return 'ineligible_too_many_fights'; }
-	private function temporary_status( array $reasons ): string { return in_array( 'loss_limit', $reasons, true ) ? 'ineligible_loss_limit' : 'ineligible_inactive'; }
+	private function temporary_status( array $reasons ): string {
+		if ( in_array( 'loss_limit', $reasons, true ) ) { return 'ineligible_loss_limit'; }
+		if ( array_filter( $reasons, static fn( $r ) => str_starts_with( $r, 'pro_fights_over_' ) ) ) { return 'ineligible_too_many_fights'; }
+		return 'ineligible_inactive';
+	}
 	private function audit_state( array $fighter ): array { return array_intersect_key( $fighter, array_flip( array( 'status','is_public','is_rankable','rankability_status','tracking_mode','tracking_reason','tracking_source','tracking_revision' ) ) ); }
 }

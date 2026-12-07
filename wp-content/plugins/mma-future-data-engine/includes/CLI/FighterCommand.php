@@ -40,7 +40,8 @@ final class FighterCommand {
 	/**
 	 * Inspect or continue the resumable existing-fighter ranking disposition pass.
 	 * Use --apply only after reviewing the preceding dry run; --reset deliberately
-	 * starts a completed pass again.
+	 * starts a completed pass again. --all without --apply prints totals for every
+	 * fighter (outcome and reason counts with examples) and changes nothing.
 	 */
 	public function ranking_disposition( array $args, array $assoc_args ): void {
 		$apply = isset( $assoc_args['apply'] );
@@ -49,12 +50,39 @@ final class FighterCommand {
 		}
 		$service = new \MMAF\DataEngine\Services\RankingDispositionService();
 		$limit = (int) ( $assoc_args['limit'] ?? 100 );
+		if ( ! $apply && isset( $assoc_args['all'] ) ) {
+			\WP_CLI::line( wp_json_encode( $service->preview_all(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) );
+			return;
+		}
 		$result = $service->backfill_step( get_current_user_id(), $limit, $apply, isset( $assoc_args['reset'] ) );
 		if ( $apply && isset( $assoc_args['all'] ) ) {
 			while ( empty( $result['completed'] ) ) { $result = $service->backfill_step( get_current_user_id(), $limit, true, false ); }
 		}
 		\WP_CLI::line( wp_json_encode( $result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) );
 		if ( $apply && ! empty( $result['completed'] ) ) { \WP_CLI::success( 'Ranking disposition backfill completed.' ); }
+	}
+	/**
+	 * Find fighters with bouts in other sports in the stored profiles and open their admin review.
+	 *
+	 * Without --apply it only reports: how many have such bouts, by sport, how many another rule
+	 * already excludes and how many would wait for the admin. A kept or removed fighter is never
+	 * reopened.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--apply]
+	 * : Open the reviews (local/dev/staging only).
+	 *
+	 * @subcommand other-sports-scan
+	 */
+	public function other_sports_scan( array $args, array $assoc_args ): void {
+		$apply = isset( $assoc_args['apply'] );
+		if ( $apply && ! in_array( wp_get_environment_type(), array( 'local','development','staging' ), true ) ) {
+			\WP_CLI::error( 'The other-sports scan is limited to local/dev/staging.' );
+		}
+		$result = \MMAF\DataEngine\Services\OtherSports::scan( $apply, get_current_user_id() );
+		\WP_CLI::line( wp_json_encode( $result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) );
+		if ( $apply ) { \WP_CLI::success( sprintf( 'Opened %d other-sports reviews.', (int) $result['counts']['opened'] ) ); }
 	}
 	/**
 	 * Export the fighters whose gender only the Tapology profile can settle.

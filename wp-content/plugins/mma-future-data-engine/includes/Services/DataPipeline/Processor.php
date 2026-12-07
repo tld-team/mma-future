@@ -252,6 +252,8 @@ final class Processor {
         if (!$saved) { return ['review'=>true,'reason'=>'No unambiguous successful stored source profile is available. Existing canonical data is retained.']; }
         $raw=$saved['profile']; $raw['scraped_at']=$saved['source_fetched_at'];
         (new \MMAF\DataEngine\Services\Scoring\CareerRecords())->observe($id,$raw,$saved['content_hash'],$actor);
+        // Profiles stored before the other-sports review existed are flagged when they are prepared.
+        \MMAF\DataEngine\Services\OtherSports::observe($id,$raw);
         $fields=(new FighterProfileEnrichmentApplyService())->apply_all_safe_json_string(wp_json_encode(['schema_version'=>'tapology_fighter_profiles_v0_1','source'=>'tapology','profiles'=>[$raw],'profiles_total'=>1]),'Stored source profile',$actor,true);
         if (!empty($fields['summary']['profiles_failed'])) { throw new \RuntimeException('Saved source facts could not be applied.'); }
         $coverage=$wpdb->get_row($wpdb->prepare("SELECT * FROM {$t['fighter_career_coverage']} WHERE fighter_id=%d",$id),ARRAY_A);

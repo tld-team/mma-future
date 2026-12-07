@@ -9,6 +9,7 @@ use MMAF\DataEngine\Repositories\FighterRepository;
 use MMAF\DataEngine\Services\DataPipeline\ProfileStore;
 use MMAF\DataEngine\Services\DataPipeline\Schema as PipelineSchema;
 use MMAF\DataEngine\Services\RankingDispositionService;
+use MMAF\DataEngine\Services\{EligibilityService,OtherSports};
 use MMAF\DataEngine\Services\RegularImport\{Transaction,WriteGuard};
 
 function disposition_expect( bool $condition, string $message ): void {
@@ -84,6 +85,65 @@ try {
 	disposition_expect( RankingDispositionService::PERMANENT === $basic_decision['outcome'] && $service->can_publish_basic_profile( $repo->find( $basic['fighter_id'] ), $basic_decision ), 'a verified professional appearance permits a basic public profile without an accepted aggregate' );
 	$service->apply( $basic['fighter_id'], 1, $reference, false );
 	disposition_expect( 1 === (int) $repo->find( $basic['fighter_id'] )['is_public'] && 0 === (int) $repo->find( $basic['fighter_id'] )['is_rankable'], 'basic publication never restores ranking permission' );
+
+	// Waiting for a confirmed record or a date of birth never hides a rule that already excludes.
+	$unverified = array( 'career_record_evidence' => array( 'scope' => 'professional_mma', 'verified' => false ) );
+	$no_dob_losses = fixture_fighter( 948880013, 'Disposition No DoB Losses', array( 'date_of_birth' => null, 'birth_year' => null ) );
+	( new ProfileStore() )->put( fixture_profile( $no_dob_losses, array(), array( 'wins' => 8, 'losses' => 11, 'draws' => 0, 'no_contests' => 0 ), $unverified ), 'tapology_fighter_profiles_v0_1' );
+	$no_dob_losses_decision = $service->classify( $repo->find( $no_dob_losses['fighter_id'] ), $reference );
+	disposition_expect( RankingDispositionService::TEMPORARY === $no_dob_losses_decision['outcome'] && in_array( 'loss_limit', $no_dob_losses_decision['reasons'], true ) && 'unverified_source_record' === ( $no_dob_losses_decision['evidence']['record_source'] ?? null ), 'an unconfirmed 8–11 record excludes without a date of birth' );
+	$service->apply( $no_dob_losses['fighter_id'], 1, $reference, false );
+	$stored = $repo->find( $no_dob_losses['fighter_id'] );
+	disposition_expect( 'paused' === $stored['tracking_mode'] && 'ineligible_loss_limit' === $stored['rankability_status'], 'the unconfirmed exclusion is temporary (paused), never permanent' );
+
+	$no_dob_ok = fixture_fighter( 948880014, 'Disposition No DoB Clean', array( 'date_of_birth' => null, 'birth_year' => null ) );
+	( new ProfileStore() )->put( fixture_profile( $no_dob_ok, array( fixture_fight( 948880015, $basic_opponent, 'win' ) ), array( 'wins' => 6, 'losses' => 1, 'draws' => 0, 'no_contests' => 0 ), $unverified ), 'tapology_fighter_profiles_v0_1' );
+	$no_dob_ok_decision = $service->classify( $repo->find( $no_dob_ok['fighter_id'] ), $reference );
+	disposition_expect( RankingDispositionService::UNRESOLVED === $no_dob_ok_decision['outcome'] && 'age_unresolved' === ( $no_dob_ok_decision['reasons'][0] ?? null ), 'a fighter that passes every other rule waits with "missing date of birth" first' );
+
+	$many = fixture_fighter( 948880016, 'Disposition Unconfirmed Many Bouts', array( 'date_of_birth' => '1999-01-01' ) );
+	( new ProfileStore() )->put( fixture_profile( $many, array(), array( 'wins' => 31, 'losses' => 0, 'draws' => 0, 'no_contests' => 0 ), $unverified ), 'tapology_fighter_profiles_v0_1' );
+	$many_decision = $service->classify( $repo->find( $many['fighter_id'] ), $reference );
+	disposition_expect( RankingDispositionService::TEMPORARY === $many_decision['outcome'] && in_array( 'pro_fights_over_30_unconfirmed', $many_decision['reasons'], true ), 'an unconfirmed record over 30 bouts excludes temporarily' );
+	$service->apply( $many['fighter_id'], 1, $reference, false );
+	disposition_expect( 'ineligible_too_many_fights' === $repo->find( $many['fighter_id'] )['rankability_status'], 'the unconfirmed bout-count exclusion keeps its own status' );
+
+	$idle = fixture_fighter( 948880017, 'Disposition Unconfirmed Inactive', array( 'date_of_birth' => null, 'birth_year' => null ) );
+	( new ProfileStore() )->put( fixture_profile( $idle, array( fixture_fight( 948880018, $basic_opponent, 'win', array( 'fight_date' => '2024-01-06' ) ) ), array( 'wins' => 3, 'losses' => 0, 'draws' => 0, 'no_contests' => 0 ), $unverified ), 'tapology_fighter_profiles_v0_1' );
+	$idle_decision = $service->classify( $repo->find( $idle['fighter_id'] ), $reference );
+	disposition_expect( RankingDispositionService::TEMPORARY === $idle_decision['outcome'] && in_array( 'inactive_24_months', $idle_decision['reasons'], true ) && 'latest_known_fight' === ( $idle_decision['evidence']['last_fight']['source'] ?? null ), 'the latest known fight proves inactivity without a confirmed record' );
+
+	// Bouts in other sports: the admin decides once, and the decision is remembered.
+	$boxing_profile = static function( array $fighter, int $source, string $scraped_at ) use ( $basic_opponent ): array {
+		$profile = fixture_profile( $fighter, array(
+			fixture_fight( $source, $basic_opponent, 'win', array( 'fight_date' => '2026-10-05' ) ),
+			fixture_fight( $source + 1, $basic_opponent, 'loss', array( 'fight_date' => '2025-03-01', 'discipline' => 'other', 'source_sport' => 'boxing', 'is_professional' => false ) ),
+		), array( 'wins' => 1, 'losses' => 0, 'draws' => 0, 'no_contests' => 0 ), array( 'scraped_at' => $scraped_at ) );
+		$profile['career_history_evidence']['complete'] = true;
+		return $profile;
+	};
+	$keep = fixture_fighter( 948880019, 'Disposition Boxing Keep', array( 'date_of_birth' => '1999-01-01' ) );
+	( new ProfileStore() )->put( $boxing_profile( $keep, 948880020, '2026-11-01T10:00:00Z' ), 'tapology_fighter_profiles_v0_1' );
+	disposition_expect( 'open' === OtherSports::state( $keep['fighter_id'] ), 'a stored profile with a boxing bout opens the other-sports review' );
+	$keep_decision = $service->classify( $repo->find( $keep['fighter_id'] ), $reference );
+	disposition_expect( RankingDispositionService::UNRESOLVED === $keep_decision['outcome'] && array( OtherSports::REVIEW_REASON ) === $keep_decision['reasons'], 'an otherwise rankable fighter waits for the admin only because of other sports' );
+	$keep_eligibility = ( new EligibilityService() )->evaluate( $repo->find( $keep['fighter_id'] ), array( 'wins' => 1, 'losses' => 0 ), $reference );
+	disposition_expect( in_array( OtherSports::REVIEW_REASON, $keep_eligibility['reasons'], true ), 'while the review is open the fighter is not on the ranking' );
+	disposition_expect( 1 === OtherSports::keep( array( $keep['fighter_id'] ), 1 ) && 'kept' === OtherSports::state( $keep['fighter_id'] ), 'keep records the decision' );
+	( new ProfileStore() )->put( $boxing_profile( $keep, 948880022, '2026-11-03T10:00:00Z' ), 'tapology_fighter_profiles_v0_1' );
+	disposition_expect( 'kept' === OtherSports::state( $keep['fighter_id'] ) && ! in_array( OtherSports::REVIEW_REASON, $service->classify( $repo->find( $keep['fighter_id'] ), $reference )['reasons'], true ), 'a kept fighter is never asked again, even after a newer profile with another boxing bout' );
+
+	$remove = fixture_fighter( 948880024, 'Disposition Boxing Remove', array( 'date_of_birth' => '1999-01-01' ) );
+	( new ProfileStore() )->put( $boxing_profile( $remove, 948880025, '2026-11-01T10:00:00Z' ), 'tapology_fighter_profiles_v0_1' );
+	disposition_expect( 1 === OtherSports::remove( array( $remove['fighter_id'] ), 1 ), 'remove records the decision' );
+	$removed = $repo->find( $remove['fighter_id'] );
+	disposition_expect( 'opponent_only' === $removed['tracking_mode'] && OtherSports::RANKABILITY_STATUS === $removed['rankability_status'] && 0 === (int) $removed['is_rankable'], 'a removed fighter is opponent-only (never scraped again) and out of the ranking' );
+	( new ProfileStore() )->put( $boxing_profile( $remove, 948880027, '2026-11-03T10:00:00Z' ), 'tapology_fighter_profiles_v0_1' );
+	disposition_expect( 'removed' === OtherSports::state( $remove['fighter_id'] ), 'a removed fighter is recognised and never put back in review' );
+
+	$excluded = fixture_fighter( 948880029, 'Disposition Boxing Too Old', array( 'date_of_birth' => '1980-01-01' ) );
+	( new ProfileStore() )->put( $boxing_profile( $excluded, 948880030, '2026-11-01T10:00:00Z' ), 'tapology_fighter_profiles_v0_1' );
+	disposition_expect( RankingDispositionService::PERMANENT === $service->classify( $repo->find( $excluded['fighter_id'] ), $reference )['outcome'], 'a fighter another rule excludes is excluded without asking the admin' );
 } finally {
 	Transaction::rollback();
 	WriteGuard::$worker = false;

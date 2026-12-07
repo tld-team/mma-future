@@ -326,7 +326,9 @@ final class RankingCalculatorService {
 
 	private function score_hybrid_batch( array $fighters, string $reference_date, string $calculated_at, int $run_id ): array {
 		$ids = array_map( 'intval', array_column( $fighters, 'id' ) );
-		$records = ( new \MMAF\DataEngine\Services\Scoring\CareerRecords() )->for_fighters( $ids );
+		$career_records = new \MMAF\DataEngine\Services\Scoring\CareerRecords();
+		$records = $career_records->for_fighters( $ids );
+		$known_records = $career_records->known_for_fighters( $ids );
 		$histories = array();
 		foreach ( ( new \MMAF\DataEngine\Repositories\FighterStatsRepository() )->history_for_fighters( $ids ) as $row ) {
 			$histories[ (int) $row['fighter_id'] ][] = $row;
@@ -393,7 +395,8 @@ final class RankingCalculatorService {
 				$reference_date,
 				( $career['status'] ?? '' ) === 'accepted' ? $career['record'] : null,
 				true,
-				$this->version
+				$this->version,
+				$known_records[ $id ]['record'] ?? null
 			);
 			$hard = $this->hard_ineligibility( $evaluation );
 			$assessment['reasons'] = array_values( array_unique( array_merge( $assessment['reasons'], $evaluation['reasons'] ) ) );
@@ -493,7 +496,9 @@ final class RankingCalculatorService {
 
 	private function score_career_batch( array $fighters, string $reference_date, string $calculated_at, int $run_id ): array {
 		$ids = array_map( 'intval', array_column( $fighters, 'id' ) );
-		$records = ( new \MMAF\DataEngine\Services\Scoring\CareerRecords() )->for_fighters( $ids );
+		$career_records = new \MMAF\DataEngine\Services\Scoring\CareerRecords();
+		$records = $career_records->for_fighters( $ids );
+		$known_records = $career_records->known_for_fighters( $ids );
 		$histories = array();
 		foreach ( ( new \MMAF\DataEngine\Repositories\FighterStatsRepository() )->history_for_fighters( $ids ) as $row ) {
 			$histories[ (int) $row['fighter_id'] ][] = $row;
@@ -559,7 +564,8 @@ final class RankingCalculatorService {
 				$reference_date,
 				( $career['status'] ?? '' ) === 'accepted' ? $career['record'] : null,
 				true,
-				$this->version
+				$this->version,
+				$known_records[ $id ]['record'] ?? null
 			);
 			$hard = $this->hard_ineligibility( $evaluation );
 			$assessment['reasons'] = array_values( array_unique( array_merge( $assessment['reasons'], $evaluation['reasons'] ) ) );
