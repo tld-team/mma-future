@@ -13,7 +13,7 @@ require_once $base . 'Migrations/Schema.php';
 require_once $base . 'Repositories/RankingCurrentRepository.php';
 require_once $base . 'Repositories/RankingRunRepository.php';
 require_once $base . 'Services/AuditLogService.php';
-foreach ( array( 'FormulaV13', 'FormulaV14', 'FormulaV15', 'FormulaV16', 'FormulaV17', 'FormulaV18', 'FormulaV19', 'FormulaV20', 'FormulaRegistry' ) as $class ) {
+foreach ( array( 'FormulaV13', 'FormulaV14', 'FormulaV15', 'FormulaV16', 'FormulaV17', 'FormulaV18', 'FormulaV19', 'FormulaV20', 'FormulaV21', 'FormulaRegistry' ) as $class ) {
 	require_once $base . 'Services/Formula/' . $class . '.php';
 }
 require_once $base . 'Services/TrackingService.php';
@@ -27,6 +27,7 @@ use MMAF\DataEngine\Services\Formula\FormulaRegistry;
 use MMAF\DataEngine\Services\Formula\FormulaV18;
 use MMAF\DataEngine\Services\Formula\FormulaV19;
 use MMAF\DataEngine\Services\Formula\FormulaV20;
+use MMAF\DataEngine\Services\Formula\FormulaV21;
 use MMAF\DataEngine\Services\RankingCalculatorService;
 use MMAF\DataEngine\Services\Scoring\OpponentImpact;
 use MMAF\DataEngine\Services\Scoring\ScoreComponents;
@@ -77,8 +78,8 @@ $check( 'v20_loss_penalty_unchanged', $v19f->loss_quality_penalty_points( -12 ),
 $check( 'v20_finish_unchanged', 0.25, $v20f->finish_points( 'win', 'ko_tko' ) );
 
 // Registry.
-$check( 'current_version', 'v2.0', FormulaRegistry::current_version() );
-$check( 'current_config', FormulaV20::config(), FormulaRegistry::current_config() );
+$check( 'current_version', 'v2.1', FormulaRegistry::current_version() );
+$check( 'current_config', FormulaV21::config(), FormulaRegistry::current_config() );
 $check( 'config_for_v20', FormulaV20::config(), FormulaRegistry::config_for_version( 'v2.0' ) );
 $check( 'config_for_v19', FormulaV19::config(), FormulaRegistry::config_for_version( 'v1.9' ) );
 $check( 'activation_supported', true, in_array( 'v2.0', FormulaRegistry::activation_supported_versions(), true ) );

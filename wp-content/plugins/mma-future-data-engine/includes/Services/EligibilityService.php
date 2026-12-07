@@ -14,7 +14,11 @@ final class EligibilityService {
 		$this->formula_version = $formula_version;
 	}
 
-	public function evaluate( array $fighter, ?array $stats, string $reference_date, ?array $career_record=null, bool $career_scope=false, ?string $formula_version=null ): array {
+	/**
+	 * $known_record: the latest record the source stated when no record is accepted yet
+	 * (CareerRecords::known_for_fighters). It only excludes (loss limit, too many fights), never admits.
+	 */
+	public function evaluate( array $fighter, ?array $stats, string $reference_date, ?array $career_record=null, bool $career_scope=false, ?string $formula_version=null, ?array $known_record=null ): array {
 		$reasons  = array();
 		$warnings = array();
 		$gates    = array();
@@ -150,11 +154,27 @@ final class EligibilityService {
 			array( 'in_ufc' => $in_ufc )
 		);
 
+		// Set by the calculator from OtherSports::states() for the whole batch.
+		$this->gate(
+			$gates,
+			'other_sports_review',
+			empty( $fighter['other_sports_review_open'] ),
+			'other_sports_review_required', // OtherSports::REVIEW_REASON
+			$reasons
+		);
+
 		$career_stats=$career_scope?$career_record:$stats;
 		$wins             = (int) ($career_stats['wins']??0);
 		$losses           = (int) ($career_stats['losses']??0);
 		$pro_fights_count = (int) ($career_stats['pro_fights_count']??($stats['pro_fights_count']??0));
 		$scoring_bouts_count = (int)($stats['wins']??0)+(int)($stats['losses']??0);
+		// Unconfirmed source record: used only for the exclusion gates below.
+		$limit_wins=$wins;$limit_losses=$losses;$record_source=null;
+		if ( $career_scope && null === $career_record && $known_record ) {
+			$limit_wins=(int)($known_record['wins']??0);$limit_losses=(int)($known_record['losses']??0);
+			$pro_fights_count=max($pro_fights_count,(int)($known_record['pro_fights_count']??0));
+			$record_source='unverified_source_record';
+		}
 
 		if ( ! is_array( $stats ) ) {
 			$warnings[] = 'missing_stats_row';
@@ -169,6 +189,7 @@ final class EligibilityService {
 			array(
 				'pro_fights_count' => $pro_fights_count,
 				'max'              => (int) $rules['max_pro_fights_count'],
+				'record_source'    => $record_source,
 			)
 		);
 
@@ -199,8 +220,8 @@ final class EligibilityService {
 			);
 		}
 
-		$loss_limit = $this->loss_limit( $wins, (array) ( $rules['loss_limit_by_wins'] ?? array() ) );
-		$passes_loss_limit = null === $loss_limit || $losses <= $loss_limit;
+		$loss_limit = $this->loss_limit( $limit_wins, (array) ( $rules['loss_limit_by_wins'] ?? array() ) );
+		$passes_loss_limit = null === $loss_limit || $limit_losses <= $loss_limit;
 		$this->gate(
 			$gates,
 			'loss_limit',
@@ -208,9 +229,10 @@ final class EligibilityService {
 			'ineligible_loss_limit',
 			$reasons,
 			array(
-				'wins'           => $wins,
-				'losses'         => $losses,
+				'wins'           => $limit_wins,
+				'losses'         => $limit_losses,
 				'allowed_losses' => $loss_limit,
+				'record_source'  => $record_source,
 			)
 		);
 
@@ -230,8 +252,9 @@ final class EligibilityService {
 			'age_source'        => $age_info['method'],
 			'inactivity_months' => $inactivity_months,
 			'loss_limit'        => array(
-				'wins'           => $wins,
-				'losses'         => $losses,
+				'wins'           => $limit_wins,
+				'losses'         => $limit_losses,
+				'record_source'  => $record_source,
 				'allowed_losses' => $loss_limit,
 				'passes'         => $passes_loss_limit,
 			),

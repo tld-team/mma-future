@@ -208,7 +208,7 @@ final class CareerHistory {
 		if ( ! $source_id && ( ! $event || ! $opponent ) ) { return array( 'category' => 'review', 'reason' => 'Without a bout ID, both canonical participants and event must already be confirmed.' ); }
 		// Explicit source record flags affect counting, independently of history display.
 		$record_ineligible = array_key_exists( 'record_eligible', $row ) && false === $row['record_eligible'];
-		if ( $record_ineligible && 'source_profile_record_ineligible_mma' !== ( $row['record_eligibility_evidence'] ?? '' ) ) { return array( 'category' => 'review', 'reason' => 'Record exclusion needs explicit source evidence.' ); }
+		if ( $record_ineligible && ! in_array( $row['record_eligibility_evidence'] ?? '', array( 'source_profile_record_ineligible_mma', 'source_profile_modified_rules_mma' ), true ) ) { return array( 'category' => 'review', 'reason' => 'Record exclusion needs explicit source evidence.' ); }
 		$target_status = $record_ineligible || ( $existing && 'excluded_record_ineligible' === $existing['status'] ) ? 'excluded_record_ineligible' : 'valid';
 		$placeholder_event_id = 0;
 		if ( $existing && ! $profile_only_event ) {

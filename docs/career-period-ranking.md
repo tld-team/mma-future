@@ -117,10 +117,14 @@ unresolved identities, missing bouts and aggregate mismatches remain blockers.
 
 A `main` assessment requires versioned whole-career evidence, complete loading,
 row-level professional MMA scope, reciprocal canonical participants/results,
-component-equal aggregate totals, source profile evidence no older than
-`FormulaV18::MAX_VERIFICATION_AGE_DAYS` (30 days) at the frozen calculation time,
-and the existing eligibility rules. The preserved v1.6/v1.7 engines keep their
-seven-day window. An
+component-equal aggregate totals, source profile evidence that covers every
+professional result the site knows, and the existing eligibility rules.
+From Formula v2.1 a verified career stays current until the site knows a
+professional result missing from the stored profile
+(`known_result_not_covered_refresh_required`); that result arrives with the
+regular event scrape, which fetches the fighter's profile with it. v1.8–v2.0
+runs keep their 30-day limit (`FormulaV18::MAX_VERIFICATION_AGE_DAYS`) and
+replay unchanged; the preserved v1.6/v1.7 engines keep their seven-day window. An
 incomplete assessment is `provisional`: `score`, `raw_score` and `total_score`
 are null, while `known_points` may display a clearly provisional neutral sum.
 The frozen assessment contract v2 stores accepted career bouts, aggregate,
@@ -173,6 +177,23 @@ A main v1.7 position requires:
 - verified opponent pre-fight W/L values for every recent W/L result; a stored differential alone is not evidence and a contradictory differential is a review conflict;
 - a known method for every recent win;
 - at least one career win or loss and all existing age, career-fight-count, loss-limit, UFC, tracking, rankability and publication rules.
+
+### Exclusion before manual work (December 2026)
+
+Every rule that can exclude a fighter is checked before anybody is asked for data:
+
+- **Record not accepted yet.** The latest record the source stated (`CareerRecords::known_for_fighters()`, status `review` included) still applies the loss limit and the 30-bout limit; the bout count also takes the site's own results when they are higher. Such an exclusion is temporary (`paused`, `ineligible_loss_limit` / `ineligible_too_many_fights`, evidence `record_source: unverified_source_record`) and is re-checked with the next fight. The calculation uses the same record for the same two gates (`EligibilityService::evaluate(..., $known_record)`), so an unconfirmed 1–2 is `ineligible` instead of counting as 0–0. It never admits anybody.
+- **Last fight not verified.** The 24-month inactivity rule uses the latest fight known anywhere (site results or the stored profile).
+- **Date of birth missing.** Only after all of the above: `age_unresolved` is the first reason, so Fighters → *Fali samo DoB* (ordered by points in the active run) lists exactly the fighters that a date of birth could bring to the ranking.
+
+### Bouts in other sports
+
+The client decides about fighters with completed bouts in boxing, kickboxing, muay thai, grappling, wrestling, bare knuckle and other non-MMA sports (amateur and modified-rules MMA are MMA). `OtherSports` keeps one review item per fighter (`other_sports_review:fighter:<id>`), opened when a stored profile shows such bouts. The fighter is asked about only when nothing else excludes them; while the review is open they are not on the ranking (`other_sports_review_required`, provisional). Fighters → *Drugi sportovi* or the fighter page:
+
+- **Zadrži** — normal candidate from now on; never asked again, even after another bout in another sport.
+- **Ukloni** — opponent-only (`ineligible_other_sports`), never scraped or put in review again.
+
+Existing profiles: `wp mmaf fighter other-sports-scan` (report) and `--apply`.
 
 An unknown method on a recent loss does not block the result. A fighter with no recent fight may rank when the source positively confirms the empty period and supplies a last professional fight date for the 24-month activity rule. `sample_size` continues to mean recent W/L scoring rows and may therefore be zero.
 

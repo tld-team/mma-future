@@ -15,7 +15,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  * component ranges from −2 to +10 instead of up to +10 per win. Each loss keeps
  * its own loss-quality penalty.
  */
-final class FormulaV20 extends FormulaV19 {
+class FormulaV20 extends FormulaV19 {
 	public const VERSION = 'v2.0';
 
 	public static function config(): array {

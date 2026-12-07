@@ -60,13 +60,15 @@ final class ProfileStore {
                 $data+=['last_attempt_at'=>$attempt,'last_attempt_status'=>$attemptStatus,'last_error'=>$attemptStatus==='success'?null:substr(sanitize_text_field($lastAttempt['error_reason']??$profile['error_reason']??'Source profile unavailable.'),0,255)];
             }
             $replace=$success && (!$old || !$old['payload_json'] || ($observed && (!$old['source_fetched_at'] || $observed>$old['source_fetched_at'])));
-            $status=$success?'unchanged':'retained_previous';$completed=false;
+            $status=$success?'unchanged':'retained_previous';$completed=false;$reread=false;
             if ($old && $success && $old['payload_json'] && $observed && $observed===$old['source_fetched_at'] && !hash_equals($old['content_hash'],$hash)) {
                 // Gender evidence read later from the same capture completes the stored profile; any other difference stays ambiguous.
-                if (!self::adds_only_gender_evidence($content,(string)$old['content_hash'],(string)$old['payload_json'])) {
+                // A newer parser revision of the same capture (reread-stored-profiles) also replaces it.
+                $gender=self::adds_only_gender_evidence($content,(string)$old['content_hash'],(string)$old['payload_json']);
+                if (!$gender && !self::rereads_same_capture($content,(string)$old['payload_json'])) {
                     return ['status'=>'review','reason'=>self::SAME_TIMESTAMP_REASON,'fighter_id'=>$fighter];
                 }
-                $replace=true;$completed=true;
+                $replace=true;$completed=$gender;$reread=!$gender;
             }
             if ($replace) { $data+=['payload_json'=>$payload,'content_hash'=>$hash,'source_fetched_at'=>$observed,'import_job_id'=>$job?:null]; $status=(!$old || !$old['payload_json'])?'created':(hash_equals($old['content_hash'],$hash)?'unchanged':'updated'); }
             elseif ($success && $old && $old['source_fetched_at'] && (!$observed || $observed<$old['source_fetched_at'])) { $status='older_ignored'; }
@@ -75,9 +77,9 @@ final class ProfileStore {
                 if($changed){$changed['updated_at']=$now;Repository::check($wpdb->update($table,$changed,['id'=>$old['id']]));}
             }
             else { $data+=['created_at'=>$now,'last_attempt_status'=>(string)($profile['status']??'unknown')]; Repository::check($wpdb->insert($table,$data)); }
-            if($fighter && $replace){(new \MMAF\DataEngine\Services\Scoring\CareerRecords())->observe($fighter,$profile,$hash);}
+            if($fighter && $replace){(new \MMAF\DataEngine\Services\Scoring\CareerRecords())->observe($fighter,$profile,$hash);\MMAF\DataEngine\Services\OtherSports::observe((int)$fighter,$profile);}
             if($fighter && (!$old || !empty($changed))){\MMAF\DataEngine\Services\Operations\Readiness::invalidate($fighter);}
-            return ['status'=>$status,'fighter_id'=>$fighter,'source_fighter_id'=>$key,'has_success'=>$replace || !empty($old['payload_json']),'hash'=>$replace?$hash:($old['content_hash']??null),'gender_evidence_added'=>$completed];
+            return ['status'=>$status,'fighter_id'=>$fighter,'source_fighter_id'=>$key,'has_success'=>$replace || !empty($old['payload_json']),'hash'=>$replace?$hash:($old['content_hash']??null),'gender_evidence_added'=>$completed,'parser_reread'=>$reread];
         });
     }
     /** True when $content is exactly the stored profile plus the gender fields of its summary. */
@@ -88,6 +90,20 @@ final class ProfileStore {
         unset($content['profile_summary']['gender'],$content['profile_summary']['gender_evidence']);
         $encoded=wp_json_encode(self::stable($content));
         return $encoded!==false && hash_equals($stored_hash,hash('sha256',$encoded));
+    }
+    /** Parser revision of a profile; profiles from before revisions existed are revision 1. */
+    public static function parser_revision(array $profile): int {
+        $value=$profile['parser_revision']??1;
+        return is_int($value) && $value>0 ? $value : 1;
+    }
+    /**
+     * True when $content is the stored capture read again by a newer scraper parser revision
+     * (reread-stored-profiles): same source, same observation time, a better reading of the same page.
+     */
+    public static function rereads_same_capture(array $content,string $stored_payload): bool {
+        $stored=json_decode($stored_payload,true);
+        if (!is_array($stored) || ($content['parser_version']??'')!=='profile_dom_v4' || ($content['source_fighter_id']??null)!==($stored['source_fighter_id']??null)) { return false; }
+        return self::parser_revision($content)>self::parser_revision($stored);
     }
     private function resolve(array $identity): int {
         global $wpdb; $t=Canonical::table_names();

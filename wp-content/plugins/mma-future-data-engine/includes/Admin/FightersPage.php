@@ -291,6 +291,12 @@ final class FightersPage {
 
         try {
 			$tracking_actions=['tracking_pause'=>TrackingService::PAUSED,'tracking_opponent_only'=>TrackingService::OPPONENT_ONLY,'tracking_restore'=>TrackingService::NORMAL];
+			if(in_array($bulk_action,['other_sports_keep','other_sports_remove'],true)){
+				if(($_POST['selection_mode']??'')==='filtered'){throw new \InvalidArgumentException('Other-sports decisions require an explicit reviewed selection on this page.');}
+				$done=$bulk_action==='other_sports_keep'?\MMAF\DataEngine\Services\OtherSports::keep($fighter_ids,get_current_user_id()):\MMAF\DataEngine\Services\OtherSports::remove($fighter_ids,get_current_user_id());
+				$back=isset($_POST['return_fighter_id'])?['action'=>'edit','fighter_id'=>absint($_POST['return_fighter_id'])]:['reason'=>'other_sports_review_required','sort'=>'score'];
+				wp_safe_redirect(self::page_url($back+['mmaf_notice'=>sprintf($bulk_action==='other_sports_keep'?'Zadržano: %d (ostali nisu čekali odluku).':'Uklonjeno: %d (ostali nisu čekali odluku).',$done)]));exit;
+			}
 			if(isset($tracking_actions[$bulk_action])){
 				if(($_POST['selection_mode']??'')==='filtered'){throw new \InvalidArgumentException('Tracking decisions require an explicit reviewed selection on this page.');}
 				$result=(new TrackingService())->set_mode($fighter_ids,$tracking_actions[$bulk_action],sanitize_text_field(wp_unslash($_POST['tracking_reason']??'')),esc_url_raw(wp_unslash($_POST['tracking_evidence_url']??'')),'admin',get_current_user_id());
@@ -324,7 +330,7 @@ final class FightersPage {
         $query_filters = array_merge(['s' => $search], self::filter_query_args($filters));
         $latest = \MMAF\DataEngine\Services\Operations\Membership::latest();
         $filter_options = self::filter_options();
-        $views = ['All fighters' => [], 'Ranking candidates' => ['review_scope' => 'candidates'], 'Čeka odobrenje' => ['review_scope' => 'awaiting_approval'], 'Data issues / conflicts' => ['review_scope' => 'data_issues'], 'Outside ranking' => ['review_scope' => 'outside_ranking'], 'Paused' => ['tracking_mode' => 'paused'], 'Opponent only' => ['tracking_mode' => 'opponent_only'], 'Needs review' => ['preparation' => 'review'], 'Ready for preparation' => ['preparation' => 'ready'], 'Preparing' => ['preparation' => 'preparing'], 'Failed' => ['preparation' => 'failed'], 'Public' => ['public_state' => 'public'], 'Ranking approved' => ['rankable_state' => 'rankable']];
+        $views = ['All fighters' => [], 'Ranking candidates' => ['review_scope' => 'candidates'], 'Čeka odobrenje' => ['review_scope' => 'awaiting_approval'], 'Data issues / conflicts' => ['review_scope' => 'data_issues'], 'Outside ranking' => ['review_scope' => 'outside_ranking'], 'Paused' => ['tracking_mode' => 'paused'], 'Opponent only' => ['tracking_mode' => 'opponent_only'], 'Needs review' => ['preparation' => 'review'], 'Fali samo DoB' => ['reason' => 'age_unresolved', 'sort' => 'score'], 'Drugi sportovi' => ['reason' => 'other_sports_review_required', 'sort' => 'score'], 'Ready for preparation' => ['preparation' => 'ready'], 'Preparing' => ['preparation' => 'preparing'], 'Failed' => ['preparation' => 'failed'], 'Public' => ['public_state' => 'public'], 'Ranking approved' => ['rankable_state' => 'rankable']];
         if ($latest > 0) { $views = array_slice($views, 0, 1, true) + ['Latest import' => ['import_job' => (string) $latest]] + array_slice($views, 1, null, true); }
         ?>
         <p class="mmaf-page-intro">Pronađi borca, proveri pripremu i prepreke, pa otvori pregled operacije za izabrani skup. <a href="<?php echo esc_url(admin_url('admin.php?page=mmaf-operations')); ?>">Operations and results</a></p>
@@ -352,7 +358,7 @@ final class FightersPage {
             <div class="mmaf-filter-footer">
                 <p class="description">Filteri su za pronalaženje kandidata. Konačna provera se ponavlja pre odobravanja.</p>
                 <div class="mmaf-display-options">
-                    <?php self::filter_select('sort', 'Order', (string) ($filters['sort'] ?? ''), ['newest' => 'Newest imported first'], 'Default order'); self::render_per_page_select($per_page); ?>
+                    <?php self::filter_select('sort', 'Order', (string) ($filters['sort'] ?? ''), ['newest' => 'Newest imported first', 'score' => 'Highest points first (active ranking run)'], 'Default order'); self::render_per_page_select($per_page); ?>
                 </div>
             </div>
             <?php self::render_active_filters($query_filters, $per_page, $filter_options); ?>
@@ -391,10 +397,11 @@ final class FightersPage {
                         // Explain the common states instead of listing checks that are only their consequence.
                         $never_fetched = ($live['reason'] ?? '') === 'stored_profile_missing' && empty($meta['last_attempt_at']);
                         $not_loaded = !$never_fetched && $live['state'] === 'ready' && empty($meta['identity_conflict']) && empty($meta['coverage_status']) && (int)($meta['successful_profile_count'] ?? 0) === 1 && ($meta['preparation_status'] ?? '') !== 'completed';
-                        $profile_stale = !empty($meta['source_fetched_at']) && strtotime((string)$meta['source_fetched_at'].' UTC') < time() - 30 * DAY_IN_SECONDS;
+                        $max_age = \MMAF\DataEngine\Services\Formula\FormulaRegistry::verification_max_days();
+                        $profile_stale = $max_age !== null && !empty($meta['source_fetched_at']) && strtotime((string)$meta['source_fetched_at'].' UTC') < time() - $max_age * DAY_IN_SECONDS;
                         if ($never_fetched) { $attention = 'Profil nije skidan — poznat samo kao protivnik iz tuđe karijere'; }
                         elseif ($not_loaded) { $attention = 'Karijera još nije učitana iz sačuvanog profila'; }
-                        if ($profile_stale && !$never_fetched && $live['state'] !== 'excluded') { $attention .= ($attention ? ' · ' : '') . 'profil stariji od 30 dana (red za osvežavanje)'; }
+                        if ($profile_stale && !$never_fetched && $live['state'] !== 'excluded') { $attention .= ($attention ? ' · ' : '') . 'profil stariji od ' . $max_age . ' dana (red za osvežavanje)'; }
                         $import = $membership[$id] ?? 0;
                         $tone = in_array($state, ['Failed', 'Needs review'], true) ? 'warning' : (in_array($state, ['Prepared', 'Ready for preparation'], true) ? 'success' : 'neutral');
                         $career_summary = ($career['status'] ?? '') === 'accepted' ? self::record_summary((array)($career['record'] ?? [])) : 'Career record not confirmed';
@@ -527,6 +534,10 @@ final class FightersPage {
 						<option value="tracking_pause">Pause tracking</option>
 						<option value="tracking_opponent_only">Archive as opponent only</option>
 						<option value="tracking_restore">Return to normal tracking review</option>
+					</optgroup>
+					<optgroup label="Drugi sportovi (odluka se pamti)">
+						<option value="other_sports_keep">Zadrži u sistemu (više se ne pita)</option>
+						<option value="other_sports_remove">Ukloni (samo protivnik, više se ne skida)</option>
 					</optgroup>
                 </select>
 				<p><label>Tracking reason <input type="text" name="tracking_reason" placeholder="Required for tracking actions"></label> <label>Evidence URL <input type="url" name="tracking_evidence_url" placeholder="https://…"></label></p>
@@ -711,7 +722,7 @@ final class FightersPage {
             </details>
 			<?php submit_button( $is_edit ? __( 'Save facts and confirmations', 'mma-future-data-engine' ) : __( 'Create Fighter', 'mma-future-data-engine' ) ); ?>
 		</form>
-		<?php if($is_edit): self::render_tracking_actions($fighter); self::render_ufc_actions($fighter_id,(bool)$fighter['in_ufc']); self::render_single_operations($fighter_id); endif; ?>
+		<?php if($is_edit): self::render_tracking_actions($fighter); self::render_other_sports($fighter_id); self::render_ufc_actions($fighter_id,(bool)$fighter['in_ufc']); self::render_single_operations($fighter_id); endif; ?>
         <?php if($is_edit): \MMAF\DataEngine\Services\Scoring\Admin::render($fighter_id); endif; ?>
 		<?php
 	}
@@ -738,6 +749,32 @@ final class FightersPage {
 		</form><?php else: $signing=(new UfcSigningService())->signing($fighter_id); ?><p><strong><?php echo esc_html(UfcSigningService::label(UfcSigningService::status_for(['id'=>$fighter_id,'in_ufc'=>1]))); ?>.</strong> This fighter is no longer ranked by MMA Future.<?php if(!empty($signing['source_type'])): ?> Source: <?php echo esc_html($signing['source_type']); ?><?php endif; ?></p><?php if(!empty($signing['evidence_note'])): ?><p><?php echo esc_html($signing['evidence_note']); ?></p><?php endif; ?><?php if(!empty($signing['evidence_url'])): ?><p><a href="<?php echo esc_url($signing['evidence_url']); ?>" target="_blank" rel="noopener noreferrer">Open evidence</a></p><?php endif; ?>
 		<form method="post" action="<?php echo esc_url(self::page_url(['action'=>'edit','fighter_id'=>$fighter_id])); ?>" style="max-width:850px"><?php wp_nonce_field('mmaf_ufc_fighter_action','mmaf_ufc_nonce'); ?><input type="hidden" name="mmaf_action" value="ufc_correct"><input type="hidden" name="fighter_id" value="<?php echo (int)$fighter_id; ?>"><p><label>Correction reason<br><textarea class="large-text" rows="3" required name="correction_reason"></textarea></label></p><?php submit_button('Correct incorrect confirmation','secondary','submit',false); ?></form><?php endif; ?></section>
 	<?php }
+
+	private static function render_other_sports(int $fighter_id): void {
+		$state=\MMAF\DataEngine\Services\OtherSports::state($fighter_id);
+		if(null===$state){return;}
+		$details=\MMAF\DataEngine\Services\OtherSports::details($fighter_id);
+		echo '<section><h2>Drugi sportovi</h2>';
+		$labels=['open'=>'Čeka odluku admina. Dok čeka, borac nije na rang-listi.','kept'=>'Zadržan: mečevi u drugim sportovima su dozvoljeni, više se ne pita.','removed'=>'Uklonjen: samo protivnik, više se ne skida i ne vraća u pregled.','not_found'=>'Noviji profil više ne pokazuje mečeve u drugim sportovima.','closed'=>'Zatvoreno.'];
+		echo '<p><strong>'.esc_html($labels[$state]??$state).'</strong></p>';
+		if(!empty($details['bouts'])){
+			echo '<table class="widefat striped" style="max-width:850px"><thead><tr><th>Datum</th><th>Sport</th><th>Ishod</th><th>Događaj</th></tr></thead><tbody>';
+			foreach($details['bouts'] as $bout){
+				$event=esc_html((string)($bout['event']??''));
+				if(!empty($bout['bout_url'])){$event='<a href="'.esc_url($bout['bout_url']).'" target="_blank" rel="noopener noreferrer">'.$event.'</a>';}
+				echo '<tr><td>'.esc_html((string)($bout['date']??'')).'</td><td>'.esc_html((string)($bout['sport']??'')).(!empty($bout['amateur'])?' (amater)':'').'</td><td>'.esc_html((string)($bout['result']??'')).'</td><td>'.$event.'</td></tr>';
+			}
+			echo '</tbody></table>';
+		}
+		if('open'===$state){
+			foreach(['other_sports_keep'=>['Zadrži u sistemu','button-primary'],'other_sports_remove'=>['Ukloni (samo protivnik)','']] as $action=>[$label,$class]){
+				echo '<form method="post" style="display:inline-block;margin:8px 8px 0 0" action="'.esc_url(self::page_url(['action'=>'edit','fighter_id'=>$fighter_id])).'">';
+				wp_nonce_field('mmaf_fighter_bulk_action','mmaf_fighter_bulk_nonce');
+				echo '<input type="hidden" name="mmaf_action" value="bulk_readiness"><input type="hidden" name="bulk_action" value="'.esc_attr($action).'"><input type="hidden" name="fighter_ids[]" value="'.(int)$fighter_id.'"><input type="hidden" name="return_fighter_id" value="'.(int)$fighter_id.'"><button class="button '.esc_attr($class).'">'.esc_html($label).'</button></form>';
+			}
+		}
+		echo '</section>';
+	}
 
     private static function render_single_operations(int $id): void {
         echo '<section><h2>Approval and publication</h2><p>Operacije koriste sačuvane podatke. Prvo sačuvaj izmene, zatim pregledaj i potvrdi obuhvat.</p><p data-mmaf-unsaved-notice hidden role="status">Save changes first</p>';
@@ -1251,7 +1288,7 @@ final class FightersPage {
 			'rankable_state'     => $rankable_state,
 			'tracking_mode'      => $tracking_mode,
 			'readiness_issue'    => $readiness_issue,
-			'sort'               => isset( $_GET['sort'] ) && 'newest' === sanitize_key( wp_unslash( $_GET['sort'] ) ) ? 'newest' : '',
+			'sort'               => isset( $_GET['sort'] ) && in_array( $sort = sanitize_key( wp_unslash( $_GET['sort'] ) ), array( 'newest', 'score' ), true ) ? $sort : '',
 		);
 	}
 
@@ -1295,9 +1332,9 @@ final class FightersPage {
             'rankable_state' => ['Ranking permission', ['rankable' => 'Approved', 'not_rankable' => 'Not approved']],
 			'tracking_mode' => ['Tracking mode', ['normal'=>'Normal','paused'=>'Paused','opponent_only'=>'Opponent only']],
             'rankability_status' => ['Ranking eligibility', Sanitizer::RANKABILITY_STATUSES],
-            'reason' => ['Preparation blocker', ['identity_conflict' => 'Identity conflict', 'stored_profile_missing' => 'No stored profile', 'excluded_identity' => 'Excluded identity', 'technical_failure' => 'Technical failure']],
+            'reason' => ['Preparation blocker', ['age_unresolved' => 'Missing date of birth', 'other_sports_review_required' => 'Bouts in other sports', 'professional_record_unconfirmed' => 'Record not confirmed', 'identity_conflict' => 'Identity conflict', 'stored_profile_missing' => 'No stored profile', 'excluded_identity' => 'Excluded identity', 'technical_failure' => 'Technical failure']],
             'readiness_issue' => ['Missing facts / source', ['missing_dob' => 'Missing DOB/year', 'missing_weight_class' => 'Missing weight', 'provisional_tapology' => 'Provisional + Tapology']],
-            'sort' => ['Order', ['newest' => 'Newest imported first']],
+            'sort' => ['Order', ['newest' => 'Newest imported first', 'score' => 'Highest points first (active ranking run)']],
         ];
     }
 

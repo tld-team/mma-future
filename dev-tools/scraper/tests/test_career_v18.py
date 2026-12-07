@@ -124,3 +124,99 @@ def test_queue_builder_keeps_career_evidence_so_fresh_profiles_are_not_requeued(
     existing=_existing_profiles(path)['by_url'][p['source_url']]
     assert existing['career_history_evidence']==p['career_history_evidence']
     assert not needs_refresh(existing,now=now)
+
+
+def hidden_kickboxing_snapshot(sport='kickboxing', division=None, **page):
+    """A capture as the page loop stored it before hidden non-MMA cards were settled."""
+    s=complete_snapshot();extra=deepcopy(s['rows'][0])
+    extra.update(hidden=True,data_sport=sport,data_division=division,raw_text='W DEC Kickboxing Kickboxing Decision')
+    s['rows'].append(extra)
+    pages=[{'url':s['url'],'cards_count':len(s['rows']),'hidden_cards':1,'load_complete':True,'next_page_url':None,**page}]
+    s['history_loading_evidence'].update(cards_count=len(s['rows']),hidden_cards=1,load_complete=False,navigation_exhausted=False,
+                                         all_pages_loaded=False,loaded_pages=1,load_more_attempts=0,page_evidence=pages)
+    s['history_exhausted']=False;s['history_load_complete']=False
+    return s
+
+def test_hidden_other_sport_cards_do_not_leave_the_mma_career_unproven():
+    p=parse(hidden_kickboxing_snapshot())
+    loading=p['career_history_evidence']['loading']
+    assert p['career_history_evidence']['complete'] and p['history_exhausted'] and p['period_evidence']['history_exhausted']
+    assert loading['hidden_cards']==0 and loading['hidden_cards_all']==1 and loading['hidden_cards_other_sports']==1
+
+@pytest.mark.parametrize('change',[
+    lambda s:s['rows'][-1].update(data_sport='mma',data_division='pro'),
+    lambda s:s['rows'][-1].update(data_sport=None),
+    lambda s:s['history_loading_evidence']['page_evidence'][0].update(hidden_cards=2),
+    lambda s:s['history_loading_evidence']['page_evidence'][0].update(load_complete=False),
+    lambda s:s['history_loading_evidence']['page_evidence'][0].update(next_page_url='https://www.tapology.com/fightcenter/fighters/1-x?page=2'),
+    lambda s:s['history_loading_evidence'].update(load_more_attempts=2),
+])
+def test_unprovable_hidden_cards_stay_incomplete(change):
+    s=hidden_kickboxing_snapshot();change(s)
+    assert not parse(s)['career_history_evidence']['complete']
+
+def test_expanded_pages_are_recorded_and_prove_load_more_profiles():
+    s=hidden_kickboxing_snapshot(expanded=True);s['history_loading_evidence']['load_more_attempts']=2
+    assert parse(s)['career_history_evidence']['complete']
+    s['history_loading_evidence']['page_evidence'][0]['expanded']=False
+    assert not parse(s)['career_history_evidence']['complete']
+
+def test_stored_profiles_are_reread_offline_by_the_current_parser_revision(tmp_path,monkeypatch):
+    from mma_future_scraper import profile_reread
+    s=hidden_kickboxing_snapshot()
+    monkeypatch.setattr(fighter_profiles,'settle_hidden_other_sport_cards',lambda snapshot:snapshot)
+    stored=parse(s);monkeypatch.undo()
+    stored.pop('parser_revision');stored.update(fetch_scope='professional_mma_career',last_attempt={'status':'success','at':s['scraped_at']})
+    key=stored['source_fighter_id']
+    assert not stored['career_history_evidence']['complete']
+    profiles=tmp_path/'fighter_profiles.json';profiles.write_text(json.dumps({'profiles':[stored]}))
+    snapshots=tmp_path/'runs'/'20261117T000000Z'/'profile_snapshots';snapshots.mkdir(parents=True)
+    (snapshots/f'{key}.json').write_text(json.dumps(s))
+    report=profile_reread.reread_stored_profiles(profiles,tmp_path/'runs')
+    assert report['reread']==1 and report['newly_complete']==1 and report['no_longer_complete']==0 and not report['applied']
+    assert json.loads(profiles.read_text())['profiles'][0]==stored
+    profile_reread.reread_stored_profiles(profiles,tmp_path/'runs',apply=True)
+    reread=json.loads(profiles.read_text())['profiles'][0]
+    assert reread['career_history_evidence']['complete'] and reread['parser_revision']==fighter_profiles.PARSER_REVISION
+    assert reread['scraped_at']==stored['scraped_at'] and reread['last_attempt']==stored['last_attempt'] and reread['fetch_scope']=='professional_mma_career'
+    assert profile_reread.reread_stored_profiles(profiles,tmp_path/'runs')['candidates']==0
+    s['scraped_at']='2026-11-18T00:00:00+00:00';(snapshots/f'{key}.json').write_text(json.dumps(s))
+    profiles.write_text(json.dumps({'profiles':[stored]}))
+    assert profile_reread.reread_stored_profiles(profiles,tmp_path/'runs')['no_snapshot']==1
+
+
+def record_snapshot(rows, record='2-1-0'):
+    """complete_snapshot() with its rows replaced; the labelled record stays Pro MMA."""
+    s=complete_snapshot();template=s['rows'][0]
+    s['body_text']=f'Synthetic A Pro MMA Record: {record}';s['lines']=['Synthetic A',f'Pro MMA Record: {record}']
+    s['rows']=[]
+    for i,(status,text) in enumerate(rows):
+        row=deepcopy(template);row.update(data_bout_id=str(900+i),data_status=status,raw_text=text)
+        for link in row['links']:
+            if '/fightcenter/bouts/' in link['href']:link['href']=f'https://www.tapology.com/fightcenter/bouts/{900+i}-x'
+        s['rows'].append(row)
+    s['history_loading_evidence']['cards_count']=len(rows)
+    return s
+
+def test_a_final_result_in_an_event_named_vs_is_not_upcoming():
+    p=parse(record_snapshot([('draw','D DEC Jayde Sheeley 3-1 3-2 Draw LFA 223: Francischinelli vs. Piersma 2025 Nov 21'),
+                             ('no contest','NC Davi Almeida 4-0 5-0 No Contest SFT 30: Predador vs. Manchinha 2021 Oct 23')]))
+    assert not any(row['is_upcoming'] for row in p['fight_history'])
+    p=parse(record_snapshot([('upcoming','Jayde Sheeley LFA 250: A vs. B 2027 Jan 21')]))
+    assert p['fight_history'][0]['is_upcoming']
+
+def test_modified_rules_mma_is_left_out_of_the_professional_record():
+    p=parse(record_snapshot([('win','W Silas Robson Modified Rules MMA Modified MMA Win Games of the Future 2025')]))
+    row=p['fight_history'][0]
+    assert row['record_eligible'] is False and row['record_eligibility_evidence']=='source_profile_modified_rules_mma'
+
+def test_rows_without_a_division_are_professional_only_when_they_add_up_to_the_labelled_record():
+    rows=[('win','W DEC A 1-1 0-0 Decision Event 1 2026 Jun 1'),('win','W SUB B 0-1 0-0 Submission Event 2 2025 Jun 1'),('loss','L DEC C 0-0 0-0 Decision Event 3 2024 Jun 1')]
+    s=record_snapshot(rows,'2-1-0')
+    for row in s['rows']:row.pop('data_division');row['history_scope']='unknown'
+    p=parse(s)
+    assert p['history_scope_verified'] and all(r['is_professional'] and r['professional_evidence']=='aggregate_record_match' for r in p['fight_history'])
+    s=record_snapshot(rows,'3-1-0')
+    for row in s['rows']:row.pop('data_division');row['history_scope']='unknown'
+    p=parse(s)
+    assert not any(r['is_professional'] for r in p['fight_history'])

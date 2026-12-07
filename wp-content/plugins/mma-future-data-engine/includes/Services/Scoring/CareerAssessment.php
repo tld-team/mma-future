@@ -8,13 +8,16 @@ use MMAF\DataEngine\Services\RegularImport\Repository;
 
 /** Verify whole-career coverage without manufacturing bouts from aggregate differences. */
 final class CareerAssessment {
+    /** Source verification age limit of the formula being calculated; null = current until a known result is missing. */
+    private ?int $max_days;
+    public function __construct(?string $formula_version=null){$this->max_days=\MMAF\DataEngine\Services\Formula\FormulaRegistry::verification_max_days($formula_version);}
     public static function current_roster_verified($proof): bool {
         return is_array($proof) && ($proof['verified']??false)===true && ($proof['promotion']??'')==='ufc' && ($proof['evidence']??'')==='current_ufc_ranking_widget' && ($proof['widget_boundary_verified']??false)===true && ($proof['logo_alt']??'')==='UFC' && strtolower((string)($proof['heading']??''))==='ufc ranking' && preg_match('~^https://(?:www\.)?tapology\.com/rankings/ufc/[^/?#]+$~D',(string)($proof['ranking_url']??''))===1;
     }
-    public static function fresh(?string $verified_at,string $calculated_at,int $max_days=FormulaV18::MAX_VERIFICATION_AGE_DAYS): bool {
+    public static function fresh(?string $verified_at,string $calculated_at,?int $max_days=FormulaV18::MAX_VERIFICATION_AGE_DAYS): bool {
         if(!$verified_at){return false;}
         $checked=strtotime($verified_at.' UTC');$frozen=strtotime($calculated_at.' UTC');
-        return $checked!==false && $frozen!==false && $checked<=$frozen && $frozen-$checked<=$max_days*86400;
+        return $checked!==false && $frozen!==false && $checked<=$frozen && ($max_days===null || $frozen-$checked<=$max_days*86400);
     }
     public static function valid_date($date): bool {
         if(!is_string($date)){return false;}
@@ -77,8 +80,8 @@ final class CareerAssessment {
         if(!$coverage || ($coverage['status']??'')!=='complete'){$reasons[]=(($coverage['status']??'')==='conflict')?'career_history_conflict':'career_coverage_unconfirmed';}
         elseif($verified && ($coverage['source_fetched_at']??null)!==$verified){$reasons[]='career_snapshot_mismatch';}
         if(!$career || $career['status']!=='accepted'){$reasons[]=$career?'career_record_review':'career_record_missing';}
-        elseif(!self::fresh($career['verified_at'],$calculated_at)){$reasons[]='career_verification_stale';}
-        if(!self::fresh($verified,$calculated_at)){$reasons[]='career_verification_stale';}
+        elseif(!self::fresh($career['verified_at'],$calculated_at,$this->max_days)){$reasons[]='career_verification_stale';}
+        if(!self::fresh($verified,$calculated_at,$this->max_days)){$reasons[]='career_verification_stale';}
         $proof=self::source_proof($profile,$verified);
         if(!$proof){$reasons[]='career_coverage_unconfirmed';}
         $ids=array_map('intval',array_column($history,'bout_id'));$sources=[];$opponents=[];
@@ -102,7 +105,7 @@ final class CareerAssessment {
             if(!$classification){$reasons[]='career_professional_scope_missing';continue;}
             if(!in_array($row['result']??'', ['win','loss','draw','no_contest'],true) || !empty($row['source_conflict_reason'])){$reasons[]='career_result_conflict';continue;}
             if(($row['record_eligible']??true)===false){
-                if(($row['record_eligibility_evidence']??'')!=='source_profile_record_ineligible_mma'){$reasons[]='career_record_exclusion_unconfirmed';}
+                if(!in_array($row['record_eligibility_evidence']??'',['source_profile_record_ineligible_mma','source_profile_modified_rules_mma'],true)){$reasons[]='career_record_exclusion_unconfirmed';}
                 continue;
             }
             $source_last_professional_fight_date=max($source_last_professional_fight_date??'',$date);

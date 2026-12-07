@@ -17,6 +17,7 @@ final class FighterReadinessService {
 		'ineligible_ufc',
 		'ineligible_too_many_fights',
 		'ineligible_loss_limit',
+		'ineligible_other_sports',
 	);
 
 	private string $fighters_table;
@@ -642,7 +643,7 @@ final class FighterReadinessService {
 		$saved = ( new \MMAF\DataEngine\Services\DataPipeline\ProfileStore() )->for_fighter( $fighter_id );
 		$profile = $saved['profile'] ?? null;
 		$verified = $saved['source_fetched_at'] ?? null;
-		if ( ! is_array( $profile ) || ( $profile['status'] ?? '' ) !== 'success' || ! \MMAF\DataEngine\Services\Scoring\CareerAssessment::fresh( $verified, $calculated_at ) || ! \MMAF\DataEngine\Services\Scoring\CareerAssessment::source_proof( $profile, $verified ) ) {
+		if ( ! is_array( $profile ) || ( $profile['status'] ?? '' ) !== 'success' || ! \MMAF\DataEngine\Services\Scoring\CareerAssessment::fresh( $verified, $calculated_at, \MMAF\DataEngine\Services\Formula\FormulaRegistry::verification_max_days() ) || ! \MMAF\DataEngine\Services\Scoring\CareerAssessment::source_proof( $profile, $verified ) ) {
 			return null;
 		}
 		$record_summary = $profile['record_summary'] ?? array();
@@ -761,13 +762,16 @@ final class FighterReadinessService {
 		if ( empty( array_diff( $item['rankable_blocker_codes'], $item['state_blocker_codes'] ) ) ) {
 			return 'A';
 		}
-		if ( array( 'missing_dob_or_birth_year' ) === $without_source ) {
+		// "Missing only DOB" means a date of birth would make the fighter rankable: a fighter that
+		// another rule already excludes (loss limit, too many bouts, UFC, paused…) is not listed.
+		$excluded = array_filter( (array) ( $item['formula_blocker_codes'] ?? array() ), static fn( $code ) => ( str_starts_with( $code, 'ineligible_' ) && 'ineligible_status_provisional' !== $code ) || str_starts_with( $code, 'tracking_mode_' ) );
+		if ( array( 'missing_dob_or_birth_year' ) === $without_source && ! $excluded ) {
 			return 'B';
 		}
 		if ( array( 'missing_weight_class' ) === $without_source ) {
 			return 'C';
 		}
-		if ( array( 'missing_dob_or_birth_year', 'missing_weight_class' ) === $without_source ) {
+		if ( array( 'missing_dob_or_birth_year', 'missing_weight_class' ) === $without_source && ! $excluded ) {
 			return 'D';
 		}
 		if ( array_intersect( $data, array( 'missing_stats_row', 'missing_last_fight', 'no_countable_bout_history' ) ) ) {

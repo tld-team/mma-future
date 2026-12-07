@@ -8,7 +8,7 @@ use MMAF\DataEngine\Services\RegularImport\Repository;
 
 /** Admin GETs only read projections. Decisions re-evaluate live input under the write lock. */
 final class Readiness {
-    public const RULES='preparation-v5';
+    public const RULES='preparation-v6';
     public const FINGERPRINT_VERSION=5;
     public static function rules(): string { return self::RULES.'|'.\MMAF\DataEngine\Services\Formula\FormulaRegistry::current_version(); }
     public static function fingerprint(int $id,bool $include_stats=true): string {
@@ -85,7 +85,10 @@ final class Readiness {
     }
     public static function work(int $limit=250): int {
         global $wpdb; $t=Canonical::table_names(); $table=Schema::tables()['readiness'];
-        $ids=$wpdb->get_col($wpdb->prepare("SELECT f.id FROM {$t['fighters']} f LEFT JOIN $table r ON r.fighter_id=f.id WHERE r.fighter_id IS NULL OR r.dirty=1 OR r.expires_at<%s OR r.rules_version<>%s OR r.data_revision<>%s ORDER BY f.id LIMIT %d",gmdate('Y-m-d H:i:s'),self::rules(),Revision::current(),min(250,max(1,$limit))));
+        // Missing and changed fighters first, then the longest unchecked. Ordering by ID alone let
+        // the daily expiry and every import's new revision restart from the lowest IDs, so fighters
+        // with high IDs (the newest candidates) kept a projection days old.
+        $ids=$wpdb->get_col($wpdb->prepare("SELECT f.id FROM {$t['fighters']} f LEFT JOIN $table r ON r.fighter_id=f.id WHERE r.fighter_id IS NULL OR r.dirty=1 OR r.expires_at<%s OR r.rules_version<>%s OR r.data_revision<>%s ORDER BY r.fighter_id IS NULL DESC,r.dirty DESC,r.checked_at,f.id LIMIT %d",gmdate('Y-m-d H:i:s'),self::rules(),Revision::current(),min(250,max(1,$limit))));
         return self::refresh(array_map('intval',$ids));
     }
     public static function read(array $ids): array {

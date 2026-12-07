@@ -32,7 +32,7 @@ final class Processor {
             });
             \WP_CLI::add_command('mmaf data-process refresh-queue',static function($args,$assoc) {
                 // Save as data/latest/source_enrichment_queue.json in the scraper data folder; prepare_fighters.py merges it.
-                $export=(new StaleCandidates())->export(max(1,(int)($assoc['min-age-days']??StaleCandidates::MIN_AGE_DAYS)),max(0,(int)($assoc['limit']??0)));
+                $export=(new StaleCandidates())->export(max(0,(int)($assoc['limit']??0)));
                 \WP_CLI::line(wp_json_encode($export,JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE));
             });
             \WP_CLI::add_command('mmaf data-process status',static function(){ \WP_CLI::line(wp_json_encode(self::status())); });
@@ -121,16 +121,19 @@ final class Processor {
         Repository::check($wpdb->query($wpdb->prepare("INSERT INTO $queue (fighter_id,status,requested_hash,import_job_id,actor_user_id,attempts,requested_at) VALUES (%d,'pending',NULLIF(%s,''),%d,%d,0,%s) ON DUPLICATE KEY UPDATE status='pending',requested_hash=VALUES(requested_hash),import_job_id=VALUES(import_job_id),actor_user_id=VALUES(actor_user_id),attempts=0,error_message=NULL,requested_at=VALUES(requested_at),finished_at=NULL,retry_at=NULL,summary_json=NULL",$id,$hash??'',$job,$actor,gmdate('Y-m-d H:i:s'))));
         self::schedule();
     }
-    /** Candidates whose stored profile was saved while preparation still required approval. */
     /** Indexed lookups only: an OR join between sources and snapshots scans every stored profile. */
     public static function stored_profile_exists_sql(string $source_alias): string {
         $profiles=Schema::tables()['profiles'];
         return "(EXISTS (SELECT 1 FROM $profiles p WHERE p.source_type='tapology' AND p.source_fighter_id={$source_alias}.source_fighter_id AND p.payload_json IS NOT NULL)"
             ." OR EXISTS (SELECT 1 FROM $profiles p WHERE p.source_type='tapology' AND p.source_url={$source_alias}.source_url AND p.payload_json IS NOT NULL))";
     }
+    /**
+     * Candidates whose stored profile was saved while preparation still required approval.
+     * A fighter already prepared into review is not waiting: enqueue() skips it until its profile changes.
+     */
     public static function waiting_candidates(int $limit=0): array {
         global $wpdb;$t=Canonical::table_names();$queue=Schema::tables()['queue'];
-        return $wpdb->get_results("SELECT DISTINCT f.id,f.display_name FROM {$t['fighters']} f JOIN {$t['fighter_sources']} fs ON fs.fighter_id=f.id AND fs.source_type='tapology' WHERE f.deleted_soft=0 AND f.is_public=0 AND f.tracking_mode='normal' AND f.status NOT IN ('hidden','merged','retired','deleted_soft') AND NOT EXISTS (SELECT 1 FROM $queue q WHERE q.fighter_id=f.id AND q.status IN ('completed','pending','excluded')) AND ".self::stored_profile_exists_sql('fs')." ORDER BY f.id".($limit>0?' LIMIT '.(int)$limit:''),ARRAY_A)?:[];
+        return $wpdb->get_results("SELECT DISTINCT f.id,f.display_name FROM {$t['fighters']} f JOIN {$t['fighter_sources']} fs ON fs.fighter_id=f.id AND fs.source_type='tapology' WHERE f.deleted_soft=0 AND f.is_public=0 AND f.tracking_mode='normal' AND f.status NOT IN ('hidden','merged','retired','deleted_soft') AND NOT EXISTS (SELECT 1 FROM $queue q WHERE q.fighter_id=f.id AND q.status IN ('completed','pending','excluded','review')) AND ".self::stored_profile_exists_sql('fs')." ORDER BY f.id".($limit>0?' LIMIT '.(int)$limit:''),ARRAY_A)?:[];
     }
     /** Cached count for the Fighters page notice; never computed on every page view. */
     public static function waiting_candidates_count(): int {
@@ -249,6 +252,8 @@ final class Processor {
         if (!$saved) { return ['review'=>true,'reason'=>'No unambiguous successful stored source profile is available. Existing canonical data is retained.']; }
         $raw=$saved['profile']; $raw['scraped_at']=$saved['source_fetched_at'];
         (new \MMAF\DataEngine\Services\Scoring\CareerRecords())->observe($id,$raw,$saved['content_hash'],$actor);
+        // Profiles stored before the other-sports review existed are flagged when they are prepared.
+        \MMAF\DataEngine\Services\OtherSports::observe($id,$raw);
         $fields=(new FighterProfileEnrichmentApplyService())->apply_all_safe_json_string(wp_json_encode(['schema_version'=>'tapology_fighter_profiles_v0_1','source'=>'tapology','profiles'=>[$raw],'profiles_total'=>1]),'Stored source profile',$actor,true);
         if (!empty($fields['summary']['profiles_failed'])) { throw new \RuntimeException('Saved source facts could not be applied.'); }
         $coverage=$wpdb->get_row($wpdb->prepare("SELECT * FROM {$t['fighter_career_coverage']} WHERE fighter_id=%d",$id),ARRAY_A);

@@ -47,12 +47,69 @@ Borac sa sačuvanim profilom dobija učitanu karijeru (borbe, poslednja borba, p
 
 Kandidati sačuvani pre ove promene: dugme **Učitaj karijere kandidata** na Fighters stranici, ili `wp mmaf data-process enqueue-candidates` (izveštaj) / `--apply`.
 
-## Zastareli profili kandidata
+## Profili koje ranking duguje (red za osvežavanje)
 
-Provera karijere traži profil mlađi od 30 dana. Ranking refresh red pokriva samo borce koji su već na rang listi, pa kandidat bez rang pozicije može da ostane zaglavljen. **System Check → Red za osvežavanje** (ili `wp mmaf data-process refresh-queue > source_enrichment_queue.json`) daje `mmaf_source_enrichment_v1` spisak kandidata čiji je profil stariji od 20 dana, koji su se borili od početka perioda i nisu isključeni pravilima. Fajl se stavlja u `data/latest/source_enrichment_queue.json`; `prepare_fighters.py` ga sam spaja sa redovnim redom.
+Od Formule v2.1 provera karijere ne zastareva: ako borac nije imao novu borbu, na Tapology-ju se ništa nije promenilo i profil ostaje važeći. Nova borba stiže redovnim scrape-om događaja, a sa njom i borčev profil.
+
+**System Check → Red za osvežavanje** (ili `wp mmaf data-process refresh-queue > source_enrichment_queue.json`) daje samo borce kojima novo skidanje nešto menja:
+
+1. **prolaze pravila** po podacima koje sajt ima: normalno praćen, nije UFC, ima DoB ili godinu rođenja (najviše 34 godine), najviše 30 borbi, u granici poraza za broj pobeda, bar jedna pobeda ili poraz, borba od početka perioda;
+2. **i** sačuvani profil nema dokaz cele karijere (stari parser, `career_evidence_missing`) **ili** sajt zna za borbu noviju od profila (`new_fight_after_profile`).
+
+Profil čija je cela istorija učitana, a Tapology-jev zbir (W-L-D-NC) se ne slaže sa njegovim spiskom borbi, ne ulazi: ista stranica daje isti odgovor, to rešava čovek (ili nova borba). Profil čija istorija nije do kraja učitana ulazi ponovo.
+
+Borci bez DoB-a ne ulaze: čekaju ručni unos (Tapology taj podatak nema; pregled **Fali samo DoB**). Kad se DoB unese, sami ulaze u spisak ako im profil nešto duguje. Redosled: rangirani, čekaju odobrenje, odobreni, ostali; unutar grupe prvo imena sa klijentove kontrolne liste (samo redosled), pa poeni iz aktivnog obračuna.
+
+### Rutina uz redovni run
+
+1. Posle skidanja događaja: System Check → *Red za osvežavanje* → sačuvaj kao `app/public/dev-tools/scraper/data/latest/source_enrichment_queue.json`.
+2. `prepare_fighters.py`: prvo novi borci iz događaja, pa ovaj spisak. Profili koje je scraper lokalno skinuo u poslednjih 20 dana (još neuvezeni) se preskaču. `--enrichment-limit N` ograničava koliko ulazi u jedan run.
+3. `run-fighters.command`, paket, import. Import sam ponovo priprema borce; ručno ostaju draft, odobravanje i aktivacija.
+
+### Ponovno čitanje sačuvanih profila (jednokratno, bez skidanja)
+
+Do decembra 2026 parser je pogrešno čitao deo istorija, pa se Tapology-jev zbir (W-L-D-NC) „nije slagao" sa spiskom borbi. Zbir je bio tačan. Greške su bile sledeće:
+
+- sakrivene kartice drugih sportova su ostavljale karijeru „nedokazanom";
+- „Modified Rules MMA" meč se brojao kao pro MMA;
+- nerešeno ili NC sa „vs." u nazivu događaja čitalo se kao predstojeća borba;
+- kartica sa sumnjivom granicom je odbacivana;
+- redovi bez oznake pro/amater nisu prihvatani ni kad se tačno slažu sa „Pro MMA Record".
+
+Parser revizija 2 (`parser_revision: 2`) ovo ispravlja. Već skinuti profili se ponovo čitaju iz sačuvanih snimaka stranica:
+
+```bash
+python -m mma_future_scraper.cli reread-stored-profiles            # samo izveštaj
+python -m mma_future_scraper.cli reread-stored-profiles --apply    # prepravlja data/latest/fighter_profiles.json, uz rezervnu kopiju
+```
+
+Vreme skidanja ostaje isto. Sajt prihvata isto vreme sa drugačijim sadržajem samo kad je revizija veća od sačuvane. Posle toga ide redovan paket i import. Uradi to **pre** izvoza reda za osvežavanje.
+
+- Profil pročitan revizijom 1 ponovo ulazi u red, osim ako lokalno već ima dokaz.
+- Profil bez sačuvanog snimka ulazi u red (`career_evidence_missing`).
+- Neslaganje koje ostane posle revizije 2 rešava čovek.
+
+### Pravila pre ručnog rada
+
+Pre nego što se od admina traži DoB ili odluka, proveravaju se sva pravila koja mogu da isključe borca.
+
+- **Rekord još nije potvrđen.** Proveravaju se porazi i više od 30 borbi po rekordu koji je Tapology naveo. Takvo isključenje je privremeno (pauza).
+- **Poslednja borba nije potvrđena.** Neaktivnost se računa po najnovijoj borbi poznatoj sajtu ili sačuvanom profilu.
+- **Fali samo DoB.** U ovom pregledu na Fighters listi su samo borci kojima bi DoB otvorio put do liste. Poređani su po poenima.
+- **Drugi sportovi.** Pregled na Fighters listi ili strana borca nudi „Zadrži" ili „Ukloni". Odluka se pamti: zadržan se više ne pita, a uklonjen se više ne skida i ne vraća u pregled. Dok čeka odluku, borac nije na listi. Borac koga isključuje neko drugo pravilo nikad ne dolazi do admina.
+
+Primena na postojeće borce, svaki put prvo izveštaj pa potvrda:
+
+```bash
+wp mmaf fighter ranking_disposition --all          # izveštaj za sve borce, ništa ne menja
+wp mmaf fighter ranking_disposition --apply --all
+wp mmaf fighter other-sports-scan                  # izveštaj
+wp mmaf fighter other-sports-scan --apply
+```
+
+Poseban scraper red `build-ranking-refresh-queue` (osvežavanje na 20–30 dana) od v2.1 nije potreban.
 
 ## Lista boraca
 
 - „Profil nije skidan — poznat samo kao protivnik iz tuđe karijere": borac postoji samo kao protivnik; po dogovoru od 22. 11. takvi se ne skidaju, osim ako dođu kroz karton događaja iz perioda.
 - „Karijera još nije učitana iz sačuvanog profila": provere ispod (missing last fight, record mismatch…) su posledica, ne uzrok.
-- „profil stariji od 30 dana": u redu za osvežavanje.

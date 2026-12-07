@@ -162,7 +162,7 @@ try {
  $candidateBouts=(int)$wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$t['bout_participants']} WHERE fighter_id=%d",$candidate['fighter_id']));
  $candidateAfter=(new FighterRepository())->find($candidate['fighter_id']);
  check(in_array($prepStatus,['completed','review'],true) && $candidateBouts===1 && !(int)$candidateAfter['is_public'] && !(int)$candidateAfter['is_rankable'],'preparation loads the career of an unapproved candidate and leaves publication and ranking to approval');
- check($prepStatus==='review' || !in_array($candidate['fighter_id'],array_map('intval',array_column(Processor::waiting_candidates(),'id')),true),'a prepared candidate is no longer listed as waiting');
+ check(!in_array($candidate['fighter_id'],array_map('intval',array_column(Processor::waiting_candidates(),'id')),true),'a prepared candidate, also one in review, is no longer listed as waiting');
  // Coverage gaps: an event known only from a career is a gap; a UFC card never is; a scraped card is known.
  $gaps=new \MMAF\DataEngine\Services\Operations\CoverageGaps();$gapDate=gmdate('Y-m-d',time()-7*86400);
  $makeEvent=static function(string $name,string $status,?string $promotion,int $source) use($gapDate){$id=(new \MMAF\DataEngine\Repositories\EventRepository())->insert(['event_name'=>$name,'normalized_event_name'=>strtolower($name),'event_date'=>$gapDate,'status'=>$status,'promotion_name'=>$promotion]);(new \MMAF\DataEngine\Repositories\EventSourceRepository())->upsert_for_event($id,['source_type'=>'tapology','source_event_id'=>'tapology_event_'.$source,'source_url'=>'https://www.tapology.com/fightcenter/events/'.$source.'-gap','identity_hash'=>hash('sha256','tapology|tapology_event_'.$source),'is_verified'=>1,'is_primary'=>1]);return $id;};
@@ -170,14 +170,42 @@ try {
  $careerOnly=array_column($gaps->career_only(gmdate('Y-m-d',time()-30*86400)),'source_event_id');
  check(in_array('tapology_event_949660101',$careerOnly,true) && !in_array('tapology_event_949660102',$careerOnly,true) && !in_array('tapology_event_949660103',$careerOnly,true),'coverage gaps list career-only events, never UFC cards or scraped cards');
  check(in_array('tapology_event_949660103',$gaps->known(gmdate('Y-m-d',time()-30*86400)),true),'scraped cards are exported as known for the listing backfill');
- // Stale candidate profiles: an old stored profile of a candidate active since the period start is queued for refresh.
- $wpdb->update($p['profiles'],['source_fetched_at'=>gmdate('Y-m-d H:i:s',time()-40*86400)],['source_type'=>'tapology','source_fighter_id'=>$candidate['source_fighter_id']]);
- $stale=new \MMAF\DataEngine\Services\DataPipeline\StaleCandidates();$staleIds=array_column($stale->items(20),'fighter_id');
- check(in_array($candidate['fighter_id'],$staleIds,true) && !in_array($candidate['fighter_id'],array_column($stale->items(60),'fighter_id'),true),'a candidate with a stored profile older than the limit is in the refresh queue');
- $staleItem=current(array_filter($stale->items(20),static fn($i)=>$i['fighter_id']===$candidate['fighter_id']));$staleExport=$stale->export(20);
- check(in_array($staleItem['ranking_tier'],[2,3],true) && $staleItem['priority']>=1000 && array_sum($staleExport['tiers'])===count($staleExport['items']),'refresh items carry a ranking tier and a priority prepare_fighters.py keeps');
+ // Owed profiles: only rule-passing fighters whose stored profile cannot cover what the site knows.
+ $stale=new \MMAF\DataEngine\Services\DataPipeline\StaleCandidates();
+ $owedFor=static fn()=>array_column($stale->items(),null,'fighter_id');
+ $wpdb->update($p['profiles'],['source_fetched_at'=>'2026-05-01 00:00:00'],['source_type'=>'tapology','source_fighter_id'=>$candidate['source_fighter_id']]);
+ $owed=$owedFor();$owedItem=$owed[$candidate['fighter_id']]??null;
+ check($owedItem && in_array($owedItem['stale_reason'],['new_fight_after_profile','career_evidence_missing'],true) && in_array($owedItem['ranking_tier'],[1,3],true) && $owedItem['priority']>=1000,'a candidate whose profile predates a known fight is owed a profile');
+ $owedExport=$stale->export();check(array_sum($owedExport['tiers'])===count($owedExport['items']) && count($owedExport['tiers'])===4 && $owedExport['purpose']==='owed_ranking_profiles','the export counts every owed profile by tier');
+ $wpdb->update($p['profiles'],['source_fetched_at'=>gmdate('Y-m-d H:i:s')],['source_type'=>'tapology','source_fighter_id'=>$candidate['source_fighter_id']]);
+ $fresh=$owedFor()[$candidate['fighter_id']]??null;
+ check(!$fresh || $fresh['stale_reason']==='career_evidence_missing','a profile fetched after the last known fight is owed only for missing career evidence');
+ // A fully loaded history whose Tapology record disagrees with its fight list gives the same answer again: not owed.
+ // A capture left unproven by hidden cards (before they were settled) is owed again.
+ $payloadBefore=$wpdb->get_var($wpdb->prepare("SELECT payload_json FROM {$p['profiles']} WHERE source_type='tapology' AND source_fighter_id=%s",$candidate['source_fighter_id']));
+ $setEvidence=static fn(int $hidden,int $revision=2)=>$wpdb->update($p['profiles'],['payload_json'=>wp_json_encode(['parser_version'=>'profile_dom_v4','parser_revision'=>$revision,'career_history_evidence'=>['complete'=>false,'aggregate_matches'=>false,'loading'=>['load_complete'=>$hidden===0,'navigation_exhausted'=>$hidden===0,'hidden_cards'=>$hidden]]]+json_decode($payloadBefore,true))],['source_type'=>'tapology','source_fighter_id'=>$candidate['source_fighter_id']]);
+ $setEvidence(0);check(!isset($owedFor()[$candidate['fighter_id']]),'a fully loaded profile whose source record disagrees is left to review, not scraped again');
+ $setEvidence(0,1);$older=$owedFor()[$candidate['fighter_id']]??null;check($older && $older['stale_reason']==='career_evidence_missing','a disagreeing career read by an older parser revision is retried');
+ $setEvidence(2);$retry=$owedFor()[$candidate['fighter_id']]??null;check($retry && $retry['stale_reason']==='career_evidence_missing','a profile left unproven by hidden cards is owed a fresh capture');
+ $wpdb->update($p['profiles'],['payload_json'=>$payloadBefore],['source_type'=>'tapology','source_fighter_id'=>$candidate['source_fighter_id']]);
+ $wpdb->update($p['profiles'],['source_fetched_at'=>'2026-05-01 00:00:00'],['source_type'=>'tapology','source_fighter_id'=>$candidate['source_fighter_id']]);
+ // A ranked fighter is first when owed.
+ $wpdb->insert($t['ranking_current'],['ranking_run_id'=>949660,'board_key'=>'owed_fixture','fighter_id'=>$candidate['fighter_id'],'rank_position'=>1,'total_score'=>1,'created_at'=>gmdate('Y-m-d H:i:s')]);
+ $rankedItems=$stale->items();$rankedItem=$owedFor()[$candidate['fighter_id']]??null;
+ check($rankedItem && $rankedItem['ranking_tier']===0 && $rankedItems[0]['ranking_tier']===0,'an owed ranked fighter is first in the list');
+ $wpdb->delete($t['ranking_current'],['board_key'=>'owed_fixture']);
+ // Rules decide before any scrape: no date of birth (manual data) or too many losses means no profile is owed.
+ $wpdb->update($t['fighters'],['date_of_birth'=>null,'birth_year'=>null],['id'=>$candidate['fighter_id']]);
+ check(!isset($owedFor()[$candidate['fighter_id']]),'a fighter without a date of birth waits for manual data, not a scrape');
+ $wpdb->update($t['fighters'],['date_of_birth'=>'1980-01-01'],['id'=>$candidate['fighter_id']]);
+ check(!isset($owedFor()[$candidate['fighter_id']]),'a fighter over the age limit is not scraped');
+ $wpdb->update($t['fighters'],['date_of_birth'=>'2000-01-01'],['id'=>$candidate['fighter_id']]);
+ $scoringTables=\MMAF\DataEngine\Services\Scoring\Schema::tables();$lossBout=$wpdb->get_var($wpdb->prepare("SELECT bout_id FROM {$t['bout_participants']} WHERE fighter_id=%d LIMIT 1",$candidate['fighter_id']));
+ foreach([1,2] as $n){$wpdb->insert($t['bout_participants'],['bout_id'=>$lossBout,'fighter_id'=>$candidate['fighter_id'],'participant_role'=>'loss_fixture_'.$n,'result_for_fighter'=>'loss','created_at'=>gmdate('Y-m-d H:i:s')]);}
+ check(!isset($owedFor()[$candidate['fighter_id']]) || ($wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$scoringTables['career']} WHERE fighter_id=%d AND record_json IS NOT NULL",$candidate['fighter_id']))>0),'a fighter over the loss limit is not scraped');
+ $wpdb->query($wpdb->prepare("DELETE FROM {$t['bout_participants']} WHERE fighter_id=%d AND participant_role LIKE 'loss_fixture_%%'",$candidate['fighter_id']));
  (new FighterRepository())->update($candidate['fighter_id'],['tracking_mode'=>'paused']);
- check(!in_array($candidate['fighter_id'],array_column($stale->items(20),'fighter_id'),true),'a fighter the rules paused is not refreshed');
+ check(!in_array($candidate['fighter_id'],array_column($stale->items(),'fighter_id'),true),'a fighter the rules paused is not refreshed');
  echo 'METRICS '.wp_json_encode(['stats_parity'=>true,'ranking_parity'=>true,'counts'=>['fighters'=>$new['fighters_total'],'bouts'=>$new['countable_bouts']],'legacy_stats'=>['seconds'=>$old_time,'peak_bytes'=>$old_peak],'batched_stats'=>['seconds'=>$new_time,'peak_bytes'=>$new_peak],'network_requests'=>0,'active_rankings_unchanged'=>true])."\n";
 } finally {Transaction::rollback();WriteGuard::$worker=false;wp_cache_flush();}
 check(!$store->for_fighter($fixture[1]['id']),'fixture snapshots and jobs roll back with canonical data');

@@ -77,7 +77,7 @@ final class SystemCheckPage {
 			<a class="button" href="<?php echo esc_url( $url( 'known' ) ); ?>">Događaji koje sajt već ima (za dopunu listinga)</a>
 			<a class="button" href="<?php echo esc_url( $url( 'json' ) ); ?>">Pun izveštaj (JSON, sa kontrolnom listom)</a>
 		</p>
-		<p>Kandidati čiji je sačuvani profil stariji od <?php echo (int) \MMAF\DataEngine\Services\DataPipeline\StaleCandidates::MIN_AGE_DAYS; ?> dana ne mogu da prođu proveru karijere, a ranking refresh ih ne pokriva jer još nisu na rang listi.
+		<p>Profili koje ranking duguje: samo borci koji prolaze pravila (UFC, godine, broj borbi, porazi, ima DoB) a profil im nema dokaz cele karijere ili je sajt video noviju borbu. Starost profila sama nije razlog. Sačuvaj u <code>data/latest/</code>; <code>prepare_fighters.py</code> ga dodaje iza novih boraca iz događaja.
 			<a class="button" href="<?php echo esc_url( $url( 'stale' ) ); ?>">Red za osvežavanje (source_enrichment_queue.json)</a></p>
 		<?php if ( $rows ) : ?>
 			<details><summary>Najnovijih <?php echo (int) min( 30, count( $rows ) ); ?></summary><table class="widefat striped"><tbody>

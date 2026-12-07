@@ -54,6 +54,8 @@ jobs:
           php tests/unit/ufc-matcher.php
           php tests/unit/nationality-suggestion.php
           php tests/unit/gender-inference.php
+          php tests/unit/profile-reread.php
+          php tests/unit/other-sports.php
           php tests/unit/public-cache.php
           php tests/unit/community-handles.php
           php tests/unit/community-fan-points.php
@@ -68,6 +70,7 @@ jobs:
           php wp-content/plugins/mma-future-data-engine/tests/verify-formula-v18.php
           php wp-content/plugins/mma-future-data-engine/tests/verify-formula-v19.php
           php wp-content/plugins/mma-future-data-engine/tests/verify-formula-v20.php
+          php wp-content/plugins/mma-future-data-engine/tests/verify-formula-v21.php
   scraper:
     runs-on: ubuntu-latest
     steps:
