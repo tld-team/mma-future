@@ -168,7 +168,7 @@ final class FanLists {
 				'position' => $position,
 				'points'   => $fighter['eligible'] ? (int) ( $points[ $position ] ?? 0 ) : 0,
 				// A pick that no longer scores stays where the reader put it, with the reason shown beside it.
-				'note'     => $fighter['eligible'] ? '' : ( ! $listed ? 'No longer listed' : ( $fighter['in_ufc'] ? 'Signed with the UFC' : 'Not ranked right now' ) ),
+				'note'     => $fighter['eligible'] ? '' : ( ! $listed ? 'No longer listed' : ( $fighter['in_ufc'] ? \MMAF\DataEngine\Services\UfcSigningService::label( $fighter['ufc_status'] ?? null ) : 'Not ranked right now' ) ),
 			);
 		}
 		return $items;

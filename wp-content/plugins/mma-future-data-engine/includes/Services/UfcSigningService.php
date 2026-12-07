@@ -135,6 +135,25 @@ final class UfcSigningService {
     }
 
     public function work_compare(): array {
+        $result=$this->work_compare_step();
+        // After a completed comparison the automatic rules (once switched on) settle the safe cases.
+        if(!empty($result['done'])){self::request_auto();}
+        return $result;
+    }
+
+    /** Background step: run the automatic rules once after each completed comparison. */
+    public function work_auto(): array {
+        $state=(array)get_option(self::AUTO_OPTION,[]);
+        if(empty($state['enabled']) || empty($state['pending'])){return ['worked'=>false];}
+        // Imports audit fighter flags; wait until no import job is open.
+        if((new \MMAF\DataEngine\Services\RegularImport\Repository())->active()){return ['worked'=>false];}
+        try{$counts=$this->auto_resolve(true,0,'all')['counts'];}
+        catch(\MMAF\DataEngine\Services\RegularImport\ImportException $error){return ['worked'=>false,'blocked'=>$error->getMessage()];}
+        $state=(array)get_option(self::AUTO_OPTION,[]);unset($state['pending']);update_option(self::AUTO_OPTION,$state,false);
+        return ['worked'=>true,'ufc_auto'=>$counts];
+    }
+
+    private function work_compare_step(): array {
         global $wpdb;
         return \MMAF\DataEngine\Services\RegularImport\Transaction::run(function()use($wpdb){
             $job=$wpdb->get_row("SELECT * FROM {$this->tables['ufc_match_jobs']} WHERE status IN ('queued','running') ORDER BY id LIMIT 1 FOR UPDATE",ARRAY_A);
@@ -159,9 +178,14 @@ final class UfcSigningService {
 		global $wpdb;$where=$status==='all'?'1=1':($status==='open'?"c.status IN ('pending','deferred')":$wpdb->prepare('c.status=%s',$status));
         return $wpdb->get_results("SELECT c.*,o.display_name source_name,o.source_url,o.date_of_birth source_dob,o.gender source_gender,o.weight_class source_weight_class,o.roster_status,o.observed_at,o.source_key,o.events_json,f.display_name fighter_name,f.date_of_birth fighter_dob FROM {$this->tables['ufc_signing_candidates']} c JOIN {$this->tables['ufc_roster_observations']} o ON o.id=c.observation_id JOIN {$this->tables['fighters']} f ON f.id=c.fighter_id WHERE $where ORDER BY c.created_at DESC,c.id DESC LIMIT 500",ARRAY_A)?:[];
     }
-    public function candidate_page(string $status='open',string $search='',int $page=1): array {
+    public function candidate_page(string $status='open',string $search='',int $page=1,array $filters=[]): array {
         global $wpdb;$page=max(1,$page);$allowed=['open','pending','deferred','rejected','insufficient_evidence','confirmed','all'];if(!in_array($status,$allowed,true)){$status='open';}
         $where=$status==='all'?'1=1':($status==='open'?"c.status IN ('pending','deferred')":$wpdb->prepare('c.status=%s',$status));
+        if(in_array($filters['roster_status']??'',['current','former','log_only'],true)){$where.=$wpdb->prepare(' AND o.roster_status=%s',$filters['roster_status']);}
+        $safe="c.match_reason IN ('".implode("','",UfcMatcher::SAFE_REASONS)."') AND c.conflicts_json IN ('[]','')";
+        $strength=$filters['strength']??'';
+        if($strength==='safe'){$where.=" AND $safe";}elseif($strength==='conflict'){$where.=" AND c.conflicts_json NOT IN ('[]','')";}elseif($strength==='name_only'){$where.=" AND NOT ($safe) AND c.conflicts_json IN ('[]','')";}
+        if(($filters['scope']??'')==='ranked'){$where.=' AND rc.fighter_id IS NOT NULL';}elseif(($filters['scope']??'')==='public'){$where.=' AND f.is_public=1';}
         if($search!==''){$like='%'.$wpdb->esc_like($search).'%';$where.=$wpdb->prepare(' AND (f.display_name LIKE %s OR o.display_name LIKE %s OR o.source_key LIKE %s'.(ctype_digit($search)?' OR c.fighter_id=%d':'').')',...array_merge([$like,$like,$like],ctype_digit($search)?[(int)$search]:[]));}
         $from="FROM {$this->tables['ufc_signing_candidates']} c JOIN {$this->tables['ufc_roster_observations']} o ON o.id=c.observation_id JOIN {$this->tables['fighters']} f ON f.id=c.fighter_id LEFT JOIN {$this->tables['ranking_current']} rc ON rc.fighter_id=f.id";
         $total=(int)$wpdb->get_var("SELECT COUNT(DISTINCT c.id) $from WHERE $where");$offset=($page-1)*50;
@@ -198,18 +222,172 @@ final class UfcSigningService {
             if(!$fighter || !is_array($source) || !hash_equals((string)$row['evidence_hash'],self::evidence_hash($source)) || !hash_equals((string)$row['fighter_hash'],$current_hash)){throw new \RuntimeException('Evidence or fighter identity changed. Refresh UFC review before deciding.');}
             if(!in_array($row['status'],['pending','deferred'],true)){throw new \RuntimeException('This UFC candidate is no longer open.');}
             $conflicts=json_decode((string)$row['conflicts_json'],true)?:[];
-            if($action==='confirm'){
-                if($conflicts && !filter_var($extra_url,FILTER_VALIDATE_URL)){throw new \InvalidArgumentException('Confirmation despite a conflict requires an additional evidence URL.');}
-                $this->confirm_locked((int)$row['fighter_id'],$actor,'roster_watch',$extra_url?:((string)$row['source_url']),sanitize_textarea_field($note),null,(string)$row['source_key']);$status='confirmed';
-            }elseif($action==='reject'){$status='rejected';}elseif($action==='insufficient_evidence'){$status='insufficient_evidence';}else{$status='deferred';}
-            $now=gmdate('Y-m-d H:i:s');
-            if(false===$wpdb->update($this->tables['ufc_signing_candidates'],['status'=>$status,'decision_note'=>sanitize_textarea_field($note),'decision_evidence_hash'=>$row['evidence_hash'],'decision_run_id'=>$row['source_run_id'],'decision_source_json'=>$row['source_evidence_json'],'resolved_by'=>$actor,'resolved_at'=>$now,'updated_at'=>$now],['id'=>$candidate_id])){throw new \RuntimeException($wpdb->last_error);}
-            $this->record_decision($row,$candidate_id,$action,$actor,$note,$now);
-            if(in_array($action,['confirm','reject','insufficient_evidence'],true)){$this->save_link((string)$row['source_key'],(int)$row['fighter_id'],$action==='reject'?'different':'verified',$actor,(string)$row['evidence_hash'],$note);}
-            (new AuditLogService())->write('ufc_candidate_decision','fighter',(int)$row['fighter_id'],['status'=>$row['status'],'evidence_hash'=>$row['evidence_hash'],'fighter_hash'=>$row['fighter_hash']],['status'=>$status,'candidate_id'=>$candidate_id,'evidence_hash'=>$row['evidence_hash'],'fighter_hash'=>$row['fighter_hash']],sanitize_textarea_field($note),$actor);
-			if($action==='confirm'){$this->after_change((int)$row['fighter_id'],$actor);}
+            if($action==='confirm' && $conflicts && !filter_var($extra_url,FILTER_VALIDATE_URL)){throw new \InvalidArgumentException('Confirmation despite a conflict requires an additional evidence URL.');}
+            $this->decide_locked($row,$candidate_id,$action,$actor,$note,$extra_url,'roster_watch',$action);
 			return $row;
 		});
+    }
+
+    /** Shared by administrator and automatic decisions; the caller holds the candidate row lock. */
+    private function decide_locked(array $row,int $candidate_id,string $action,int $actor,string $note,string $extra_url,string $source,string $recorded_action): void {
+        global $wpdb;
+        if($action==='confirm'){
+            $this->confirm_locked((int)$row['fighter_id'],$actor,$source,$extra_url?:((string)$row['source_url']),sanitize_textarea_field($note),null,(string)$row['source_key']);$status='confirmed';
+        }elseif($action==='reject'){$status='rejected';}elseif($action==='insufficient_evidence'){$status='insufficient_evidence';}else{$status='deferred';}
+        $now=gmdate('Y-m-d H:i:s');
+        if(false===$wpdb->update($this->tables['ufc_signing_candidates'],['status'=>$status,'decision_note'=>sanitize_textarea_field($note),'decision_evidence_hash'=>$row['evidence_hash'],'decision_run_id'=>$row['source_run_id'],'decision_source_json'=>$row['source_evidence_json'],'resolved_by'=>$actor,'resolved_at'=>$now,'updated_at'=>$now],['id'=>$candidate_id])){throw new \RuntimeException($wpdb->last_error);}
+        $this->record_decision($row,$candidate_id,$recorded_action,$actor,$note,$now);
+        if(in_array($action,['confirm','reject','insufficient_evidence'],true)){$this->save_link((string)$row['source_key'],(int)$row['fighter_id'],$action==='reject'?'different':'verified',$actor,(string)$row['evidence_hash'],$note);}
+        (new AuditLogService())->write('ufc_candidate_decision','fighter',(int)$row['fighter_id'],['status'=>$row['status'],'evidence_hash'=>$row['evidence_hash'],'fighter_hash'=>$row['fighter_hash']],['status'=>$status,'candidate_id'=>$candidate_id,'evidence_hash'=>$row['evidence_hash'],'fighter_hash'=>$row['fighter_hash'],'decided_by'=>$recorded_action],sanitize_textarea_field($note),$actor);
+        if($action==='confirm'){$this->after_change((int)$row['fighter_id'],$actor);}
+    }
+
+    public const AUTO_OPTION='mmaf_ufc_auto_resolve';
+
+    /** Automatic rules run after imports only once an administrator applied them the first time. */
+    public static function auto_enabled(): bool {
+        $state=get_option(self::AUTO_OPTION,[]);return is_array($state) && !empty($state['enabled']);
+    }
+
+    /**
+     * Resolve unambiguous UFC evidence without an administrator click.
+     * Candidates: UfcMatcher::tier() confirms name + exact DOB (current, former and log-only roster alike)
+     * and rejects namesakes whose dates of birth are two or more years apart.
+     * Career: a fighter whose own stored Tapology history holds a completed professional UFC bout is confirmed.
+     * Dry run (default) only reports. Applying also switches the rules on for later imports.
+     */
+    public function auto_resolve(bool $apply,int $actor=0,string $scope='all'): array {
+        if(!in_array($scope,['all','candidates','career'],true)){throw new \InvalidArgumentException('Scope must be all, candidates or career.');}
+        if($apply){
+            \MMAF\DataEngine\Services\RegularImport\WriteGuard::assertAllowed();
+            if((new \MMAF\DataEngine\Services\RegularImport\Repository())->active()){throw new \MMAF\DataEngine\Services\RegularImport\ImportException('An import is still open. Apply the UFC rules after it finishes.','busy',true);}
+        }
+        $report=['mode'=>$apply?'apply':'dry_run','scope'=>$scope,'confirm'=>[],'reject'=>[],'career'=>[],'manual_by_roster_status'=>[],'skipped'=>[]];
+        if($scope!=='career'){$this->auto_candidates($apply,$actor,$report);}
+        if($scope!=='candidates'){$this->auto_career($apply,$actor,$report);}
+        $report['counts']=['confirm'=>count($report['confirm']),'reject'=>count($report['reject']),'career'=>count($report['career']),'manual'=>array_sum($report['manual_by_roster_status']),'skipped'=>count($report['skipped'])];
+        if($apply){
+            update_option(self::AUTO_OPTION,['enabled'=>true,'enabled_at'=>(((array)get_option(self::AUTO_OPTION,[]))['enabled_at']??gmdate('c')),'last_run_at'=>gmdate('c'),'last_counts'=>$report['counts'],'actor'=>$actor],false);
+            (new AuditLogService())->write('ufc_auto_resolve','system',0,null,['scope'=>$scope,'counts'=>$report['counts']],'Automatic UFC rules applied.',$actor);
+        }
+        return $report;
+    }
+
+    private function auto_candidate_rows(string $where): array {
+        global $wpdb;$t=$this->tables;
+        return $wpdb->get_results("SELECT c.*,o.source_url,o.source_key,o.display_name source_name,o.evidence_json source_evidence_json,o.last_run_id source_run_id,o.roster_status,f.display_name fighter_name,f.is_public fighter_public,f.in_ufc fighter_in_ufc,CASE WHEN EXISTS(SELECT 1 FROM {$t['ranking_current']} rc WHERE rc.fighter_id=f.id) THEN 1 ELSE 0 END ranked FROM {$t['ufc_signing_candidates']} c JOIN {$t['ufc_roster_observations']} o ON o.id=c.observation_id JOIN {$t['fighters']} f ON f.id=c.fighter_id WHERE f.deleted_soft=0 AND $where ORDER BY c.id",ARRAY_A)?:[];
+    }
+
+    private function auto_candidates(bool $apply,int $actor,array &$report): void {
+        global $wpdb;
+        // A candidate an administrator has ever decided on (or reopened) is never decided automatically again.
+        foreach($this->auto_candidate_rows("c.status='pending' AND NOT EXISTS (SELECT 1 FROM {$this->tables['ufc_candidate_decisions']} d WHERE d.candidate_id=c.id)") as $row){
+            $conflicts=json_decode((string)$row['conflicts_json'],true)?:[];$tier=UfcMatcher::tier((string)$row['match_reason'],$conflicts);
+            if($tier==='manual'){$key=(string)$row['roster_status'];$report['manual_by_roster_status'][$key]=($report['manual_by_roster_status'][$key]??0)+1;continue;}
+            $item=['candidate_id'=>(int)$row['id'],'fighter_id'=>(int)$row['fighter_id'],'fighter'=>$row['fighter_name'],'roster_name'=>$row['source_name'],'roster_status'=>$row['roster_status'],'reason'=>$row['match_reason'],'ranked'=>(bool)$row['ranked'],'public'=>(bool)$row['fighter_public']];
+            if($tier==='reject'){$dob=array_values(array_filter($conflicts,static fn($c)=>($c['type']??'')==='date_of_birth'))[0]??[];$item['roster_dob']=$dob['source']??null;$item['fighter_dob']=$dob['fighter']??null;}
+            if(!$apply){$report[$tier][]=$item;continue;}
+            $note=$tier==='confirm'
+                ?sprintf('Automatski potvrđeno: roster.watch (%s) — isto ime i datum rođenja, bez konflikta.',$row['roster_status'])
+                :sprintf('Automatski odbijeno: imenjak — datum rođenja na roster.watch %s, kod borca %s.',$item['roster_dob']??'?',$item['fighter_dob']??'?');
+            try{
+                $done=\MMAF\DataEngine\Services\RegularImport\Transaction::run(function()use($row,$tier,$actor,$note,$wpdb){
+                    $locked=$wpdb->get_row($wpdb->prepare("SELECT c.*,o.source_url,o.source_key,o.display_name source_name,o.evidence_json source_evidence_json,o.last_run_id source_run_id FROM {$this->tables['ufc_signing_candidates']} c JOIN {$this->tables['ufc_roster_observations']} o ON o.id=c.observation_id WHERE c.id=%d FOR UPDATE",(int)$row['id']),ARRAY_A);
+                    if(!$locked || $locked['status']!=='pending'){return 'no_longer_pending';}
+                    $source=json_decode((string)$locked['source_evidence_json'],true);
+                    if(!is_array($source) || !hash_equals((string)$locked['evidence_hash'],self::evidence_hash($source))){return 'evidence_changed';}
+                    if(!hash_equals((string)$locked['fighter_hash'],$this->current_fighter_hash((int)$locked['fighter_id']))){return 'fighter_changed';}
+                    $this->decide_locked($locked,(int)$locked['id'],$tier,$actor,$note,'','roster_watch_auto','auto_'.$tier);
+                    return 'done';
+                });
+            }catch(\Throwable $error){$done='error: '.substr($error->getMessage(),0,120);}
+            if($done==='done'){$report[$tier][]=$item;}else{$report['skipped'][]=$item+['why'=>$done];}
+        }
+    }
+
+    private function current_fighter_hash(int $fighter_id): string {
+        global $wpdb;$fighter=$wpdb->get_row($wpdb->prepare("SELECT id,display_name,date_of_birth,gender,weight_class,in_ufc,deleted_soft FROM {$this->tables['fighters']} WHERE id=%d",$fighter_id),ARRAY_A);
+        if(!$fighter){return '';}
+        $index=UfcMatcher::build_index([$fighter],array_map(static fn($alias)=>['fighter_id'=>$fighter_id,'alias'=>$alias],$this->aliases_for($fighter_id)));
+        return (string)($index['fighters'][$fighter_id]['identity_hash']??'');
+    }
+
+    /** Fighters whose own stored source history contains a completed professional UFC bout. */
+    private function auto_career(bool $apply,int $actor,array &$report): void {
+        global $wpdb;$profiles=\MMAF\DataEngine\Services\DataPipeline\Schema::tables()['profiles'];$like='%'.$wpdb->esc_like('"event_name":"UFC').'%';$cursor=0;$store=new \MMAF\DataEngine\Services\DataPipeline\ProfileStore();
+        do{
+            $rows=$wpdb->get_results($wpdb->prepare("SELECT id,source_fighter_id,fighter_id,payload_json FROM $profiles WHERE id>%d AND source_type='tapology' AND payload_json IS NOT NULL AND payload_json LIKE %s ORDER BY id LIMIT 50",$cursor,$like),ARRAY_A)?:[];
+            foreach($rows as $snapshot){
+                $cursor=(int)$snapshot['id'];$profile=json_decode((string)$snapshot['payload_json'],true);
+                $bouts=is_array($profile)?UfcMatcher::career_ufc_bouts($profile):[];if(!$bouts){continue;}
+                $ids=$wpdb->get_col($wpdb->prepare("SELECT DISTINCT fighter_id FROM {$this->tables['fighter_sources']} WHERE source_type='tapology' AND source_fighter_id=%s AND fighter_id IS NOT NULL LIMIT 2",$snapshot['source_fighter_id']));
+                $fighter_id=count($ids)===1?(int)$ids[0]:(!$ids?(int)$snapshot['fighter_id']:0);$stored=$fighter_id?$store->for_fighter($fighter_id):null;
+                if(!$stored || (int)$stored['id']!==(int)$snapshot['id']){$report['skipped'][]=['source_fighter_id'=>$snapshot['source_fighter_id'],'why'=>'profile_identity_ambiguous'];continue;}
+                $item=$this->career_item($fighter_id,$bouts);if(!$item){continue;}
+                if(!$apply){$report['career'][]=$item;continue;}
+                try{$this->confirm_from_career($fighter_id,$bouts,$actor);$report['career'][]=$item;}catch(\Throwable $error){$report['skipped'][]=$item+['why'=>'error: '.substr($error->getMessage(),0,120)];}
+            }
+        }while(count($rows)===50);
+    }
+
+    private function career_item(int $fighter_id,array $bouts): ?array {
+        global $wpdb;$t=$this->tables;
+        $fighter=$wpdb->get_row($wpdb->prepare("SELECT id,display_name,is_public,in_ufc,deleted_soft,CASE WHEN EXISTS(SELECT 1 FROM {$t['ranking_current']} rc WHERE rc.fighter_id=f.id) THEN 1 ELSE 0 END ranked FROM {$t['fighters']} f WHERE id=%d",$fighter_id),ARRAY_A);
+        if(!$fighter || (int)$fighter['in_ufc']===1 || (int)$fighter['deleted_soft']===1){return null;}
+        return ['fighter_id'=>$fighter_id,'fighter'=>$fighter['display_name'],'ufc_bouts'=>count($bouts),'latest_ufc_bout'=>$bouts[0]['event_name'].' · '.$bouts[0]['date'],'ranked'=>(bool)$fighter['ranked'],'public'=>(bool)$fighter['is_public']];
+    }
+
+    private function confirm_from_career(int $fighter_id,array $bouts,int $actor): void {
+        $latest=$bouts[0];$note=sprintf('Automatski potvrđeno: %d profesionalnih borbi na UFC događajima u sopstvenoj Tapology istoriji (poslednja: %s, %s).',count($bouts),$latest['event_name'],$latest['date']);
+        \MMAF\DataEngine\Services\RegularImport\Transaction::run(function()use($fighter_id,$latest,$note,$actor){
+            $this->confirm_locked($fighter_id,$actor,'career_history',$latest['event_url'],$note,null,$latest['source_event_id']?:null);
+            $this->after_change($fighter_id,$actor);
+        });
+    }
+
+    /** Ask the background worker to run the automatic rules after the current import finishes. */
+    public static function request_auto(): void {
+        $state=get_option(self::AUTO_OPTION,[]);if(!is_array($state) || empty($state['enabled']) || !empty($state['pending'])){return;}
+        $state['pending']=true;update_option(self::AUTO_OPTION,$state,false);
+    }
+
+    /** 'current', 'former' or null for a fighter row; cached per request. */
+    public static function status_for(array $fighter): ?string {
+        static $cache=[];if(empty($fighter['in_ufc'])){return null;}$id=(int)($fighter['id']??0);
+        return $cache[$id]??=((new self())->exclusion_status($id)??'current');
+    }
+
+    /** Public wording for the two UFC exclusions. */
+    public static function label(?string $status): string {
+        return $status==='former'?'Former UFC fighter':'Signed with the UFC';
+    }
+
+    /**
+     * Which UFC exclusion applies, for labels: current (on the roster now), former (left the
+     * roster or only fought there per own history), or null when no active confirmation exists.
+     */
+    public function exclusion_status(int $fighter_id): ?string {
+        $signing=$this->signing($fighter_id);if(!$signing){return null;}
+        if(($signing['source_type']??'')==='career_history'){return 'former';}
+        global $wpdb;$status=$signing['source_ref']?$wpdb->get_var($wpdb->prepare("SELECT roster_status FROM {$this->tables['ufc_roster_observations']} WHERE source_key=%s",$signing['source_ref'])):null;
+        if(!$status){$status=$wpdb->get_var($wpdb->prepare("SELECT o.roster_status FROM {$this->tables['ufc_signing_candidates']} c JOIN {$this->tables['ufc_roster_observations']} o ON o.id=c.observation_id WHERE c.fighter_id=%d AND c.status IN ('confirmed','fighter_confirmed') ORDER BY (o.roster_status='current') DESC LIMIT 1",$fighter_id));}
+        return $status==='current'?'current':($status?'former':'current');
+    }
+
+    /** One administrator decision for many candidates; each item keeps its own evidence and identity check. */
+    public function resolve_many(array $items,string $action,int $actor,string $note): array {
+        $out=['done'=>0,'skipped'=>[]];
+        foreach($items as $item){
+            [$id,$evidence,$fighter]=array_pad(explode('|',(string)$item,3),3,'');
+            try{
+                if($action==='confirm'){
+                    global $wpdb;$conflicts=(string)$wpdb->get_var($wpdb->prepare("SELECT conflicts_json FROM {$this->tables['ufc_signing_candidates']} WHERE id=%d",(int)$id));
+                    if(json_decode($conflicts,true)){$out['skipped'][]=['candidate_id'=>(int)$id,'why'=>'conflict_needs_individual_evidence'];continue;}
+                }
+                $this->resolve_candidate((int)$id,$action,$actor,$note,$evidence,$fighter);++$out['done'];
+            }catch(\Throwable $error){$out['skipped'][]=['candidate_id'=>(int)$id,'why'=>$error->getMessage()];}
+        }
+        return $out;
     }
 
     private function save_link(string $key,int $fighter_id,string $status,int $actor,string $hash,string $note): void {

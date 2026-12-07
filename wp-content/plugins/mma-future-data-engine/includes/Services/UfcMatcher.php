@@ -1,7 +1,10 @@
 <?php
 namespace MMAF\DataEngine\Services;
 
-/** Deterministic suggestions. Every result still requires an administrator's decision. */
+/**
+ * Deterministic roster matching. Only unambiguous identities are resolved automatically
+ * (see tier()); every other candidate still requires an administrator's decision.
+ */
 final class UfcMatcher {
     public const VERSION = '2';
 
@@ -88,6 +91,49 @@ final class UfcMatcher {
             if($multiple){$conflicts[]=['type'=>'multiple_name_matches','count'=>count($found)];}
             $out[]=['fighter_id'=>(int)$id,'reason'=>$reason,'conflicts'=>$conflicts,'signals'=>$signals,'fighter_hash'=>$fighter['identity_hash'],'already_confirmed'=>!empty($fighter['in_ufc'])];
         }
+        return $out;
+    }
+
+    /** Match reasons that tie the roster row to one person: same name or verified link plus the same date of birth. */
+    public const SAFE_REASONS=['name_and_date_of_birth','similar_name_and_date_of_birth','verified_link'];
+
+    /**
+     * Automatic decision tier for a stored candidate.
+     * confirm: identity proven by name + exact date of birth (or an earlier verified link) with no conflict.
+     * reject:  the two dates of birth are at least two calendar years apart, so the match is only a namesake.
+     * manual:  everything else stays with the administrator.
+     */
+    public static function tier(string $reason,array $conflicts): string {
+        foreach($conflicts as $conflict){
+            if(($conflict['type']??'')!=='date_of_birth' || $reason==='verified_link'){continue;}
+            $source=(int)substr((string)($conflict['source']??''),0,4);$fighter=(int)substr((string)($conflict['fighter']??''),0,4);
+            if($source>1900 && $fighter>1900 && abs($source-$fighter)>=2){return 'reject';}
+        }
+        return in_array($reason,self::SAFE_REASONS,true) && !$conflicts ? 'confirm' : 'manual';
+    }
+
+    /**
+     * True for a UFC-promoted MMA card, by event name. Mirrors the scraper's
+     * normalize.is_ufc_promotion() name rule; Road to UFC, Dana White's Contender
+     * Series and UFC Fight Pass Invitational (grappling) are not UFC roster bouts.
+     */
+    public static function is_ufc_event(string $event_name): bool {
+        $event=trim(preg_replace('/\s+/u',' ',$event_name));
+        return (bool)preg_match('/^UFC(?:\s+(?:\d+|Fight Night|on\b|Vegas\b|[A-Z]{2,4}\b)|\s*:)/i',$event);
+    }
+
+    /** Completed professional MMA bouts on UFC cards in a fighter's own stored source history. */
+    public static function career_ufc_bouts(array $profile): array {
+        if(($profile['status']??'')!=='success'){return [];}
+        $out=[];
+        foreach((array)($profile['fight_history']??[]) as $row){
+            if(!is_array($row) || !self::is_ufc_event((string)($row['event_name']??''))){continue;}
+            $sport=strtolower((string)($row['source_sport']??$row['discipline']??''));
+            if(($row['is_professional']??false)!==true || $sport!=='mma' || !empty($row['is_cancelled']) || !empty($row['is_upcoming']) || !empty($row['is_exhibition'])){continue;}
+            if(!in_array((string)($row['result']??''),['win','loss','draw','no_contest'],true)){continue;}
+            $out[]=['event_name'=>(string)$row['event_name'],'date'=>(string)($row['fight_date']??$row['event_date']??''),'event_url'=>(string)($row['event_url']??''),'source_event_id'=>(string)($row['source_event_id']??''),'opponent'=>(string)($row['opponent_name']??''),'result'=>(string)$row['result']];
+        }
+        usort($out,static fn($a,$b)=>strcmp($b['date'],$a['date']));
         return $out;
     }
 }

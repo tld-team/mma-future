@@ -153,6 +153,7 @@ final class FightersController extends AbstractRestController {
 			'is_public'          => $this->output_bool( $fighter['is_public'] ),
 			'is_rankable'        => $this->output_bool( $fighter['is_rankable'] ),
 			'in_ufc'             => $this->output_bool( $fighter['in_ufc'] ),
+			'ufc_status'         => \MMAF\DataEngine\Services\UfcSigningService::status_for( $fighter ),
 			'ranking_status'     => array( 'state' => $ranking_state, 'is_currently_ranked' => 'rankable' === (string) ( $fighter['rankability_status'] ?? '' ) && 'normal' === $tracking && $this->output_bool( $fighter['is_rankable'] ) ),
 		);
 	}

@@ -364,6 +364,9 @@ final class Engine {
 							$summary['profile_changes']['facts_fields']=($summary['profile_changes']['facts_fields']??0)+(int)$result['summary']['fields_applied_total'];
 						}
 						(new \MMAF\DataEngine\Services\Scoring\CareerRecords())->observe($fighter_id,$latest['profile'],$latest['content_hash'],$actor);
+						// A UFC bout in the fighter's own history is UFC evidence. The confirmation itself runs in the
+						// background after this import, because the import audit allows only disposition flag changes.
+						if(\MMAF\DataEngine\Services\UfcMatcher::career_ufc_bouts($latest['profile'])){\MMAF\DataEngine\Services\UfcSigningService::request_auto();$summary['profile_changes']['ufc_career_evidence']=($summary['profile_changes']['ufc_career_evidence']??0)+1;}
 						$disposition=(new \MMAF\DataEngine\Services\RankingDispositionService())->apply($fighter_id,$actor);
 						$outcome=$disposition['outcome']??'candidate';$summary['ranking_dispositions'][$outcome]=($summary['ranking_dispositions'][$outcome]??0)+1;
 						if(!empty($disposition['published'])){$summary['ranking_disposition_profiles_published']=($summary['ranking_disposition_profiles_published']??0)+1;}

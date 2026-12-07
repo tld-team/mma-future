@@ -1,6 +1,6 @@
 # UFC potpisi: uputstvo za operatora
 
-UFC roster se preuzima lokalno. WordPress ne kontaktira `roster.watch` i uvoz sam ne uklanja borca iz rangiranja. Borac izlazi iz rangiranja tek kada administrator potvrdi kandidata ili ručno evidentira vest.
+UFC roster se preuzima lokalno. WordPress ne kontaktira `roster.watch`. Pravilo: borac koji je **sada ili je ranije bio** u UFC-u ne ulazi u MMA Future ranking — trenutni i bivši roster (`former.html`) i log promena tretiraju se isto. Isključenje je trajno. Sam uvoz dokumenta ne uklanja nikoga; to radi potvrda (administratorska ili automatska, vidi ispod).
 
 ## Redovni paket
 
@@ -41,9 +41,32 @@ wp mmaf background work
 
 `--fighter-id=ID` sužava poređenje na jednog kanonskog borca. `--apply` vraća ID posla; `status` prikazuje njegov napredak. Admin dugme **Ponovi poređenje** radi isto.
 
+## Automatska pravila
+
+Sigurni slučajevi rešavaju se bez klika:
+
+- **Potvrda sa rostera**: ime (ili poznat alias/transliteracija) i tačan datum rođenja se poklapaju sa trenutnim, bivšim ili log-only zapisom, bez ikakvog konflikta. Izvor potvrde je `roster_watch_auto`.
+- **Potvrda iz sopstvene istorije**: sačuvani Tapology profil borca ima završenu profesionalnu MMA borbu na UFC događaju (UFC 300, UFC Fight Night, UFC on ESPN…). Road to UFC, Contender Series i Fight Pass Invitational se ne računaju. Izvor je `career_history`, a dokaz je link na taj događaj.
+- **Odbijanje imenjaka**: datumi rođenja se razlikuju dve ili više godina — to je druga osoba. Veza se pamti kao „različit borac".
+
+Sve ostalo (samo ime bez datuma rođenja, više boraca sa istim imenom, razlika u polu, razlika od jedne godine) ostaje za ručni pregled. Kandidata o kojem je administrator već odlučivao ili ga je ponovo otvorio pravila više ne diraju. Svaka automatska odluka ima zapis u istoriji odluka i ispravlja se isto kao ručna.
+
+Pravila su isključena dok ih administrator prvi put ne primeni:
+
+```bash
+wp mmaf ufc resolve                 # samo izveštaj (dry run), sa spiskom po borcu
+wp mmaf ufc resolve --format=json   # pun izveštaj
+wp mmaf ufc resolve --apply         # primeni i ostavi pravila uključena
+wp mmaf background work
+```
+
+Isto postoji na **Review → UFC Signings → Automatska UFC pravila** („Prikaži šta bi pravila sada uradila", pa „Primeni"). Kada su uključena, pozadinski posao ih pokreće posle svakog završenog poređenja i posle importa koji je doneo profil sa UFC borbom. Dok je import otvoren, pravila čekaju, jer import dozvoljava samo promene iz ranking-disposition pravila.
+
+Javni profil razlikuje „Signed with the UFC" (trenutni roster ili vest) i „Former UFC fighter" (bivši roster ili UFC borba u istoriji); REST polje `ufc_status` vraća `current`, `former` ili `null`.
+
 ## Administratorska potvrda
 
-1. Otvori **Review → UFC Signings**.
+1. Otvori **Review → UFC Signings**. Filteri sužavaju spisak po rosteru (trenutni/bivši/log), jačini poklapanja i rangiranim borcima; više kandidata bez konflikta može se rešiti odjednom („Primeni na izabrane").
 2. Uporedi MMA Future borca, roster.watch profil, datum rođenja i prikazane konflikte.
 3. Uz obrazloženje izaberi **Potvrdi UFC**, **Različit borac**, **Isti borac — nedovoljan dokaz** ili **Odloži proveru**. Za potvrdu uprkos konfliktu dodaj i nezavisan URL dokaza.
 

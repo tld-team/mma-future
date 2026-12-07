@@ -47,3 +47,31 @@ $package=new MMAF\DataEngine\Services\RegularImport\Package();$freshness=new Ref
 expect_match($freshness->invoke($package,$base)===null,'fresh standalone UFC evidence passes');
 $stale=$base;$stale['scraped_at']=gmdate('c',time()-49*3600);expect_match($freshness->invoke($package,$stale)!==null,'snapshot older than 48 hours is rejected');
 $GLOBALS['ufc_test_options']['mmaf_ufc_roster_last_import']=['scraped_at'=>gmdate('c',time()+60)];expect_match($freshness->invoke($package,$base)!==null,'older snapshot cannot overwrite a newer import');
+
+// Automatic decision tiers.
+expect_match(UfcMatcher::tier('name_and_date_of_birth',[])==='confirm','name + exact DOB without conflict is confirmed automatically');
+expect_match(UfcMatcher::tier('similar_name_and_date_of_birth',[])==='confirm','transliterated name + exact DOB is confirmed automatically');
+expect_match(UfcMatcher::tier('verified_link',[])==='confirm','an earlier verified identity link is confirmed automatically');
+expect_match(UfcMatcher::tier('canonical_name',[])==='manual','name without a DOB stays manual');
+expect_match(UfcMatcher::tier('name_and_date_of_birth',[['type'=>'multiple_name_matches','count'=>2]])==='manual','several fighters with one name stay manual');
+expect_match(UfcMatcher::tier('name_and_date_of_birth',[['type'=>'gender','source'=>'male','fighter'=>'female']])==='manual','gender conflict stays manual');
+expect_match(UfcMatcher::tier('name_variant',[['type'=>'date_of_birth','source'=>'1983-08-02','fighter'=>'1985-04-16'],['type'=>'multiple_name_matches','count'=>2]])==='reject','namesake born two years apart is rejected');
+expect_match(UfcMatcher::tier('canonical_name',[['type'=>'date_of_birth','source'=>'1994-05-16','fighter'=>'1995-05-16']])==='manual','one-year DOB difference may be a typo and stays manual');
+expect_match(UfcMatcher::tier('verified_link',[['type'=>'date_of_birth','source'=>'1980-01-01','fighter'=>'1990-01-01']])==='manual','verified link is never auto-rejected');
+expect_match(UfcMatcher::tier('canonical_name',[['type'=>'date_of_birth','source'=>'','fighter'=>'1990-01-01']])==='manual','missing DOB is not a rejection');
+
+// UFC cards in a fighter's own history.
+foreach(['UFC 300: Pereira vs. Hill','UFC Fight Night','UFC Fight Night 245: Moreno vs. Albazi','UFC on ESPN 54','UFC on FOX 30','UFC on ESPN+ 12','UFC Vegas 90','UFC: Resolution'] as $name){expect_match(UfcMatcher::is_ufc_event($name),"UFC card: $name");}
+foreach(['Road to UFC: Japan','Dana White\'s Contender Series 2026','Contender Series 2026','UFC Fight Pass Invitational 6','LFA 247: Breno vs. Torres','PFL New York','Super RIZIN 5','UFCX Amateur'] as $name){expect_match(!UfcMatcher::is_ufc_event($name),"not a UFC roster card: $name");}
+$row=['event_name'=>'UFC Fight Night','fight_date'=>'2025-03-15','event_url'=>'https://www.tapology.com/fightcenter/events/120489-ufc-fight-night','source_event_id'=>'tapology_event_120489','opponent_name'=>'Su Young You','result'=>'loss','discipline'=>'mma','source_sport'=>'mma','is_professional'=>true,'is_cancelled'=>false,'is_upcoming'=>false];
+$profile=['status'=>'success','fight_history'=>[
+    $row,
+    ['event_name'=>'LFA 200','fight_date'=>'2024-01-01','result'=>'win','source_sport'=>'mma','is_professional'=>true],
+    array_merge($row,['event_name'=>'UFC 320','fight_date'=>'2026-11-01','result'=>'','is_upcoming'=>true]),
+    array_merge($row,['event_name'=>'UFC 310','fight_date'=>'2025-12-01','is_cancelled'=>true]),
+    array_merge($row,['event_name'=>'UFC Fight Pass Invitational 4','source_sport'=>'grappling']),
+    array_merge($row,['event_name'=>'UFC 299','is_professional'=>false]),
+]];
+$bouts=UfcMatcher::career_ufc_bouts($profile);
+expect_match(count($bouts)===1 && $bouts[0]['source_event_id']==='tapology_event_120489','only completed professional MMA bouts on UFC cards count as career evidence');
+expect_match(!UfcMatcher::career_ufc_bouts(['status'=>'error','fight_history'=>[$row]]),'failed profile gives no career evidence');
