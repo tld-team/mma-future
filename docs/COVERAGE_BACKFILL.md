@@ -47,9 +47,30 @@ Borac sa sačuvanim profilom dobija učitanu karijeru (borbe, poslednja borba, p
 
 Kandidati sačuvani pre ove promene: dugme **Učitaj karijere kandidata** na Fighters stranici, ili `wp mmaf data-process enqueue-candidates` (izveštaj) / `--apply`.
 
-## Zastareli profili kandidata
+## Profili koje ranking duguje (red za osvežavanje)
 
-Provera karijere traži profil mlađi od 30 dana. Ranking refresh red pokriva samo borce koji su već na rang listi, pa kandidat bez rang pozicije može da ostane zaglavljen. **System Check → Red za osvežavanje** (ili `wp mmaf data-process refresh-queue > source_enrichment_queue.json`) daje `mmaf_source_enrichment_v1` spisak kandidata čiji je profil stariji od 20 dana, koji su se borili od početka perioda i nisu isključeni pravilima. Fajl se stavlja u `data/latest/source_enrichment_queue.json`; `prepare_fighters.py` ga sam spaja sa redovnim redom.
+Formula prihvata proveru karijere samo ako je profil skinut u poslednjih 30 dana (`FormulaV18::MAX_VERIFICATION_AGE_DAYS`). Borac sa starijim profilom ide u provisional ili ineligible („last successful check is older than the verification window"), a borac sa skinutog kartona bez sačuvanog profila ne može ni da se pripremi.
+
+**System Check → Red za osvežavanje** (ili `wp mmaf data-process refresh-queue > source_enrichment_queue.json`) daje jedan `mmaf_source_enrichment_v1` spisak svih takvih profila. Svi su normalno praćeni, nisu UFC ni isključeni pravilima i borili su se od početka perioda. Redosled (`ranking_tier`):
+
+| | Grupa | `stale_reason` |
+|---|---|---|
+| 0 | Na rang listi, profil stariji od 20 dana (da ne ispadnu) | `ranked_profile_expiring` |
+| 1 | Čeka odobrenje | `candidate_profile_stale` |
+| 2 | Odobreni, a nisu na rang listi | `candidate_profile_stale` |
+| 3 | Nema sačuvan profil, a bio je na skinutom kartonu iz perioda | `event_participant_profile_missing` |
+| 4 | Ostali | `candidate_profile_stale` |
+
+Unutar grupe: prvo imena sa klijentove kontrolne liste (samo redosled, nije izvor), pa poeni iz aktivnog obračuna, pa W–L, pa poslednja borba. Protivnici poznati samo iz tuđe karijere se ne skidaju.
+
+### Rutina uz redovni run
+
+1. Posle skidanja događaja: System Check → *Red za osvežavanje* → sačuvaj kao `app/public/dev-tools/scraper/data/latest/source_enrichment_queue.json`.
+2. `prepare_fighters.py`: prvo novi borci iz događaja, pa dugovani profili po redu. Profili koje je scraper lokalno skinuo u poslednjih 20 dana se preskaču, pa se skripta može ponavljati usred posla. `--enrichment-limit N` ograničava koliko dugovanih ulazi u jedan run.
+3. `run-fighters.command`, paket, import. Import sam ponovo priprema borce i proverava karijeru; ručno ostaju draft, odobravanje i aktivacija.
+4. Posle importa izvoz se smanjuje. Posle prvog čišćenja zaostatka svaki run nosi samo dnevni priliv (oko 1/30 rangiranih i kandidata dnevno).
+
+Poseban scraper red `build-ranking-refresh-queue` više nije potreban za rangirane; oni su grupa 0.
 
 ## Lista boraca
 

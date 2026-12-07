@@ -175,7 +175,25 @@ try {
  $stale=new \MMAF\DataEngine\Services\DataPipeline\StaleCandidates();$staleIds=array_column($stale->items(20),'fighter_id');
  check(in_array($candidate['fighter_id'],$staleIds,true) && !in_array($candidate['fighter_id'],array_column($stale->items(60),'fighter_id'),true),'a candidate with a stored profile older than the limit is in the refresh queue');
  $staleItem=current(array_filter($stale->items(20),static fn($i)=>$i['fighter_id']===$candidate['fighter_id']));$staleExport=$stale->export(20);
- check(in_array($staleItem['ranking_tier'],[2,3],true) && $staleItem['priority']>=1000 && array_sum($staleExport['tiers'])===count($staleExport['items']),'refresh items carry a ranking tier and a priority prepare_fighters.py keeps');
+ check(in_array($staleItem['ranking_tier'],[1,4],true) && $staleItem['stale_reason']==='candidate_profile_stale' && $staleItem['priority']>=1000 && array_sum($staleExport['tiers'])===count($staleExport['items']) && count($staleExport['tiers'])===5,'refresh items carry a ranking tier and a priority prepare_fighters.py keeps');
+ // A ranked fighter whose profile ages is refreshed too, ahead of every candidate.
+ $wpdb->insert($t['ranking_current'],['ranking_run_id'=>949660,'board_key'=>'owed_fixture','fighter_id'=>$candidate['fighter_id'],'rank_position'=>1,'total_score'=>1,'created_at'=>gmdate('Y-m-d H:i:s')]);
+ $rankedItems=$stale->items(20);$rankedItem=current(array_filter($rankedItems,static fn($i)=>$i['fighter_id']===$candidate['fighter_id']));
+ check($rankedItem && $rankedItem['ranking_tier']===0 && $rankedItem['stale_reason']==='ranked_profile_expiring' && $rankedItems[0]['ranking_tier']===0,'a ranked fighter with an aging profile is first in the refresh queue');
+ $wpdb->delete($t['ranking_current'],['board_key'=>'owed_fixture']);
+ // A fighter on a scraped card in the period without a stored profile is owed one; a career-only opponent is not.
+ $cardDate=gmdate('Y-m-d',time()-10*86400);
+ $newcomer=fixture_fighter(949660201,'Scraped card newcomer',['status'=>'provisional','is_public'=>0,'is_rankable'=>0,'rankability_status'=>'pending_review']);
+ $careerFoe=fixture_fighter(949660202,'Career only opponent',['status'=>'provisional','is_public'=>0,'is_rankable'=>0,'rankability_status'=>'pending_review']);
+ $cardEvent=(new \MMAF\DataEngine\Repositories\EventRepository())->insert(['event_name'=>'Owed Card 1','normalized_event_name'=>'owed card 1','event_date'=>$cardDate,'status'=>'completed','promotion_name'=>'Owed Promotion']);
+ $careerEvent=(new \MMAF\DataEngine\Repositories\EventRepository())->insert(['event_name'=>'Owed Career 1','normalized_event_name'=>'owed career 1','event_date'=>$cardDate,'status'=>'valid','promotion_name'=>null]);
+ foreach([[$cardEvent,$newcomer],[$careerEvent,$careerFoe]] as [$eventId,$fighter]){
+  $wpdb->insert($t['bouts'],['event_id'=>$eventId,'status'=>'completed','created_at'=>gmdate('Y-m-d H:i:s'),'updated_at'=>gmdate('Y-m-d H:i:s')]);$boutId=(int)$wpdb->insert_id;
+  $wpdb->insert($t['bout_participants'],['bout_id'=>$boutId,'fighter_id'=>$fighter['fighter_id'],'participant_role'=>'red','result_for_fighter'=>'win','created_at'=>gmdate('Y-m-d H:i:s')]);
+ }
+ $owed=array_column($stale->items(20),null,'fighter_id');
+ check(isset($owed[$newcomer['fighter_id']]) && $owed[$newcomer['fighter_id']]['ranking_tier']===3 && $owed[$newcomer['fighter_id']]['stale_reason']==='event_participant_profile_missing' && !empty($owed[$newcomer['fighter_id']]['source_url']),'a scraped-card participant without a stored profile is owed one');
+ check(!isset($owed[$careerFoe['fighter_id']]),'an opponent known only from a career is not scraped');
  (new FighterRepository())->update($candidate['fighter_id'],['tracking_mode'=>'paused']);
  check(!in_array($candidate['fighter_id'],array_column($stale->items(20),'fighter_id'),true),'a fighter the rules paused is not refreshed');
  echo 'METRICS '.wp_json_encode(['stats_parity'=>true,'ranking_parity'=>true,'counts'=>['fighters'=>$new['fighters_total'],'bouts'=>$new['countable_bouts']],'legacy_stats'=>['seconds'=>$old_time,'peak_bytes'=>$old_peak],'batched_stats'=>['seconds'=>$new_time,'peak_bytes'=>$new_peak],'network_requests'=>0,'active_rankings_unchanged'=>true])."\n";
