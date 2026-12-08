@@ -156,6 +156,8 @@ final class RankingDispositionService {
 			return $decision + array( 'applied' => false, 'published' => (bool) $before['is_public'] );
 		}
 		$values['tracking_changed_at'] = gmdate( 'Y-m-d H:i:s' ); $values['tracking_revision'] = (int) ( $before['tracking_revision'] ?? 0 ) + 1; $values['updated_at'] = gmdate( 'Y-m-d H:i:s' );
+		// Same baseline as a manual pause: only a bout after this one is new.
+		if ( TrackingService::PAUSED === $mode && TrackingService::PAUSED !== TrackingService::mode( $before ) ) { $values += TrackingService::pause_baseline( $fighter_id, $values['updated_at'] ); }
 		Transaction::run( function() use ( $fighters, $fighter_id, $values, $before, $actor, $decision ) {
 			$fighters->update( $fighter_id, $values ); $after = $fighters->find( $fighter_id ) ?: array_merge( $before, $values );
 			( new AuditLogService() )->write( 'ranking_disposition_applied', 'fighter', $fighter_id, $this->audit_state( $before ), $this->audit_state( $after ), wp_json_encode( $decision ), $actor );

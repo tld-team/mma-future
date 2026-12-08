@@ -46,6 +46,17 @@ try {
 	disposition_expect( 'excluded' === $wpdb->get_var( $wpdb->prepare( "SELECT status FROM $queue WHERE fighter_id=%d", $benson['fighter_id'] ) ), 'existing ranking preparation is closed as excluded' );
 	$service->apply( $benson['fighter_id'], 1, $reference, false );
 	disposition_expect( 'excluded' === $wpdb->get_var( $wpdb->prepare( "SELECT status FROM $queue WHERE fighter_id=%d", $benson['fighter_id'] ) ), 'repeating the exclusion does not reopen review' );
+	$stored = $repo->find( $benson['fighter_id'] );
+	disposition_expect( ! empty( $stored['tracking_last_checked_at'] ) && null !== $stored['tracking_last_checked_bout_id'], 'a pause from the rules records the same baseline as a manual pause' );
+	$tracking = new \MMAF\DataEngine\Services\TrackingService();
+	$checked_ids = static function() use ( $wpdb, $tables ): array { return array_map( 'intval', $wpdb->get_col( "SELECT id FROM {$tables['fighters']} WHERE tracking_mode='paused' AND tracking_return_candidate_at IS NULL" ) ); };
+	$tracking->refresh_paused_candidates( $reference, 1 );
+	disposition_expect( (string) $repo->find( $benson['fighter_id'] )['tracking_last_checked_at'] === (string) $stored['tracking_last_checked_at'], 'a paused fighter without a new bout is not rechecked' );
+	$wpdb->update( $tables['fighters'], array( 'tracking_last_checked_at' => null, 'tracking_last_checked_bout_id' => null ), array( 'id' => $benson['fighter_id'] ) );
+	$tracking->refresh_paused_candidates( $reference, 1 );
+	$legacy = $repo->find( $benson['fighter_id'] );
+	disposition_expect( ! empty( $legacy['tracking_last_checked_at'] ) && null !== $legacy['tracking_last_checked_bout_id'] && empty( $legacy['tracking_return_candidate_at'] ), 'a pause written without a baseline gets one from the bouts it held, not a review' );
+	disposition_expect( in_array( $benson['fighter_id'], $checked_ids(), true ), 'the legacy pause stays paused and out of review' );
 
 	$marte = fixture_fighter( 948880002, 'Disposition Marte', array( 'date_of_birth' => '1987-01-01' ) );
 	$age = $service->classify( $repo->find( $marte['fighter_id'] ), $reference );
