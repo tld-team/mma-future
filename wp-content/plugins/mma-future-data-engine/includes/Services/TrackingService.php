@@ -51,10 +51,7 @@ final class TrackingService {
 						// public profile remains searchable.
 						$values['is_rankable'] = 0;
 						$values['rankability_status'] = $this->rankability_status( $mode, $reason );
-						if ( self::PAUSED === $mode ) {
-							$values['tracking_last_checked_at']=$now;
-							$values['tracking_last_checked_bout_id']=(int)$wpdb->get_var($wpdb->prepare("SELECT COALESCE(MAX(p.bout_id),0) FROM ".Schema::table_names()['bout_participants']." p JOIN ".Schema::table_names()['bouts']." b ON b.id=p.bout_id WHERE p.fighter_id=%d AND b.deleted_soft=0 AND b.status IN ('valid','completed') AND p.result_for_fighter IN ('win','loss','draw','no_contest')",$id));
-						}
+						if ( self::PAUSED === $mode ) { $values += self::pause_baseline( $id, $now ); }
 					} else {
 						// Restoring tracking creates a review candidate; it never republishes or reranks by itself.
 						$values['is_rankable'] = 0; $values['rankability_status'] = 'pending_review';
@@ -80,11 +77,42 @@ final class TrackingService {
 		return $row && self::PAUSED === (string) $row['tracking_mode'] && ((int) $row['latest'] > (int) $row['checked'] || (!empty($row['tracking_last_checked_at']) && ((string)$row['updated_at']>(string)$row['tracking_last_checked_at'] || (string)$row['relevant_updated_at']>(string)$row['tracking_last_checked_at'])));
 	}
 
-	/** Mark paused fighters for admin review once per newly observed completed professional bout. */
-	public function refresh_paused_candidates( string $reference_date, int $actor = 0 ): array {
-		global $wpdb; $t = Schema::table_names(); $profiles=\MMAF\DataEngine\Services\DataPipeline\Schema::tables()['profiles'];$now = gmdate( 'Y-m-d H:i:s' );
-		$due=(int)$wpdb->get_var("SELECT COUNT(*) FROM (SELECT f.id,f.updated_at,f.tracking_last_checked_at,COALESCE(f.tracking_last_checked_bout_id,0) checked,COALESCE(MAX(CASE WHEN b.deleted_soft=0 AND b.status IN ('valid','completed') AND p.result_for_fighter IN ('win','loss','draw','no_contest') AND (e.event_date IS NULL OR e.event_date<=UTC_DATE()) THEN p.bout_id ELSE 0 END),0) latest,MAX(GREATEST(COALESCE(b.updated_at,b.created_at,'1000-01-01 00:00:00'),COALESCE(e.updated_at,e.created_at,'1000-01-01 00:00:00'))) relevant_updated_at FROM {$t['fighters']} f LEFT JOIN {$t['bout_participants']} p ON p.fighter_id=f.id LEFT JOIN {$t['bouts']} b ON b.id=p.bout_id LEFT JOIN {$t['events']} e ON e.id=b.event_id WHERE f.deleted_soft=0 AND f.tracking_mode='paused' GROUP BY f.id HAVING latest>checked OR updated_at>tracking_last_checked_at OR relevant_updated_at>tracking_last_checked_at) pending");
-		$rows = $wpdb->get_results( "SELECT f.id,f.updated_at,f.tracking_last_checked_at,COALESCE(f.tracking_last_checked_bout_id,0) checked,COALESCE(MAX(CASE WHEN b.deleted_soft=0 AND b.status IN ('valid','completed') AND p.result_for_fighter IN ('win','loss','draw','no_contest') AND (e.event_date IS NULL OR e.event_date<=UTC_DATE()) THEN p.bout_id ELSE 0 END),0) latest,MAX(GREATEST(COALESCE(b.updated_at,b.created_at,'1000-01-01 00:00:00'),COALESCE(e.updated_at,e.created_at,'1000-01-01 00:00:00'))) relevant_updated_at,MAX(CASE WHEN b.deleted_soft=0 AND b.status IN ('valid','completed') THEN e.event_date END) latest_event_date,(SELECT MAX(pr.source_fetched_at) FROM {$t['fighter_sources']} fs JOIN $profiles pr ON pr.source_type=fs.source_type AND (pr.source_fighter_id=fs.source_fighter_id OR pr.source_url=fs.source_url) WHERE fs.fighter_id=f.id AND fs.source_type='tapology' AND pr.payload_json IS NOT NULL AND pr.content_hash IS NOT NULL) fresh_profile_at FROM {$t['fighters']} f LEFT JOIN {$t['bout_participants']} p ON p.fighter_id=f.id LEFT JOIN {$t['bouts']} b ON b.id=p.bout_id LEFT JOIN {$t['events']} e ON e.id=b.event_id WHERE f.deleted_soft=0 AND f.tracking_mode='paused' GROUP BY f.id HAVING updated_at>tracking_last_checked_at OR relevant_updated_at>tracking_last_checked_at OR (latest>checked AND fresh_profile_at IS NOT NULL AND (latest_event_date IS NULL OR DATE(fresh_profile_at)>=latest_event_date))", ARRAY_A ) ?: array();
+	/**
+	 * What a pause already knew: the latest completed professional bout and the time of the pause.
+	 * Only a bout after this baseline is new and can bring the fighter back to review.
+	 */
+	public static function pause_baseline( int $fighter_id, ?string $now = null ): array {
+		global $wpdb; $t = Schema::table_names();
+		$latest = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COALESCE(MAX(p.bout_id),0) FROM {$t['bout_participants']} p JOIN {$t['bouts']} b ON b.id=p.bout_id WHERE p.fighter_id=%d AND b.deleted_soft=0 AND b.status IN ('valid','completed') AND p.result_for_fighter IN ('win','loss','draw','no_contest')", $fighter_id ) );
+		return array( 'tracking_last_checked_at' => $now ?: gmdate( 'Y-m-d H:i:s' ), 'tracking_last_checked_bout_id' => $latest );
+	}
+
+	/**
+	 * Mark paused fighters for admin review once per newly observed completed professional bout.
+	 *
+	 * Checks at most $limit due fighters per call, least recently checked first; the rest stay
+	 * due for the next call. Pauses that never got a baseline receive one first, from the bouts
+	 * held when they were paused, so old bouts never count as new.
+	 */
+	public function refresh_paused_candidates( string $reference_date, int $actor = 0, int $limit = 500 ): array {
+		global $wpdb; $t = Schema::table_names(); $now = gmdate( 'Y-m-d H:i:s' ); $limit = max( 1, $limit );
+		$this->baseline_unchecked_pauses();
+		$completed = "b.deleted_soft=0 AND b.status IN ('valid','completed') AND p.result_for_fighter IN ('win','loss','draw','no_contest')";
+		$rows = $wpdb->get_results( "SELECT f.id,f.updated_at,f.tracking_last_checked_at,COALESCE(f.tracking_last_checked_bout_id,0) checked,COALESCE(MAX(CASE WHEN $completed AND (e.event_date IS NULL OR e.event_date<=UTC_DATE()) THEN p.bout_id ELSE 0 END),0) latest,MAX(GREATEST(COALESCE(b.updated_at,b.created_at,'1000-01-01 00:00:00'),COALESCE(e.updated_at,e.created_at,'1000-01-01 00:00:00'))) relevant_updated_at,MAX(CASE WHEN b.deleted_soft=0 AND b.status IN ('valid','completed') THEN e.event_date END) latest_event_date FROM {$t['fighters']} f LEFT JOIN {$t['bout_participants']} p ON p.fighter_id=f.id LEFT JOIN {$t['bouts']} b ON b.id=p.bout_id LEFT JOIN {$t['events']} e ON e.id=b.event_id WHERE f.deleted_soft=0 AND f.tracking_mode='paused' GROUP BY f.id HAVING latest>checked OR updated_at>tracking_last_checked_at OR relevant_updated_at>tracking_last_checked_at", ARRAY_A ) ?: array();
+		$due = count( $rows );
+		$changed = static function( array $row ): bool {
+			$at = (string) ( $row['tracking_last_checked_at'] ?? '' );
+			return '' !== $at && ( (string) $row['updated_at'] > $at || (string) $row['relevant_updated_at'] > $at );
+		};
+		// A new bout alone counts only once the stored profile was fetched after it.
+		$fresh = $this->fresh_profile_times( array_map( 'intval', array_column( array_filter( $rows, static fn( $row ) => ! $changed( $row ) ), 'id' ) ) );
+		$rows = array_values( array_filter( $rows, static function( array $row ) use ( $changed, $fresh ): bool {
+			if ( $changed( $row ) ) { return true; }
+			$at = $fresh[ (int) $row['id'] ] ?? null;
+			return (int) $row['latest'] > (int) $row['checked'] && null !== $at && ( empty( $row['latest_event_date'] ) || substr( $at, 0, 10 ) >= (string) $row['latest_event_date'] );
+		} ) );
+		usort( $rows, static fn( $a, $b ) => strcmp( (string) $a['tracking_last_checked_at'], (string) $b['tracking_last_checked_at'] ) ?: (int) $a['id'] <=> (int) $b['id'] );
+		$rows = array_slice( $rows, 0, $limit );
 		if ( ! $rows ) { return array( 'checked' => 0, 'candidates' => 0, 'profile_refresh_pending' => $due ); }
 		$ids = array_map( 'intval', array_column( $rows, 'id' ) );
 		$evaluations = ( new FighterReadinessService() )->evaluate_fighter_ids( $ids, $reference_date );
@@ -97,7 +125,35 @@ final class TrackingService {
 			Repository::check( $wpdb->update( $t['fighters'], array( 'tracking_last_checked_at' => $now, 'tracking_last_checked_bout_id' => (int) $row['latest'], 'tracking_return_candidate_at' => $is_candidate ? $now : null, 'updated_at' => $now ), array( 'id' => $id ) ) );
 			if ( $is_candidate ) { ++$candidates; ( new AuditLogService() )->write( 'fighter_tracking_return_candidate', 'fighter', $id, null, array( 'latest_bout_id' => (int) $row['latest'], 'reference_date' => $reference_date ), 'A new completed professional bout triggered eligibility review.', $actor ); }
 		}
-		return array( 'checked' => count( $rows ), 'candidates' => $candidates, 'profile_refresh_pending' => max(0,$due-count($rows)) );
+		return array( 'checked' => count( $rows ), 'candidates' => $candidates, 'profile_refresh_pending' => max( 0, $due - count( $rows ) ) );
+	}
+
+	/** Give pauses written without a baseline the bouts they held when paused. Changes nothing else. */
+	private function baseline_unchecked_pauses(): int {
+		global $wpdb; $t = Schema::table_names();
+		$updated = $wpdb->query( "UPDATE {$t['fighters']} f JOIN (SELECT f2.id,COALESCE(MAX(CASE WHEN b.deleted_soft=0 AND b.status IN ('valid','completed') AND p.result_for_fighter IN ('win','loss','draw','no_contest') AND (e.event_date IS NULL OR e.event_date<=DATE(COALESCE(f2.tracking_changed_at,UTC_TIMESTAMP()))) THEN p.bout_id ELSE 0 END),0) latest FROM {$t['fighters']} f2 LEFT JOIN {$t['bout_participants']} p ON p.fighter_id=f2.id LEFT JOIN {$t['bouts']} b ON b.id=p.bout_id LEFT JOIN {$t['events']} e ON e.id=b.event_id WHERE f2.deleted_soft=0 AND f2.tracking_mode='paused' AND f2.tracking_last_checked_at IS NULL GROUP BY f2.id) x ON x.id=f.id SET f.tracking_last_checked_bout_id=x.latest,f.tracking_last_checked_at=GREATEST(COALESCE(f.tracking_changed_at,f.updated_at),f.updated_at) WHERE f.tracking_last_checked_at IS NULL" );
+		Repository::check( $updated );
+		return (int) $updated;
+	}
+
+	/**
+	 * Latest stored Tapology profile fetch per fighter. Matches by source id and by URL in two
+	 * indexed lookups instead of one OR join, which cannot use either index.
+	 */
+	private function fresh_profile_times( array $ids ): array {
+		global $wpdb; $t = Schema::table_names(); $profiles = \MMAF\DataEngine\Services\DataPipeline\Schema::tables()['profiles'];
+		$out = array();
+		foreach ( array_chunk( array_values( array_unique( array_filter( $ids ) ) ), 500 ) as $chunk ) {
+			$in = implode( ',', array_map( 'intval', $chunk ) );
+			foreach ( array( 'pr.source_fighter_id=fs.source_fighter_id', 'pr.source_url=fs.source_url' ) as $match ) {
+				$rows = $wpdb->get_results( "SELECT fs.fighter_id,MAX(pr.source_fetched_at) fetched FROM {$t['fighter_sources']} fs JOIN $profiles pr ON pr.source_type=fs.source_type AND $match WHERE fs.fighter_id IN ($in) AND fs.source_type='tapology' AND pr.payload_json IS NOT NULL AND pr.content_hash IS NOT NULL GROUP BY fs.fighter_id", ARRAY_A ) ?: array();
+				foreach ( $rows as $row ) {
+					$id = (int) $row['fighter_id']; $at = (string) ( $row['fetched'] ?? '' );
+					if ( '' !== $at && ( ! isset( $out[ $id ] ) || $at > $out[ $id ] ) ) { $out[ $id ] = $at; }
+				}
+			}
+		}
+		return $out;
 	}
 
 	public function export_manifest(): array {
