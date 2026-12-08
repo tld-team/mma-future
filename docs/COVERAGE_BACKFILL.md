@@ -53,12 +53,16 @@ Od Formule v2.1 provera karijere ne zastareva: ako borac nije imao novu borbu, n
 
 **System Check → Red za osvežavanje** (ili `wp mmaf data-process refresh-queue > source_enrichment_queue.json`) daje samo borce kojima novo skidanje nešto menja:
 
-1. **prolaze pravila** po podacima koje sajt ima: normalno praćen, nije UFC, ima DoB ili godinu rođenja (najviše 34 godine), najviše 30 borbi, u granici poraza za broj pobeda, bar jedna pobeda ili poraz, borba od početka perioda;
-2. **i** sačuvani profil nema dokaz cele karijere (stari parser, `career_evidence_missing`) **ili** sajt zna za borbu noviju od profila (`new_fight_after_profile`).
+1. **prolaze pravila** po podacima koje sajt ima: normalno praćen, nije UFC, nije preko 34 godine kad su godine poznate, najviše 30 borbi, u granici poraza za broj pobeda, bar jedna pobeda ili poraz, borba od početka perioda (9. 5. 2026);
+2. **i** sajt nema sačuvan profil (`profile_missing`, link iz izvora borca), **ili** sačuvani profil nema dokaz cele karijere (stari parser, `career_evidence_missing`), **ili** sajt zna za borbu noviju od profila (`new_fight_after_profile`).
 
 Profil čija je cela istorija učitana, a Tapology-jev zbir (W-L-D-NC) se ne slaže sa njegovim spiskom borbi, ne ulazi: ista stranica daje isti odgovor, to rešava čovek (ili nova borba). Profil čija istorija nije do kraja učitana ulazi ponovo.
 
-Borci bez DoB-a ne ulaze: čekaju ručni unos (Tapology taj podatak nema; pregled **Fali samo DoB**). Kad se DoB unese, sami ulaze u spisak ako im profil nešto duguje. Redosled: rangirani, čekaju odobrenje, odobreni, ostali; unutar grupe prvo imena sa klijentove kontrolne liste (samo redosled), pa poeni iz aktivnog obračuna.
+Borci bez DoB-a ulaze, ali posle onih sa poznatim godinama: dokaz karijere i pol im trebaju svakako, a DoB stiže uz profil kad ga Tapology ima (inače ostaje ručni unos, pregled **Fali samo DoB**). Redosled: rangirani, čekaju odobrenje, odobreni, ostali; unutar grupe prvo imena sa klijentove kontrolne liste (samo redosled), pa poznate godine, pa poeni iz aktivnog obračuna.
+
+Pre skidanja pravila otpisuju sve što ionako ne može na listu. Rekord iz profila pročitanog pre dokaza o rekordu (stari parser) važi za isključenje (porazi, više od 30 borbi): borac se privremeno pauzira i vraća se na proveru kad dobije novu borbu. Provera iz decembra 2026: od 73 takve presude, 71 je ostala ista posle novog profila.
+
+Borci čija je poslednja borba pre početka perioda ne ulaze (odluka iz novembra 2026, potvrđena 8. 12. 2026): dobijaju profil tek kad imaju novu borbu kroz redovni scrape.
 
 ### Rutina uz redovni run
 

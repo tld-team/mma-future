@@ -77,10 +77,13 @@ final class CareerRecords {
             $id=(int)$row['fighter_id'];
             if(isset($out[$id]) || (!$row['protected'] && empty($bindings[$id][$row['source_type']][$row['source_fighter_id']]))){continue;}
             // Only a record the source labelled as professional MMA, even when its proof is incomplete.
-            $proof=(array)(json_decode((string)$row['evidence_json'],true)['proof']??[]);
-            if(!$row['protected'] && $row['status']!=='accepted' && ($proof['scope']??'')!=='professional_mma'){continue;}
+            // A profile read before record proofs existed carries no proof at all: its record is the
+            // profile header too, and a fresh capture confirmed nearly every exclusion it gave.
+            $proof=json_decode((string)$row['evidence_json'],true)['proof']??null;
+            $legacy=!$row['protected'] && $row['status']!=='accepted' && $proof===null;
+            if(!$row['protected'] && $row['status']!=='accepted' && !$legacy && (((array)$proof)['scope']??'')!=='professional_mma'){continue;}
             $record=self::counts((array)json_decode((string)$row['record_json'],true));
-            if($record){$out[$id]=['record'=>$record,'status'=>$row['status'],'observed_at'=>$row['observed_at'],'source'=>$row['status']==='accepted'?'accepted_source_record':'unverified_source_record'];}
+            if($record){$out[$id]=['record'=>$record,'status'=>$row['status'],'observed_at'=>$row['observed_at'],'source'=>$row['status']==='accepted'?'accepted_source_record':($legacy?'legacy_source_record':'unverified_source_record')];}
         }
         return $out;
     }

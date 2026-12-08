@@ -6,15 +6,17 @@ use MMAF\DataEngine\Migrations\Schema as Canonical;
 /**
  * Tapology profiles the ranking still owes, and nothing else. A fighter is listed only when
  *  - the ranking rules can still admit them on the data the site has: normally tracked, not UFC,
- *    a date of birth or birth year (age 34 or less), at most 30 professional fights, within the
+ *    not over the age limit when the age is known, at most 30 professional fights, within the
  *    loss limit for their wins, at least one win or loss, a fight since the period start; and
- *  - a fresh scrape changes something: the site knows a fight newer than the profile, or the stored
- *    profile has no versioned whole-career evidence because it was read by an older parser or its
- *    history did not fully load. A profile whose whole history loaded but whose Tapology record
- *    disagrees with its own fight list is not listed: the same page gives the same answer.
+ *  - a fresh scrape changes something: the site has no stored profile, knows a fight newer than
+ *    the profile, or the stored profile has no versioned whole-career evidence because it was read
+ *    by an older parser or its history did not fully load. A profile whose whole history loaded but
+ *    whose Tapology record disagrees with its own fight list is not listed: the same page gives the
+ *    same answer.
  * Age alone never puts a profile here (Formula v2.1): without a new fight nothing changed on the
- * source, and a new fight brings the profile in with the regular event scrape anyway. Fighters
- * without a date of birth wait for manual data and are not scraped for it.
+ * source, and a new fight brings the profile in with the regular event scrape anyway. A fighter
+ * without a date of birth is listed too, after those with one: the career and gender evidence are
+ * owed either way, and a date of birth comes with them when Tapology lists one.
  *
  * Exported as mmaf_source_enrichment_v1; the operator's prepare_fighters.py appends it after the
  * regular event-driven queue from data/latest/source_enrichment_queue.json.
@@ -48,7 +50,9 @@ final class StaleCandidates {
                     FROM {$scoring['career']} WHERE record_json IS NOT NULL GROUP BY fighter_id) latest ON latest.id=c.id";
         $rows=$wpdb->get_results($wpdb->prepare(
             "SELECT * FROM (
-               SELECT f.id,f.display_name,p.id snapshot_id,p.source_fighter_id,p.source_url,p.source_fetched_at,
+               SELECT f.id,f.display_name,p.id snapshot_id,COALESCE(p.source_fighter_id,fs.source_fighter_id) source_fighter_id,
+                      COALESCE(p.source_url,fs.source_url) source_url,p.source_fetched_at,
+                      MAX((f.date_of_birth IS NOT NULL AND f.date_of_birth<>'0000-00-00') OR COALESCE(f.birth_year,0)>0) age_known,
                       MAX(e.event_date) last_fight_date,MAX($client) client_priority,
                       MAX(COALESCE(a.total_score,CAST(JSON_UNQUOTE(JSON_EXTRACT(a.assessment_json,'$.known_points')) AS DECIMAL(12,3)))) score,
                       COALESCE(MAX(CAST(JSON_EXTRACT(cr.record_json,'$.wins') AS UNSIGNED)),SUM(bp.result_for_fighter='win')) w,
@@ -61,7 +65,7 @@ final class StaleCandidates {
                            ELSE 3 END tier
                FROM {$t['fighters']} f
                JOIN {$t['fighter_sources']} fs ON fs.fighter_id=f.id AND fs.source_type='tapology'
-               JOIN $profiles p ON p.source_type='tapology' AND p.source_fighter_id=fs.source_fighter_id AND p.payload_json IS NOT NULL
+               LEFT JOIN $profiles p ON p.source_type='tapology' AND p.source_fighter_id=fs.source_fighter_id AND p.payload_json IS NOT NULL
                JOIN {$t['bout_participants']} bp ON bp.fighter_id=f.id
                JOIN {$t['bouts']} b ON b.id=bp.bout_id AND b.deleted_soft=0
                JOIN {$t['events']} e ON e.id=b.event_id AND e.deleted_soft=0
@@ -70,23 +74,29 @@ final class StaleCandidates {
                WHERE f.deleted_soft=0 AND f.in_ufc=0 AND f.tracking_mode='normal'
                  AND f.status NOT IN ('hidden','merged','retired','deleted_soft')
                  AND COALESCE(f.rankability_status,'') NOT LIKE 'ineligible%%'
-                 AND ((f.date_of_birth IS NOT NULL AND TIMESTAMPDIFF(YEAR,f.date_of_birth,UTC_DATE())<=%d)
-                      OR (f.date_of_birth IS NULL AND f.birth_year IS NOT NULL AND YEAR(UTC_DATE())-f.birth_year<=%d))
-               GROUP BY f.id,f.display_name,f.is_public,f.is_rankable,p.id,p.source_fighter_id,p.source_url,p.source_fetched_at
+                 AND (p.id IS NOT NULL OR (fs.source_fighter_id IS NOT NULL AND fs.source_url IS NOT NULL))
+                 AND CASE WHEN f.date_of_birth IS NOT NULL AND f.date_of_birth<>'0000-00-00' THEN TIMESTAMPDIFF(YEAR,f.date_of_birth,UTC_DATE())<=%d
+                          WHEN COALESCE(f.birth_year,0)>0 THEN YEAR(UTC_DATE())-f.birth_year<=%d
+                          ELSE 1 END
+               GROUP BY f.id,f.display_name,f.is_public,f.is_rankable,p.id,p.source_fighter_id,p.source_url,p.source_fetched_at,fs.source_fighter_id,fs.source_url
              ) owed
              WHERE last_fight_date>=%s AND w+l>=1 AND w+l+d+nc<=%d AND l<=($loss_limit)",
             $max_age,$max_age+1,$period,$max_fights
         ),ARRAY_A)?:[];
         if($wpdb->last_error){throw new \RuntimeException('Cannot read owed ranking profiles.');}
-        // A fighter with two Tapology sources appears once, with the first row read.
-        $unique=[];foreach($rows as $row){$unique[$row['id']]??=$row;}$rows=array_values($unique);
+        // A fighter with two Tapology sources appears once: with a stored profile when one has it.
+        $unique=[];
+        foreach($rows as $row){
+            if(!isset($unique[$row['id']]) || ($unique[$row['id']]['snapshot_id']===null && $row['snapshot_id']!==null)){$unique[$row['id']]=$row;}
+        }
+        $rows=array_values($unique);
         // What the stored profile proves; payloads are read only for rule-passing fighters.
         //  complete: versioned whole-career evidence. settled: the whole history loaded and was read by
         //  a parser revision that reads records correctly, yet the record and fight list still
         //  disagree; fetching the same page again changes nothing until a new fight. An older reading
         //  is retried: its saved snapshot is re-read offline, otherwise the profile is fetched again.
         $evidence=[];
-        foreach(array_chunk(array_map('intval',array_column($rows,'snapshot_id')),200) as $chunk){
+        foreach(array_chunk(array_filter(array_map('intval',array_column($rows,'snapshot_id'))),200) as $chunk){
             $in=implode(',',$chunk);
             foreach($wpdb->get_results($wpdb->prepare("SELECT id,
                     JSON_UNQUOTE(JSON_EXTRACT(payload_json,'$.career_history_evidence.complete'))='true' complete,
@@ -104,18 +114,20 @@ final class StaleCandidates {
         foreach($rows as $row){
             $fetched=substr((string)$row['source_fetched_at'],0,10);
             $state=$evidence[(int)$row['snapshot_id']]??'retry';
-            if($fetched==='' || $row['last_fight_date']>$fetched){$row['reason']='new_fight_after_profile';}
+            if($row['snapshot_id']===null){$row['reason']='profile_missing';}
+            elseif($fetched==='' || $row['last_fight_date']>$fetched){$row['reason']='new_fight_after_profile';}
             elseif($state==='retry'){$row['reason']='career_evidence_missing';}
             else{continue;}
             $owed[]=$row;
         }
-        usort($owed,static fn($a,$b)=>[(int)$a['tier'],-(int)$a['client_priority'],$a['score']===null?1:0,-(float)$a['score'],(int)$a['l']-(int)$a['w'],$b['last_fight_date'],(int)$a['id']]
-            <=>[(int)$b['tier'],-(int)$b['client_priority'],$b['score']===null?1:0,-(float)$b['score'],(int)$b['l']-(int)$b['w'],$a['last_fight_date'],(int)$b['id']]);
+        // Inside a tier a fighter with a known age comes first: only they can enter the ranking at once.
+        usort($owed,static fn($a,$b)=>[(int)$a['tier'],-(int)$a['client_priority'],-(int)$a['age_known'],$a['score']===null?1:0,-(float)$a['score'],(int)$a['l']-(int)$a['w'],$b['last_fight_date'],(int)$a['id']]
+            <=>[(int)$b['tier'],-(int)$b['client_priority'],-(int)$b['age_known'],$b['score']===null?1:0,-(float)$b['score'],(int)$b['l']-(int)$b['w'],$a['last_fight_date'],(int)$b['id']]);
         if($limit>0){$owed=array_slice($owed,0,$limit);}
         $items=[];$count=count($owed);
         foreach($owed as $position=>$row){
             // prepare_fighters.py keeps enrichment items at priority >= 1000 and keeps the list order.
-            $items[]=['source_fighter_id'=>$row['source_fighter_id'],'source_url'=>$row['source_url'],'display_name'=>$row['display_name'],'fighter_id'=>(int)$row['id'],'action'=>'refresh_source_evidence','fetch_scope'=>'professional_mma_career','force_refresh'=>true,'stale_reason'=>$row['reason'],'priority'=>1000+$count-$position,'ranking_tier'=>(int)$row['tier'],'client_priority'=>(bool)$row['client_priority'],'score'=>$row['score']===null?null:(float)$row['score'],'record'=>$row['w'].'-'.$row['l'].'-'.$row['d'].'-'.$row['nc'],'profile_fetched_at'=>$row['source_fetched_at'],'last_fight_date'=>$row['last_fight_date']];
+            $items[]=['source_fighter_id'=>$row['source_fighter_id'],'source_url'=>$row['source_url'],'display_name'=>$row['display_name'],'fighter_id'=>(int)$row['id'],'action'=>'refresh_source_evidence','fetch_scope'=>'professional_mma_career','force_refresh'=>true,'stale_reason'=>$row['reason'],'priority'=>1000+$count-$position,'ranking_tier'=>(int)$row['tier'],'client_priority'=>(bool)$row['client_priority'],'score'=>$row['score']===null?null:(float)$row['score'],'record'=>$row['w'].'-'.$row['l'].'-'.$row['d'].'-'.$row['nc'],'profile_fetched_at'=>$row['source_fetched_at'],'last_fight_date'=>$row['last_fight_date'],'age_known'=>(bool)$row['age_known']];
         }
         return $items;
     }
