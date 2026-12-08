@@ -176,6 +176,8 @@ try {
  $wpdb->update($p['profiles'],['source_fetched_at'=>'2026-05-01 00:00:00'],['source_type'=>'tapology','source_fighter_id'=>$candidate['source_fighter_id']]);
  $owed=$owedFor();$owedItem=$owed[$candidate['fighter_id']]??null;
  check($owedItem && in_array($owedItem['stale_reason'],['new_fight_after_profile','career_evidence_missing'],true) && in_array($owedItem['ranking_tier'],[1,3],true) && $owedItem['priority']>=1000,'a candidate whose profile predates a known fight is owed a profile');
+ $foeItem=$owed[$foe['fighter_id']]??null;
+ check($foeItem && $foeItem['stale_reason']==='profile_missing' && $foeItem['source_url']===$foe['source_url'] && $foeItem['age_known'],'a rule-passing fighter the site holds no profile for is owed one, from the source link');
  $owedExport=$stale->export();check(array_sum($owedExport['tiers'])===count($owedExport['items']) && count($owedExport['tiers'])===4 && $owedExport['purpose']==='owed_ranking_profiles','the export counts every owed profile by tier');
  $wpdb->update($p['profiles'],['source_fetched_at'=>gmdate('Y-m-d H:i:s')],['source_type'=>'tapology','source_fighter_id'=>$candidate['source_fighter_id']]);
  $fresh=$owedFor()[$candidate['fighter_id']]??null;
@@ -196,7 +198,10 @@ try {
  $wpdb->delete($t['ranking_current'],['board_key'=>'owed_fixture']);
  // Rules decide before any scrape: no date of birth (manual data) or too many losses means no profile is owed.
  $wpdb->update($t['fighters'],['date_of_birth'=>null,'birth_year'=>null],['id'=>$candidate['fighter_id']]);
- check(!isset($owedFor()[$candidate['fighter_id']]),'a fighter without a date of birth waits for manual data, not a scrape');
+ $noAge=$owedFor()[$candidate['fighter_id']]??null;
+ check($noAge && !$noAge['age_known'],'a fighter without a date of birth is owed a profile, the source of a date of birth');
+ $order=array_column($stale->items(),'fighter_id');
+ check(array_search($foe['fighter_id'],$order,true)<array_search($candidate['fighter_id'],$order,true) || (int)($owedFor()[$foe['fighter_id']]['ranking_tier']??9)!==(int)$noAge['ranking_tier'],'inside a tier, fighters with a known age come first');
  $wpdb->update($t['fighters'],['date_of_birth'=>'1980-01-01'],['id'=>$candidate['fighter_id']]);
  check(!isset($owedFor()[$candidate['fighter_id']]),'a fighter over the age limit is not scraped');
  $wpdb->update($t['fighters'],['date_of_birth'=>'2000-01-01'],['id'=>$candidate['fighter_id']]);

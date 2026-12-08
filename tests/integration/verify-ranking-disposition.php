@@ -112,6 +112,20 @@ try {
 	$no_dob_ok_decision = $service->classify( $repo->find( $no_dob_ok['fighter_id'] ), $reference );
 	disposition_expect( RankingDispositionService::UNRESOLVED === $no_dob_ok_decision['outcome'] && 'age_unresolved' === ( $no_dob_ok_decision['reasons'][0] ?? null ), 'a fighter that passes every other rule waits with "missing date of birth" first' );
 
+	// A profile read before record proofs existed: its header record still excludes, temporarily.
+	$legacy_profile = array( 'career_record_evidence' => null, 'parser_version' => 'profile_dom_v2', 'career_history_evidence' => null );
+	$legacy = fixture_fighter( 948880090, 'Disposition Legacy Losses', array( 'date_of_birth' => null, 'birth_year' => null ) );
+	( new ProfileStore() )->put( fixture_profile( $legacy, array(), array( 'wins' => 3, 'losses' => 6, 'draws' => 0, 'no_contests' => 0 ), $legacy_profile ), 'tapology_fighter_profiles_v0_1' );
+	$legacy_decision = $service->classify( $repo->find( $legacy['fighter_id'] ), $reference );
+	disposition_expect( RankingDispositionService::TEMPORARY === $legacy_decision['outcome'] && in_array( 'loss_limit', $legacy_decision['reasons'], true ) && 'legacy_source_record' === ( $legacy_decision['evidence']['record_source'] ?? null ), 'a legacy profile record over the loss limit excludes without a fresh scrape' );
+	$service->apply( $legacy['fighter_id'], 1, $reference, false );
+	disposition_expect( 'paused' === $repo->find( $legacy['fighter_id'] )['tracking_mode'], 'the legacy-record exclusion is a pause, re-checked on a new fight' );
+	// A record proven for another scope is never used, legacy or not.
+	$other_scope = fixture_fighter( 948880091, 'Disposition Other Scope Losses', array( 'date_of_birth' => null, 'birth_year' => null ) );
+	( new ProfileStore() )->put( fixture_profile( $other_scope, array(), array( 'wins' => 3, 'losses' => 6, 'draws' => 0, 'no_contests' => 0 ), array( 'career_record_evidence' => array( 'scope' => 'all_combat_sports', 'verified' => false ) ) ), 'tapology_fighter_profiles_v0_1' );
+	$other_scope_decision = $service->classify( $repo->find( $other_scope['fighter_id'] ), $reference );
+	disposition_expect( ! in_array( 'loss_limit', $other_scope_decision['reasons'], true ), 'a record proven for another scope never excludes' );
+
 	$many = fixture_fighter( 948880016, 'Disposition Unconfirmed Many Bouts', array( 'date_of_birth' => '1999-01-01' ) );
 	( new ProfileStore() )->put( fixture_profile( $many, array(), array( 'wins' => 31, 'losses' => 0, 'draws' => 0, 'no_contests' => 0 ), $unverified ), 'tapology_fighter_profiles_v0_1' );
 	$many_decision = $service->classify( $repo->find( $many['fighter_id'] ), $reference );

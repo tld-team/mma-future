@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
  * disposition.  The decision only uses accepted professional-MMA evidence.
  */
 final class RankingDispositionService {
-	public const RULE_VERSION = 'ranking-disposition-v3';
+	public const RULE_VERSION = 'ranking-disposition-v4';
 	public const PERMANENT = 'permanent_exclusion';
 	public const TEMPORARY = 'temporary_exclusion';
 	public const CANDIDATE = 'candidate';
@@ -69,7 +69,7 @@ final class RankingDispositionService {
 			$temporary = $this->unconfirmed_exclusions( $id, $config, $reference_date, $evidence );
 			if ( $temporary ) { return $this->result( self::TEMPORARY, $temporary, $reference_date, $formula, $record, $evidence ); }
 			// A missing date of birth comes first: it is the manual step that unblocks the rest
-			// (the owed-profile list only takes fighters with an age).
+			// (a fresh profile capture may supply it; the owed-profile list takes fighters without an age).
 			return $this->result( self::UNRESOLVED, array_merge( $age_resolved ? array() : array( 'age_unresolved' ), array( 'professional_record_unconfirmed' ) ), $reference_date, $formula, $record, $evidence );
 		}
 		$temporary = array();
@@ -293,7 +293,8 @@ final class RankingDispositionService {
 		if ( ! is_array( $profile ) || ( $profile['history_scope'] ?? '' ) !== 'professional_mma' || empty( $profile['history_scope_verified'] ) || empty( $profile['history_exhausted'] ) || empty( $evidence['complete'] ) ) { return array( 'verified' => false, 'date' => null, 'source' => 'career_coverage' ); }
 		$latest = null;
 		foreach ( (array) ( $profile['fight_history'] ?? array() ) as $fight ) {
-			if ( empty( $fight['is_professional'] ) || ! in_array( (string) ( $fight['result'] ?? '' ), array( 'win','loss','draw','no_contest' ), true ) ) { continue; }
+			// Only a professional MMA bout keeps a fighter active: a pro boxing card is professional too.
+			if ( empty( $fight['is_professional'] ) || 'mma' !== (string) ( $fight['discipline'] ?? '' ) || ! in_array( (string) ( $fight['result'] ?? '' ), array( 'win','loss','draw','no_contest' ), true ) ) { continue; }
 			$date = (string) ( $fight['fight_date'] ?? $fight['event_date'] ?? '' );
 			if ( preg_match( '/^\d{4}-\d{2}-\d{2}$/D', $date ) && $date <= gmdate( 'Y-m-d' ) && ( null === $latest || $date > $latest ) ) { $latest = $date; }
 		}
@@ -327,7 +328,7 @@ final class RankingDispositionService {
 			$temporary[] = 'inactive_' . (int) $config['inactivity_months'] . '_months';
 			$evidence['last_fight'] = array( 'verified' => false, 'date' => $last, 'source' => 'latest_known_fight' );
 		}
-		if ( $temporary ) { $evidence['record_source'] = 'unverified_source_record'; }
+		if ( $temporary ) { $evidence['record_source'] = $known['source'] ?? 'unverified_source_record'; }
 		return $temporary;
 	}
 	/**
