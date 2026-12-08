@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from storage import atomic, digest, capacity, check_sql, MediaStore, BackupCatalog
 PREFIXES=('wp-content/themes/mma-future/','wp-content/plugins/mma-future-data-engine/','wp-content/mu-plugins/','ops/')
+MARKER_SETTLE_SECONDS=300
 class Busy(Exception): pass
 
 def version(value):
@@ -306,7 +307,10 @@ class Runner:
             ready=[]
             for path in (self.root/'incoming').glob('*.ready'):
                 try: ready.append((int(json.loads(path.read_text())['sequence']),path))
-                except Exception: path.replace(self.root/'quarantine'/(path.stem+'.invalid'))
+                except Exception:
+                    # A marker still being written reads as invalid JSON: leave a fresh one for the next pass.
+                    if time.time()-path.stat().st_mtime<MARKER_SETTLE_SECONDS: continue
+                    path.replace(self.root/'quarantine'/(path.stem+'.invalid'))
             if not ready: return
             path=self.root/'apply-state.json';journal=json.loads(path.read_text()) if path.exists() else {}
             pending=next((p for seq,p in ready if seq==journal.get('sequence')),None)

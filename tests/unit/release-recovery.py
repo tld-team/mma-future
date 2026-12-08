@@ -1,5 +1,5 @@
 """Fault injection against the actual file/lock/journal runner, without a live site."""
-import contextlib, datetime, gzip, importlib.util, json, os, tempfile, unittest, zipfile
+import contextlib, datetime, gzip, importlib.util, json, os, subprocess, tempfile, unittest, zipfile
 from pathlib import Path
 root=Path(__file__).resolve().parents[2]
 spec=importlib.util.spec_from_file_location('runner',root/'ops/runner.py');runner=importlib.util.module_from_spec(spec);spec.loader.exec_module(runner)
@@ -101,6 +101,26 @@ class ReleaseTests(unittest.TestCase):
     def test_partial_upload_has_no_ready_marker(self):
         (self.runner.root/'incoming/partial.zip').write_bytes(b'partial');self.runner.release()
         self.assertEqual(self.runner.events,[])
+    def test_marker_still_being_written_is_left_for_next_pass(self):
+        ready=self.package(1);ready.write_text('{"package": "1.zip", "sha')
+        self.runner.release()
+        self.assertTrue(ready.exists());self.assertFalse((self.runner.root/'quarantine/1.invalid').exists())
+        self.package(1);self.runner.release()
+        self.assertIn('probe:1',self.runner.events)
+    def test_old_unreadable_marker_is_quarantined(self):
+        ready=self.package(1);ready.write_text('not json');old=ready.stat().st_mtime-runner.MARKER_SETTLE_SECONDS-1;os.utime(ready,(old,old))
+        self.runner.release()
+        self.assertFalse(ready.exists());self.assertTrue((self.runner.root/'quarantine/1.invalid').exists())
+    def test_upload_renames_marker_only_after_it_is_complete(self):
+        bin_dir=self.root/'bin';bin_dir.mkdir();log=self.root/'curl.log'
+        (bin_dir/'curl').write_text('#!/usr/bin/env bash\nprintf "%s\\n" "$*" >> "$CURL_LOG"\n');(bin_dir/'curl').chmod(0o755)
+        package=self.root/'156-abc.zip';package.write_bytes(b'zip');package.with_suffix('.ready').write_text('{}')
+        env=dict(os.environ,PATH=str(bin_dir)+os.pathsep+os.environ['PATH'],CURL_LOG=str(log),FTP_SERVER='ftp.test',FTP_USERNAME='u',FTP_PASSWORD='p',FTP_INCOMING_DIRECTORY='/')
+        subprocess.run(['bash',str(root/'ops/upload.sh'),str(package)],env=env,check=True)
+        calls=log.read_text().splitlines()
+        self.assertEqual(len(calls),2)
+        self.assertNotIn('RNFR',calls[0]);self.assertTrue(calls[0].endswith('ftp://ftp.test:21/156-abc.zip'))
+        self.assertIn('-Q -RNFR 156-abc.ready.part -Q -RNTO 156-abc.ready',calls[1]);self.assertTrue(calls[1].endswith('ftp://ftp.test:21/156-abc.ready.part'))
     def test_explicit_compatible_rollback_preserves_watermark(self):
         old='wp-content/themes/mma-future/old.php';new='wp-content/themes/mma-future/new.php'
         self.package(1,{old:b'old'});self.runner.release();self.package(2,{new:b'new'});self.runner.release()
