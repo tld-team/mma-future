@@ -52,7 +52,7 @@ final class PeriodAssessment {
         if($ids){
             $in=implode(',',array_unique($ids));
             foreach($wpdb->get_results("SELECT bout_id,source_bout_id FROM {$t['bout_sources']} WHERE bout_id IN ($in) AND source_type='tapology'",ARRAY_A) as $source){$sources[$source['source_bout_id']][]=(int)$source['bout_id'];}
-            foreach($wpdb->get_results("SELECT p.bout_id,fs.source_fighter_id FROM {$t['bout_participants']} p JOIN {$t['fighter_sources']} fs ON fs.fighter_id=p.opponent_fighter_id AND fs.source_type='tapology' WHERE p.fighter_id=".(int)$id." AND p.bout_id IN ($in)",ARRAY_A) as $opponent){$opponents[(int)$opponent['bout_id']][]=$opponent['source_fighter_id'];}
+            foreach($wpdb->get_results("SELECT p.bout_id,".CareerAssessment::OPPONENT_KEY_SQL." source_fighter_id FROM {$t['bout_participants']} p JOIN {$t['fighter_sources']} fs ON fs.fighter_id=p.opponent_fighter_id AND fs.source_type='tapology' WHERE p.fighter_id=".(int)$id." AND p.bout_id IN ($in)",ARRAY_A) as $opponent){$opponents[(int)$opponent['bout_id']][]=$opponent['source_fighter_id'];}
         }
         if($wpdb->last_error){throw new \RuntimeException('Cannot compare period identities.');}
         $by_id=[];foreach($history as $row){$by_id[(int)$row['bout_id']]=$row;}

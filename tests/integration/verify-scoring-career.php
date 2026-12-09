@@ -145,6 +145,21 @@ try{
     $unconfirmed_run=$calculator19->score_batch($runs->list_fighters_with_stats([$u['fighter_id']]),'2026-11-05','2026-11-05 11:00:04');
     $unconfirmed_eligibility=$unconfirmed_run['assessments'][$u['fighter_id']]['eligibility']??[];
     career_v18_check(empty($unconfirmed_run['rows']) && in_array('ineligible_loss_limit',$unconfirmed_run['assessments'][$u['fighter_id']]['reasons']??[],true) && ($unconfirmed_eligibility['loss_limit']['record_source']??null)==='unverified_source_record','an unconfirmed 1–2 source record is excluded by the loss limit instead of counting as 0–0');
+
+    // An opponent whose source link has no numeric ID is the same fighter by its exact URL.
+    $d=fixture_fighter(97981105,'Career URL Opponent',$flags);
+    $slug_url='https://www.tapology.com/fightcenter/fighters/career-url-only-fixture';
+    $slug=\MMAF\DataEngine\Support\TapologyFighterUrl::parse($slug_url);
+    $slug_key='tapology_fighter_url_'.substr($slug['source_url_hash'],0,24);
+    $slug_rows=[fixture_fight(97981521,['source_fighter_id'=>$slug_key,'source_url'=>$slug_url,'display_name'=>'Career URL Only'],'win',['fight_date'=>'2026-06-01','prefight_record_raw'=>'0-0-0','opponent_record_raw'=>'0-0-0','record_evidence'=>['fighter'=>['status'=>'unknown','reason'=>'prefight_semantics_unproven'],'opponent'=>['status'=>'unknown','reason'=>'prefight_semantics_unproven']]])];
+    $slug_profile=fixture_profile($d,$slug_rows,['wins'=>1,'losses'=>0,'draws'=>0,'no_contests'=>0],['scraped_at'=>'2026-11-04T10:00:00Z','parser_version'=>'profile_dom_v4','career_history_evidence'=>array_replace_recursive($profile['career_history_evidence'],['loading'=>['cards_count'=>1]])]);
+    $history->process(ProfileStore::career_profile($slug_profile,$d['fighter_id']),0,1,true);$store->put($slug_profile,'tapology_fighter_profiles_v0_1');
+    (new StatsRebuildService())->rebuild_all();
+    $slug_sources=(new \MMAF\DataEngine\Repositories\FighterSourceRepository())->find_by_identity_hash('tapology',$slug['source_url_hash']);
+    career_v18_check(count($slug_sources)===1 && empty($slug_sources[0]['source_fighter_id']),'an opponent linked without a numeric ID is stored by its URL identity only');
+    $slug_run=$calculator->score_batch($runs->list_fighters_with_stats([$d['fighter_id']]),'2026-11-05','2026-11-05 11:00:05');
+    $slug_reasons=$slug_run['assessments'][$d['fighter_id']]['reasons']??['assessment_missing'];
+    career_v18_check(!array_intersect(['assessment_missing','career_identity_conflict','known_result_not_covered_refresh_required','missing_bout_in_career'],$slug_reasons),'a career row against a URL-only opponent matches its accepted bout');
 }finally{
     Transaction::rollback();WriteGuard::$worker=false;
 }
