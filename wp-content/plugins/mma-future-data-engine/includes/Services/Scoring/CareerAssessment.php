@@ -8,6 +8,8 @@ use MMAF\DataEngine\Services\RegularImport\Repository;
 
 /** Verify whole-career coverage without manufacturing bouts from aggregate differences. */
 final class CareerAssessment {
+    /** Opponent key as profile rows name it: the numeric source ID, or the exact-URL key when the source link has none. */
+    public const OPPONENT_KEY_SQL="COALESCE(NULLIF(fs.source_fighter_id,''),CONCAT('tapology_fighter_url_',LEFT(fs.identity_hash,24)))";
     /** Source verification age limit of the formula being calculated; null = current until a known result is missing. */
     private ?int $max_days;
     public function __construct(?string $formula_version=null){$this->max_days=\MMAF\DataEngine\Services\Formula\FormulaRegistry::verification_max_days($formula_version);}
@@ -88,7 +90,7 @@ final class CareerAssessment {
         if($ids){
             $in=implode(',',array_unique($ids));
             foreach($wpdb->get_results("SELECT bout_id,source_bout_id FROM {$t['bout_sources']} WHERE bout_id IN ($in) AND source_type='tapology'",ARRAY_A) as $source){$sources[$source['source_bout_id']][]=(int)$source['bout_id'];}
-            foreach($wpdb->get_results("SELECT p.bout_id,fs.source_fighter_id FROM {$t['bout_participants']} p JOIN {$t['fighter_sources']} fs ON fs.fighter_id=p.opponent_fighter_id AND fs.source_type='tapology' WHERE p.fighter_id=".(int)$id." AND p.bout_id IN ($in)",ARRAY_A) as $opponent){$opponents[(int)$opponent['bout_id']][]=$opponent['source_fighter_id'];}
+            foreach($wpdb->get_results("SELECT p.bout_id,".self::OPPONENT_KEY_SQL." source_fighter_id FROM {$t['bout_participants']} p JOIN {$t['fighter_sources']} fs ON fs.fighter_id=p.opponent_fighter_id AND fs.source_type='tapology' WHERE p.fighter_id=".(int)$id." AND p.bout_id IN ($in)",ARRAY_A) as $opponent){$opponents[(int)$opponent['bout_id']][]=$opponent['source_fighter_id'];}
         }
         if($wpdb->last_error){throw new \RuntimeException('Cannot compare career identities.');}
         $by_id=[];foreach($history as $row){$by_id[(int)$row['bout_id']]=$row;}
