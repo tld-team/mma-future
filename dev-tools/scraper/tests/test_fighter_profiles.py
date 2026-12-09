@@ -2746,6 +2746,34 @@ def test_profile_after_solved_manual_challenge_ignores_challenge_http_status(mon
     assert (tmp_path / "profile_snapshots" / "tapology_fighter_21501.json").exists()
 
 
+def test_profile_challenge_wait_ends_only_when_the_profile_page_shows_text(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    enricher, context, page, waits = _challenge_enricher(monkeypatch, tmp_path, wait_result=None)
+    body = {"text": "  "}
+    page.locator = lambda selector: SimpleNamespace(inner_text=lambda timeout=None: body["text"])
+
+    enricher._scrape_profile(context, page.url, tmp_path, False)
+
+    ready = waits[0]["readiness_check"]
+    assert ready() is False
+    body["text"] = "Mark Joseph Abrillo Pro MMA Record"
+    assert ready() is True
+
+
+def test_profile_challenge_wait_treats_a_navigating_page_as_not_ready(monkeypatch, tmp_path):
+    enricher, context, page, waits = _challenge_enricher(monkeypatch, tmp_path, wait_result=None)
+
+    def navigating(selector):
+        raise RuntimeError("Execution context was destroyed, most likely because of a navigation")
+
+    page.locator = navigating
+
+    enricher._scrape_profile(context, page.url, tmp_path, False)
+
+    assert waits[0]["readiness_check"]() is False
+
+
 def test_profile_with_unsolved_manual_challenge_stays_blocked(monkeypatch, tmp_path):
     enricher, context, page, _ = _challenge_enricher(monkeypatch, tmp_path, wait_result="not a bot")
 

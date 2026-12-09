@@ -437,6 +437,7 @@ class FighterProfileEnricher:
                         log=log,
                         initial_reason=block_reason,
                         context_name=source_url,
+                        readiness_check=lambda: profile_page_rendered(page),
                     )
                     if not block_reason:
                         # The navigation status (often 403/429) belonged to the
@@ -1275,6 +1276,18 @@ def parse_profile_snapshot(snapshot: dict[str, Any], source_url: str) -> dict[st
             "raw_text_excerpt": body_text[:1000],
         }
     return profile
+
+
+def profile_page_rendered(page: Any) -> bool:
+    """True once the page that replaced a solved challenge shows text.
+
+    The challenge markers disappear while the browser is still navigating to
+    the profile, and a page read at that moment has an empty body.
+    """
+    try:
+        return bool(normalize_space(page.locator("body").inner_text(timeout=3000)))
+    except Exception:
+        return False
 
 
 def failed_profile(
