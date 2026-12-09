@@ -10,8 +10,9 @@ use MMAF\DataEngine\Services\PublicReadService;
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 /**
- * The fan ranking: every counted men's or women's list gives its fighters points by position, and the totals rank the
- * fighters. Only those two lists score; a reader's division lists are their own and never counted.
+ * The fan ranking: every counted men's or women's list gives the fighters in its first 30 places points by position,
+ * and the totals rank the fighters. Only those two lists score, and only their Top 30: places 31 to 100 are the
+ * reader's extended list, and their private lists are their own. Neither is ever counted.
  *
  * There is no stored total per fighter. The standings are one GROUP BY over the list items, cached until the next save
  * (and for at most five minutes), so they cannot drift from the lists, and a deleted account, a moderated reader, a
@@ -27,33 +28,33 @@ final class FanRanking {
 
 	/**
 	 * Points for places 1 to 21, in hundredths. From 22 down, every place is worth one hundredth less than the one above,
-	 * so 22nd earns 0.79 and 100th earns 0.01. The top ten lead without drowning out a deep list.
+	 * so 22nd earns 0.79 and 30th, the last place that scores, earns 0.71.
 	 */
 	private const LEADING = array( 275, 242, 215, 193, 175, 160, 148, 139, 132, 127, 122, 117, 112, 108, 104, 100, 96, 92, 88, 85, 82 );
 
 	/** @var array<string,array<int,int>> Official rank maps for this request, by run and board. */
 	private static array $official = array();
 
-	/** @return array<int,int> The default schedule: position (1-100) => points in hundredths. */
+	/** @return array<int,int> The default schedule: position (1-30) => points in hundredths. Deeper places earn nothing. */
 	public static function default_points(): array {
 		$points = array();
-		for ( $position = 1; $position <= FanLists::SIZE; $position++ ) {
+		for ( $position = 1; $position <= FanLists::OFFICIAL_SIZE; $position++ ) {
 			$points[ $position ] = self::LEADING[ $position - 1 ] ?? ( FanLists::SIZE + 1 - $position );
 		}
 		return $points;
 	}
 
 	/**
-	 * @return array<int,int> Position (1-100) => points in hundredths. The `mmaf_community_fan_points` filter may return
-	 *                        its own list of 100 values; any other length is ignored, so a ten-value schedule written
-	 *                        for an older release cannot be misread.
+	 * @return array<int,int> Position (1-30) => points in hundredths. The `mmaf_community_fan_points` filter may return
+	 *                        its own list of 30 values. A list of 100, written while every place scored, is read for
+	 *                        its first 30; any other length is ignored, so a ten-value schedule cannot be misread.
 	 */
 	public static function points(): array {
 		$default = self::default_points();
 		$custom  = apply_filters( 'mmaf_community_fan_points', array_values( $default ) );
-		if ( ! is_array( $custom ) || count( $custom ) !== FanLists::SIZE ) { return $default; }
+		if ( ! is_array( $custom ) || ! in_array( count( $custom ), array( FanLists::OFFICIAL_SIZE, FanLists::SIZE ), true ) ) { return $default; }
 		$points = array();
-		foreach ( array_values( $custom ) as $index => $value ) { $points[ $index + 1 ] = max( 0, (int) $value ); }
+		foreach ( array_slice( array_values( $custom ), 0, FanLists::OFFICIAL_SIZE ) as $index => $value ) { $points[ $index + 1 ] = max( 0, (int) $value ); }
 		return $points;
 	}
 
@@ -93,18 +94,19 @@ final class FanRanking {
 		$points = self::points();
 		$hours  = Config::fan_min_account_hours();
 		$days   = FanLists::stale_days();
-		$data   = PublicCacheService::remember( 'fan_standings', array( 'v2', (string) get_option( 'mmaf_fan_revision', '0' ), $points, $hours, $days ), function () use ( $points, $hours, $days ): array {
+		$data   = PublicCacheService::remember( 'fan_standings', array( 'v3', (string) get_option( 'mmaf_fan_revision', '0' ), $points, $hours, $days ), function () use ( $points, $hours, $days ): array {
 			global $wpdb;
 			$tables = Schema::tables();
 			$cases  = '';
 			foreach ( $points as $position => $value ) { $cases .= ' WHEN ' . (int) $position . ' THEN ' . (int) $value; }
 			$boards  = "'" . self::MALE . "','" . self::FEMALE . "'";
+			$top     = (int) FanLists::OFFICIAL_SIZE; // A pick below the Top 30 is not a vote: it adds no points and is not counted as a list behind the fighter.
 			$counted = "l.status='active' AND (p.status IS NULL OR p.status NOT IN ('hidden','shadow'))";
 			$old     = gmdate( 'Y-m-d H:i:s', time() - $hours * HOUR_IN_SECONDS );
 			$fresh   = gmdate( 'Y-m-d H:i:s', time() - $days * DAY_IN_SECONDS );
-			// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table names, fixed board keys and integer CASE arms built above.
+			// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table names, fixed board keys and integers built above.
 			// Counted: active lists of accounts old enough to count, saved or confirmed within the year, unless a moderator has hidden or excluded the reader.
-			$raw = $wpdb->get_results( $wpdb->prepare( "SELECT i.board_key, i.fighter_id, SUM(CASE i.position{$cases} ELSE 0 END) AS points, COUNT(*) AS picks, SUM(CASE WHEN i.position=1 THEN 1 ELSE 0 END) AS firsts FROM {$tables['fan_list_items']} i JOIN {$tables['fan_lists']} l ON l.id=i.list_id JOIN {$wpdb->users} u ON u.ID=l.user_id LEFT JOIN {$tables['profiles']} p ON p.user_id=l.user_id WHERE i.board_key IN ({$boards}) AND l.board_key=i.board_key AND {$counted} AND u.user_registered<=%s AND l.updated_at>%s GROUP BY i.board_key, i.fighter_id", $old, $fresh ), ARRAY_A ) ?: array();
+			$raw = $wpdb->get_results( $wpdb->prepare( "SELECT i.board_key, i.fighter_id, SUM(CASE i.position{$cases} ELSE 0 END) AS points, COUNT(*) AS picks, SUM(CASE WHEN i.position=1 THEN 1 ELSE 0 END) AS firsts FROM {$tables['fan_list_items']} i JOIN {$tables['fan_lists']} l ON l.id=i.list_id JOIN {$wpdb->users} u ON u.ID=l.user_id LEFT JOIN {$tables['profiles']} p ON p.user_id=l.user_id WHERE i.board_key IN ({$boards}) AND i.position<={$top} AND l.board_key=i.board_key AND {$counted} AND u.user_registered<=%s AND l.updated_at>%s GROUP BY i.board_key, i.fighter_id", $old, $fresh ), ARRAY_A ) ?: array();
 			$sums = $wpdb->get_results( $wpdb->prepare( "SELECT l.board_key, SUM(CASE WHEN u.user_registered<=%s AND l.updated_at>%s THEN 1 ELSE 0 END) AS lists, SUM(CASE WHEN u.user_registered>%s AND l.updated_at>%s THEN 1 ELSE 0 END) AS waiting, SUM(CASE WHEN l.updated_at<=%s THEN 1 ELSE 0 END) AS stale, MIN(CASE WHEN u.user_registered>%s THEN u.user_registered END) AS first_registered FROM {$tables['fan_lists']} l JOIN {$wpdb->users} u ON u.ID=l.user_id LEFT JOIN {$tables['profiles']} p ON p.user_id=l.user_id WHERE l.board_key IN ({$boards}) AND {$counted} AND EXISTS (SELECT 1 FROM {$tables['fan_list_items']} x WHERE x.list_id=l.id) GROUP BY l.board_key", $old, $fresh, $old, $fresh, $fresh, $old ), ARRAY_A ) ?: array();
 			// phpcs:enable
 			$out = array();

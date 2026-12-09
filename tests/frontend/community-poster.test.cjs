@@ -70,6 +70,26 @@ test('the words: a title per list, who made it, that it is not official, and whe
   }finally{dom.window.close();}
 });
 
+test('a private list the reader named is titled by that name, with its length beside the byline',()=>{
+  const {dom,poster}=load();
+  try{
+    const when=new Date(2026,11,6,14,5);
+    const said=plain(poster.words({board:'lightweight-2',label:'Lightweight',listName:' Prospects to watch ',handle:'nikola',site:'mmafuture.com',now:when},12));
+    assert.deepEqual(said,{title:'Prospects to watch',tag:'FAN RANKING  ·  NOT OFFICIAL',by:'Top 12 · by @nikola',credit:'Personal fan ranking by @nikola',note:'Not the official MMA Future ranking',stamp:'Created 6 Dec 2026, 14:05 · mmafuture.com'});
+    assert.equal(poster.words({board:'lightweight',label:'Lightweight',listName:'',handle:'nikola',now:when},8).title,'Lightweight Top 8','an unnamed division list keeps its division title');
+    assert.equal(poster.words({board:'male',label:'Men',handle:'nikola',now:when},30).title,'Men’s Top 30','the official Top 30');
+    assert.equal(poster.words({board:'male',label:'Men',handle:'nikola',now:when},64).title,'Men’s Top 64','and the extended list below it can be pictured too');
+    // A long name steps down in size until it fits; only then is it cut.
+    const long='A long name for private list';
+    const ctx=recorder(),spec=poster.layout(12);
+    poster.draw(ctx,spec,poster.words({board:'lightweight-2',listName:long,handle:'nikola',now:when},12),plain(poster.select(fighters(12),'all')),{logo:{width:636,height:443}});
+    const drawn=ctx.calls.text.find(t=>t.value.startsWith('A long name'));
+    assert.equal(drawn.value,long,'the whole name is drawn');assert.ok(Number(/(\d+)px/.exec(drawn.font)[1])<66,'in smaller type than a short title');
+    const short=recorder();poster.draw(short,spec,poster.words({board:'male',handle:'nikola',now:when},12),plain(poster.select(fighters(12),'all')),{logo:{width:636,height:443}});
+    assert.match(short.calls.text.find(t=>t.value==='Men’s Top 12').font,/66px/);
+  }finally{dom.window.close();}
+});
+
 test('every size carries the logo, the personal-ranking note and the date, and long names are cut to fit',()=>{
   const {dom,poster}=load();
   try{

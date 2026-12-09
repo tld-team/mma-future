@@ -17,13 +17,14 @@ use MMAF\DataEngine\Services\Community\Routes;
 $mmafc_row   = (array) Routes::public_profile();
 $mmafc_view  = ( new Profiles() )->present( $mmafc_row );
 $mmafc_fan   = Config::area_enabled( 'fan' );
-// The two lists that score are public; division lists are private and never loaded here.
+// Only the two official lists are public: their Top 30, which counts, and the extended places below it. Private lists are never loaded here.
 $mmafc_lists = array();
 foreach ( $mmafc_fan ? FanRanking::SCORING : array() as $mmafc_board ) {
 	$mmafc_items = ( new FanLists() )->items( (int) $mmafc_row['user_id'], $mmafc_board );
 	if ( $mmafc_items ) { $mmafc_lists[ $mmafc_board ] = $mmafc_items; }
 }
 $mmafc_picks = (bool) $mmafc_lists;
+$mmafc_cut   = (int) FanLists::OFFICIAL_SIZE;
 $mmafc_rep   = Config::area_enabled( 'reputation' ) && Config::is_reader( (int) $mmafc_row['user_id'] ) ? Reputation::summary( (int) $mmafc_row['user_id'], $mmafc_row )['level'] : null;
 // Totals are the same for every visitor; the visitor's own rating and the controls are filled in by the script.
 $mmafc_props = $mmafc_rep && $mmafc_picks ? ( new Ratings() )->totals( (int) $mmafc_row['user_id'] ) : null;
@@ -92,9 +93,10 @@ get_header();
 		<?php foreach ( $mmafc_lists as $mmafc_board => $mmafc_items ) : $mmafc_title_id = 'mmafc-list-title-' . $mmafc_board; ?>
 			<section class="mmafc-card mmafc-top10" aria-labelledby="<?php echo esc_attr( $mmafc_title_id ); ?>">
 				<div class="mmafc-editor__head">
-					<h2 class="mmafc-editor__title" id="<?php echo esc_attr( $mmafc_title_id ); ?>"><?php echo esc_html( ( FanRanking::FEMALE === $mmafc_board ? 'Women’s' : 'Men’s' ) . ' Top ' . count( $mmafc_items ) ); ?></h2>
+					<h2 class="mmafc-editor__title" id="<?php echo esc_attr( $mmafc_title_id ); ?>"><?php echo esc_html( ( FanRanking::FEMALE === $mmafc_board ? 'Women’s' : 'Men’s' ) . ' Top ' . min( $mmafc_cut, count( $mmafc_items ) ) ); ?> <span class="mmafc-tag mmafc-tag--official">Official list</span></h2>
 					<a class="mmafc-link" href="<?php echo esc_url( FanBoard::url( true, FanRanking::MALE === $mmafc_board ? array() : array( FanBoard::BOARD_VAR => $mmafc_board ) ) ); ?>">Fan ranking</a>
 				</div>
+				<p class="mmafc-top10__note"><?php echo esc_html( 'Places 1–' . $mmafc_cut . ' count toward the fan ranking.' ); ?></p>
 				<?php // A fight card: the reader's #1 as the main event, 2 and 3 as the co-main events, then the rest of the card. ?>
 				<ol class="mmafc-rows mmafc-rows--public mmafc-fightcard">
 					<?php foreach ( array_slice( $mmafc_items, 0, FanBoard::FEATURED ) as $mmafc_pick ) : $mmafc_name = '' !== $mmafc_pick['display_name'] ? $mmafc_pick['display_name'] : 'Fighter no longer listed'; $mmafc_pos = (int) $mmafc_pick['position']; $mmafc_tier = 1 === $mmafc_pos ? 'main' : ( $mmafc_pos <= 3 ? 'co' : 'card' ); $mmafc_px = array( 'main' => 96, 'co' => 64, 'card' => 40 )[ $mmafc_tier ]; ?>
@@ -115,10 +117,16 @@ get_header();
 						</li>
 					<?php endforeach; ?>
 				</ol>
-				<?php $mmafc_more = array_slice( $mmafc_items, FanBoard::FEATURED ); if ( $mmafc_more ) : ?>
-					<details class="mmafc-more">
-						<summary class="mmafc-more__toggle"><?php echo esc_html( 'Places 11–' . count( $mmafc_items ) ); ?></summary>
-						<ol class="mmafc-rows mmafc-rows--compact" start="11">
+				<?php
+				// Places 11 to 30 complete the official Top 30. Anything below is the reader's extended list: shown smaller, behind its own toggle, and said not to count.
+				$mmafc_groups = array(
+					array( 'items' => array_slice( $mmafc_items, FanBoard::FEATURED, $mmafc_cut - FanBoard::FEATURED ), 'start' => FanBoard::FEATURED + 1, 'extended' => false ),
+					array( 'items' => array_slice( $mmafc_items, $mmafc_cut ), 'start' => $mmafc_cut + 1, 'extended' => true ),
+				);
+				foreach ( $mmafc_groups as $mmafc_group ) : $mmafc_more = $mmafc_group['items']; if ( $mmafc_more ) : $mmafc_last = $mmafc_group['start'] + count( $mmafc_more ) - 1; ?>
+					<details class="mmafc-more<?php echo $mmafc_group['extended'] ? ' mmafc-more--extended' : ''; ?>">
+						<summary class="mmafc-more__toggle"><?php echo esc_html( 'Places ' . $mmafc_group['start'] . '–' . $mmafc_last . ( $mmafc_group['extended'] ? ' · extended list, not counted in the fan ranking' : '' ) ); ?></summary>
+						<ol class="mmafc-rows mmafc-rows--compact<?php echo $mmafc_group['extended'] ? ' mmafc-rows--extended' : ''; ?>" start="<?php echo (int) $mmafc_group['start']; ?>">
 							<?php foreach ( $mmafc_more as $mmafc_pick ) : $mmafc_name = '' !== $mmafc_pick['display_name'] ? $mmafc_pick['display_name'] : 'Fighter no longer listed'; ?>
 								<li class="mmafc-row<?php echo $mmafc_pick['eligible'] ? '' : ' mmafc-row--muted'; ?>">
 									<span class="mmafc-row__pos"><?php echo (int) $mmafc_pick['position']; ?></span>
@@ -131,7 +139,7 @@ get_header();
 							<?php endforeach; ?>
 						</ol>
 					</details>
-				<?php endif; ?>
+				<?php endif; endforeach; ?>
 			</section>
 		<?php endforeach; ?>
 	</div>

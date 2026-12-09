@@ -6,14 +6,21 @@
   if (!root || !lib) return;
 
   var SIZE = Number(root.getAttribute('data-size')) || 100;
+  // On a men's or a women's list only the first OFFICIAL places count; the rest is the reader's extended list.
+  var OFFICIAL = Number(root.getAttribute('data-official-size')) || 30;
   var PER_PAGE = 50, PAGE_STEP = 10;
   var SCORING = ['male', 'female'];
+  // A private list is "{category}-{n}"; a division on its own is the single division list of earlier releases.
+  var BOARD = /^([a-z_]+)(?:-([1-9][0-9]{0,3}))?$/;
   var part = function (name) { return root.querySelector('[data-mmafc-' + name + ']'); };
   var picksEl = part('picks'), fieldEl = part('field'), fieldZone = part('field-zone'), totalEl = part('total'), noteEl = part('editor-note');
   var statusEl = part('save-status'), saveBtn = part('save'), resetBtn = part('reset'), titleEl = part('list-title');
   var moreBtn = part('field-more'), searchEl = part('field-search'), fieldStatus = part('field-status'), liveEl = part('live');
   var posterOpen = part('poster-open'), staleBox = part('stale'), staleText = part('stale-text'), confirmBtn = part('confirm');
-  var boardSelect = part('board-select'), posterBox = part('poster'), shareBox = part('share');
+  var posterBox = part('poster'), shareBox = part('share');
+  var privateBox = part('private-lists'), privateEmpty = part('private-empty'), newOpen = part('new-open'), newForm = part('new'), newCategory = part('new-category'), newName = part('new-name'), newStatus = part('new-status');
+  var officialTag = part('official-tag'), privateTag = part('private-tag'), ruleEl = part('official-rule'), toolsBox = part('private-tools'), toolsStatus = part('tools-status');
+  var renameOpen = part('rename-open'), renameForm = part('rename'), renameName = part('rename-name'), deleteBtn = part('delete');
   var ICON = {
     up: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>',
     down: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
@@ -21,16 +28,19 @@
     add: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
     drag: '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>'
   };
-  var state = { board: initialBoard(), label: '', title: '', scoring: true, picks: [], saved: [], revision: 0, points: [], counts: true, reason: '', exclude: [], field: [], page: 0, pages: 1, query: '', dirty: false, storageKey: null, saving: false, loadingField: false, loaded: false, poster: null, posterShown: false };
+  var state = { board: initialBoard(), label: '', title: '', name: '', categoryLabel: '', scoring: true, picks: [], saved: [], revision: 0, points: [], counts: true, reason: '', exclude: [], field: [], page: 0, pages: 1, query: '', dirty: false, storageKey: null, saving: false, loadingField: false, loaded: false, poster: null, posterShown: false };
   var fieldRequest = 0, listRequest = 0, searchTimer = null, focusAfter = null, drag = null;
 
-  /* ---------- boards: the men's and the women's list score, a list per division is private ---------- */
+  /* ---------- boards: the men's and the women's list are official, every other list is private ---------- */
+  function categoryOf(board) { var m = BOARD.exec(board || ''); return m ? m[1] : board; }
+  function categories() { return newCategory ? Array.prototype.map.call(newCategory.options, function (o) { return o.value; }) : []; }
   function knownBoard(board) {
     if (SCORING.indexOf(board) >= 0) return true;
-    return !!boardSelect && Array.prototype.some.call(boardSelect.options, function (o) { return o.value && o.value === board; });
+    var m = BOARD.exec(board || '');
+    return !!m && categories().indexOf(m[1]) >= 0 && (!!m[2] || SCORING.indexOf(m[1]) < 0);
   }
   function initialBoard() {
-    var match = /[?&]list=([a-z_]+)/.exec(window.location.search);
+    var match = /[?&]list=([a-z_]+(?:-[0-9]{1,4})?)(?:&|$)/.exec(window.location.search);
     return match && knownBoard(match[1]) ? match[1] : 'male';
   }
   function remember(board) {
@@ -43,23 +53,30 @@
       var on = b.getAttribute('data-mmafc-board') === state.board;
       b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.classList.toggle('is-current', on);
     });
-    if (boardSelect) { boardSelect.value = SCORING.indexOf(state.board) >= 0 ? '' : state.board; boardSelect.classList.toggle('is-current', boardSelect.value !== ''); }
   }
-  // How many fighters each list holds, so a reader can see at a glance which lists they have started.
+  // The official lists with how many fighters each holds, and a tab for every private list the reader keeps.
   function showOverview(lists) {
+    var privates = [];
     (lists || []).forEach(function (l) {
-      var button = root.querySelector('[data-mmafc-board="' + l.board + '"]');
-      if (button) {
-        var count = button.querySelector('[data-mmafc-board-count]');
-        if (count) count.textContent = l.count ? String(l.count) : '';
-        button.classList.toggle('is-stale', !!l.stale);
-        return;
-      }
-      var option = boardSelect && boardSelect.querySelector('option[value="' + l.board + '"]');
-      if (!option) return;
-      if (!option.hasAttribute('data-label')) option.setAttribute('data-label', option.textContent);
-      option.textContent = option.getAttribute('data-label') + (l.count ? ' (' + l.count + ')' : '');
+      if (l.private) { privates.push(l); return; }
+      var button = root.querySelector('[data-mmafc-boards] [data-mmafc-board="' + l.board + '"]');
+      if (!button) return;
+      var count = button.querySelector('[data-mmafc-board-count]');
+      if (count) count.textContent = l.count ? String(l.count) : '';
+      button.classList.toggle('is-stale', !!l.stale);
     });
+    if (privateBox) {
+      privateBox.textContent = '';
+      privates.forEach(function (l) {
+        var b = node('button', 'mmafc-filter__link mmafc-filter__link--private'); b.type = 'button'; b.setAttribute('data-mmafc-board', l.board);
+        b.appendChild(node('span', 'mmafc-lists__name', l.label));
+        if (l.count) b.appendChild(node('span', 'mmafc-lists__count', String(l.count)));
+        if (l.category_label) b.title = l.category_label;
+        privateBox.appendChild(b);
+      });
+    }
+    if (privateEmpty) privateEmpty.hidden = privates.length > 0;
+    markBoards();
   }
 
   /* ---------- data ---------- */
@@ -77,7 +94,9 @@
   function find(id) { var i = pickIndex(id); if (i >= 0) return state.picks[i]; return state.field.filter(function (f) { return f.id === id; })[0] || null; }
   function full() { return state.picks.length >= SIZE; }
   // Points are kept in hundredths on the server; the reader sees them with two decimals.
-  function pointsAt(index) { return Number(state.points[index]) || 0; }
+  function pointsAt(index) { return index < OFFICIAL ? Number(state.points[index]) || 0 : 0; }
+  // Below the official Top 30 of a men's or a women's list: the extended list, which earns nothing.
+  function extended(index) { return state.scoring && index >= OFFICIAL; }
   function shown(hundredths) { return (hundredths / 100).toFixed(2); }
   function allowed(f) { return state.exclude.indexOf(f.id) < 0; }
 
@@ -113,12 +132,13 @@
     return wrap;
   }
   function pickRow(f, index) {
-    var row = node('li', 'mmafc-row mmafc-row--pick' + (f.eligible ? '' : ' mmafc-row--muted')); row.setAttribute('data-id', f.id);
+    var tier = state.scoring ? (extended(index) ? ' mmafc-row--extended' : ' mmafc-row--official') : '';
+    var row = node('li', 'mmafc-row mmafc-row--pick' + (f.eligible ? '' : ' mmafc-row--muted') + tier); row.setAttribute('data-id', f.id);
     row.appendChild(node('span', 'mmafc-row__pos', String(index + 1)));
     row.appendChild(portrait(f));
     row.appendChild(body(f, [f.division, f.record, f.official ? 'Official #' + f.official : '']));
     if (!f.eligible) row.appendChild(node('span', 'mmafc-row__note', f.note || 'Not ranked right now'));
-    else if (state.scoring) row.appendChild(node('span', 'mmafc-row__points', '+' + shown(pointsAt(index))));
+    else if (state.scoring && !extended(index)) row.appendChild(node('span', 'mmafc-row__points', '+' + shown(pointsAt(index))));
     var actions = node('span', 'mmafc-row__actions');
     var up = button('up', 'Move ' + f.name + ' up', ICON.up), down = button('down', 'Move ' + f.name + ' down', ICON.down);
     up.disabled = index === 0; down.disabled = index === state.picks.length - 1;
@@ -130,10 +150,18 @@
   }
   // One open place after the last pick: a list of 100 empty rows would bury the field.
   function nextRow(index) {
-    var row = node('li', 'mmafc-row mmafc-row--empty');
+    var row = node('li', 'mmafc-row mmafc-row--empty' + (extended(index) ? ' mmafc-row--extended' : ''));
     row.appendChild(node('span', 'mmafc-row__pos', String(index + 1)));
-    row.appendChild(node('span', 'mmafc-row__body mmafc-row__open', index === 0 ? 'Add your first fighter from the field' : 'Next place'));
-    if (state.scoring) row.appendChild(node('span', 'mmafc-row__points', '+' + shown(pointsAt(index))));
+    row.appendChild(node('span', 'mmafc-row__body mmafc-row__open', index === 0 ? 'Add your first fighter from the field' : (extended(index) ? 'Next place on your extended list' : 'Next place')));
+    if (state.scoring && !extended(index)) row.appendChild(node('span', 'mmafc-row__points', '+' + shown(pointsAt(index))));
+    return row;
+  }
+  // The line under place 30: everything above it is the official Top 30, everything below is the reader's own business.
+  function cutRow() {
+    var row = node('li', 'mmafc-cut');
+    row.setAttribute('data-mmafc-cut', '');
+    row.appendChild(node('span', 'mmafc-cut__title', 'Places ' + (OFFICIAL + 1) + '–' + SIZE + ' · extended list'));
+    row.appendChild(node('span', 'mmafc-cut__text', 'Not counted in the fan ranking'));
     return row;
   }
   function fieldRow(f) {
@@ -149,11 +177,14 @@
   }
   function renderPicks() {
     picksEl.textContent = '';
-    state.picks.forEach(function (f, i) { picksEl.appendChild(pickRow(f, i)); });
-    if (!full()) picksEl.appendChild(nextRow(state.picks.length));
+    var n = state.picks.length;
+    state.picks.forEach(function (f, i) { if (extended(i) && i === OFFICIAL) picksEl.appendChild(cutRow()); picksEl.appendChild(pickRow(f, i)); });
+    if (!full()) { if (extended(n) && n === OFFICIAL) picksEl.appendChild(cutRow()); picksEl.appendChild(nextRow(n)); }
     var total = state.picks.reduce(function (sum, f, i) { return sum + (f.eligible ? pointsAt(i) : 0); }, 0);
-    var count = state.picks.length + ' of ' + SIZE;
-    totalEl.textContent = !state.picks.length ? '' : (state.scoring && state.counts ? count + ' · adds ' + shown(total) + ' points to the fan ranking' : count + ' picked');
+    if (!n) { totalEl.textContent = ''; return; }
+    if (!state.scoring) { totalEl.textContent = n + ' of ' + SIZE + ' picked'; return; }
+    var count = n > OFFICIAL ? OFFICIAL + ' official + ' + (n - OFFICIAL) + ' extended' : n + ' of ' + OFFICIAL + ' official places';
+    totalEl.textContent = state.counts ? count + ' · adds ' + shown(total) + ' points to the fan ranking' : count;
   }
   function renderField() {
     var picked = ids(state.picks), rows = state.field.filter(function (f) { return picked.indexOf(f.id) < 0 && allowed(f); });
@@ -194,7 +225,7 @@
     picks.splice(index, 0, f);
     if (from === index) { render(); return; }
     focusAfter = { id: f.id, act: act || 'drag' };
-    commit(picks, f.name + (from >= 0 ? ' moved to position ' : ' added at position ') + (index + 1) + '.');
+    commit(picks, f.name + (from >= 0 ? ' moved to position ' : ' added at position ') + (index + 1) + (extended(index) ? ', below your official Top ' + OFFICIAL : '') + '.');
   }
   function removePick(f) {
     var index = pickIndex(f.id); if (index < 0) return;
@@ -209,16 +240,26 @@
   function applyServer(data) {
     state.revision = Number(data.revision) || 0; state.points = data.points || []; state.scoring = data.scoring !== false; state.counts = data.counts !== false;
     state.reason = data.reason || ''; state.label = data.label || ''; state.title = data.title || state.title;
+    state.name = data.name || ''; state.categoryLabel = data.category_label || '';
     state.exclude = ((data.field && data.field.exclude) || []).map(Number);
     state.saved = (data.items || []).map(fromList); state.picks = state.saved.slice(); state.dirty = false;
     if (titleEl && data.title) titleEl.textContent = data.title;
-    showOverview(data.lists); showNote(data); showStale(data);
+    showOverview(data.lists); showNote(data); showStale(data); showKind();
+  }
+  // Official or private: the tag beside the title, the Top 30 rule, and the tools only a private list has.
+  function showKind() {
+    if (officialTag) officialTag.hidden = !state.scoring;
+    if (privateTag) { privateTag.hidden = state.scoring; privateTag.textContent = 'Private' + (state.categoryLabel ? ' · ' + state.categoryLabel : ''); }
+    if (ruleEl) ruleEl.hidden = !state.scoring;
+    if (toolsBox) toolsBox.hidden = state.scoring;
+    closeRename();
+    if (toolsStatus) toolsStatus.textContent = '';
   }
   function showNote(data) {
     var from = state.scoring && state.counts && data.counts_from ? new Date(data.counts_from) : null;
     if (from && isNaN(from.getTime())) from = null;
     var text = '';
-    if (!state.scoring) text = 'Division lists are private: only you see them, and they don’t count in the fan ranking. You can still save one as an image.';
+    if (!state.scoring) text = 'Private lists are yours alone: nobody else sees them, and they don’t count in the fan ranking. You can still save one as an image.';
     else if (state.reason === 'email') text = 'Confirm your email address to have your lists count toward the fan ranking. Your picks start counting as soon as you do, with no need to save again.';
     else if (state.reason === 'staff') text = 'Staff accounts can keep lists, but only readers’ lists count toward the fan ranking.';
     else if (!state.counts && state.reason !== 'stale') text = 'You can keep lists with this account, but only reader accounts with a confirmed email count toward the fan ranking.';
@@ -243,7 +284,12 @@
       if (discard) storeDraft();
       if (draft && !sameOrder(draft, state.saved)) { state.picks = draft; state.dirty = true; render(); setStatus('Restored your unsaved changes', 'dirty'); }
       else { setStatus('', ''); render(); }
-    }).catch(function (error) { if (run === listRequest) { setStatus(error.message, 'error'); render(); } });
+    }).catch(function (error) {
+      if (run !== listRequest) return;
+      // A private list deleted on another device, or a link to one that never existed: back to the men's list.
+      if (error.status === 404 && board !== 'male') { openList('male'); return; }
+      setStatus(error.message, 'error'); render();
+    });
   }
   function save() {
     if (state.saving) return;
@@ -291,7 +337,8 @@
     });
   }
   function rankingsUrl(page, perPage, query) {
-    return cfg.rankingsUrl + (cfg.rankingsUrl.indexOf('?') < 0 ? '?' : '&') + 'board=' + encodeURIComponent(state.board) + '&per_page=' + perPage + '&page=' + page + (query ? '&q=' + encodeURIComponent(query) : '');
+    // The field is the official board of the list's category: a private list has no board of its own.
+    return cfg.rankingsUrl + (cfg.rankingsUrl.indexOf('?') < 0 ? '?' : '&') + 'board=' + encodeURIComponent(categoryOf(state.board)) + '&per_page=' + perPage + '&page=' + page + (query ? '&q=' + encodeURIComponent(query) : '');
   }
   function getRankings(url) {
     return fetch(url, { credentials: 'same-origin' }).then(function (r) { return r.json().then(function (data) { if (!r.ok) throw new Error(data.message || 'The field couldn’t be loaded.'); return data; }); });
@@ -309,6 +356,9 @@
   }
   function switchTo(board) {
     if (!knownBoard(board) || board === state.board) { markBoards(); return; }
+    openList(board);
+  }
+  function openList(board) {
     endDrag(false);
     state.board = board; state.picks = []; state.saved = []; state.field = []; state.page = 0; state.pages = 1; state.dirty = false; state.loaded = false;
     state.query = ''; if (searchEl) searchEl.value = '';
@@ -359,7 +409,7 @@
     var board = state.board;
     lib.session().then(function (s) {
       var pc = window.mmafPosterConfig || {};
-      return poster.render({ board: board, label: state.label, items: posterItems(), size: posterSize(), handle: s && s.handle ? s.handle : '', name: pc.name || '', site: pc.site || window.location.host, logoUrl: pc.logoUrl || '', now: new Date() });
+      return poster.render({ board: board, label: state.label, listName: state.scoring ? '' : state.name, items: posterItems(), size: posterSize(), handle: s && s.handle ? s.handle : '', name: pc.name || '', site: pc.site || window.location.host, logoUrl: pc.logoUrl || '', now: new Date() });
     }).then(function (made) {
       if (board !== state.board) return;
       state.poster = made;
@@ -377,8 +427,8 @@
     if (!poster || !made) return;
     var ext = type === 'image/jpeg' ? 'jpg' : 'png';
     poster.blob(made.canvas, type === 'share' ? 'image/png' : type).then(function (blob) {
-      var name = poster.fileName(made.handle, made.board, made.count, made.created, ext);
-      if (type === 'share') return poster.share(blob, poster.fileName(made.handle, made.board, made.count, made.created, 'png'), made.title).then(function () { status.textContent = ''; });
+      var key = made.fileKey || made.board, name = poster.fileName(made.handle, key, made.count, made.created, ext);
+      if (type === 'share') return poster.share(blob, poster.fileName(made.handle, key, made.count, made.created, 'png'), made.title).then(function () { status.textContent = ''; });
       poster.download(blob, name); status.textContent = 'Downloaded ' + name + '.';
     }).catch(function (error) { if (!error || error.name !== 'AbortError') status.textContent = 'The image couldn’t be saved. Try again.'; });
   }
@@ -394,6 +444,75 @@
     posterBox.addEventListener('change', function (e) { if (e.target.hasAttribute('data-mmafc-poster-size')) clearPoster(); });
   }
 
+  /* ---------- private lists: start one, name it, delete it ---------- */
+  function fieldError(error, keys) {
+    var fields = error.fields || {};
+    for (var i = 0; i < keys.length; i++) { if (fields[keys[i]]) return fields[keys[i]]; }
+    return error.message;
+  }
+  function toggleNew(show) {
+    if (!newForm) return;
+    newForm.hidden = !show;
+    if (newOpen) newOpen.setAttribute('aria-expanded', show ? 'true' : 'false');
+    if (newStatus) newStatus.textContent = '';
+    if (show) { if (newCategory && categories().indexOf(categoryOf(state.board)) >= 0) newCategory.value = categoryOf(state.board); newName.value = ''; newCategory.focus(); }
+  }
+  function createList(e) {
+    e.preventDefault();
+    var submit = part('new-create'); if (submit && submit.disabled) return;
+    if (submit) submit.disabled = true;
+    newStatus.textContent = 'Creating your list…';
+    lib.api('lists', { method: 'POST', json: { category: newCategory.value, name: newName.value } }).then(function (data) {
+      toggleNew(false);
+      openList(data.board); // An unsaved order on the list being left waits in the browser, as with any switch.
+      announce('“' + data.title + '” created. Add fighters from the field.');
+    }).catch(function (error) { newStatus.textContent = fieldError(error, ['name', 'category']); })
+      .finally(function () { if (submit) submit.disabled = false; });
+  }
+  function closeRename() {
+    if (renameForm) renameForm.hidden = true;
+    if (renameOpen) renameOpen.setAttribute('aria-expanded', 'false');
+  }
+  function renameList(e) {
+    e.preventDefault();
+    var board = state.board;
+    lib.api('lists/' + board + '/rename', { method: 'POST', json: { name: renameName.value } }).then(function (data) {
+      if (board !== state.board) return;
+      // Only the name changes: the order on screen, saved or not, is left alone.
+      state.name = data.name || ''; state.title = data.title || state.title;
+      if (titleEl) titleEl.textContent = state.title;
+      showOverview(data.lists); closeRename();
+      toolsStatus.textContent = 'Renamed.';
+    }).catch(function (error) { toolsStatus.textContent = fieldError(error, ['name']); });
+  }
+  function deleteList() {
+    var board = state.board;
+    if (SCORING.indexOf(board) >= 0 || !window.confirm('Delete “' + state.title + '” and its ' + state.saved.length + ' saved picks? This can’t be undone.')) return;
+    deleteBtn.disabled = true;
+    lib.api('lists/' + board, { method: 'DELETE' }).then(function () {
+      if (board !== state.board) return;
+      state.dirty = false; storeDraft(); // Its draft goes with it.
+      openList('male');
+      announce('List deleted.');
+    }).catch(function (error) { toolsStatus.textContent = fieldError(error, ['fighters']); })
+      .finally(function () { deleteBtn.disabled = false; });
+  }
+  if (newOpen && newForm) {
+    newOpen.addEventListener('click', function () { toggleNew(newForm.hidden); });
+    newForm.addEventListener('submit', createList);
+    var newCancel = part('new-cancel'); if (newCancel) newCancel.addEventListener('click', function () { toggleNew(false); newOpen.focus(); });
+  }
+  if (renameOpen && renameForm) {
+    renameOpen.addEventListener('click', function () {
+      var show = renameForm.hidden;
+      renameForm.hidden = !show; renameOpen.setAttribute('aria-expanded', show ? 'true' : 'false');
+      if (show) { renameName.value = state.title; renameName.focus(); renameName.select(); }
+    });
+    renameForm.addEventListener('submit', renameList);
+    var renameCancel = part('rename-cancel'); if (renameCancel) renameCancel.addEventListener('click', function () { closeRename(); renameOpen.focus(); });
+  }
+  if (deleteBtn) deleteBtn.addEventListener('click', deleteList);
+
   /* ---------- drag and drop (pointer events; the buttons and keys do the same without it) ---------- */
   function clearMarks() {
     Array.prototype.forEach.call(picksEl.querySelectorAll('.is-drop-before,.is-drop-into'), function (n) { n.classList.remove('is-drop-before', 'is-drop-into'); });
@@ -401,7 +520,7 @@
   }
   // Row midpoints are measured once per drag, in page coordinates, so a long list costs nothing per pointer move.
   function measure() {
-    drag.rows = Array.prototype.filter.call(picksEl.children, function (r) { return r !== drag.row; });
+    drag.rows = Array.prototype.filter.call(picksEl.children, function (r) { return r !== drag.row && r.classList.contains('mmafc-row'); }); // Not the line under place 30.
     drag.mids = drag.rows.map(function (r) { var b = r.getBoundingClientRect(); return b.top + window.pageYOffset + b.height / 2; });
   }
   function trackDrag() {
@@ -475,7 +594,6 @@
     e.preventDefault();
     place(f, Math.max(0, Math.min(state.picks.length - 1, index + KEYS[e.key])), 'drag');
   });
-  if (boardSelect) boardSelect.addEventListener('change', function () { if (boardSelect.value) switchTo(boardSelect.value); else markBoards(); });
   if (confirmBtn) confirmBtn.addEventListener('click', confirmList);
   saveBtn.addEventListener('click', save);
   resetBtn.addEventListener('click', function () { load(true); });

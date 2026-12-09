@@ -2,6 +2,7 @@
  * Poster of a reader's own fan list: a PNG or JPG drawn in the browser, for social media or to send around.
  * Every poster carries the MMA Future logo twice (header and a faint watermark), says it is a personal fan ranking and
  * not the official one, and shows when it was made. Fighters who have left the official ranking are left out.
+ * Any list can be pictured, at any length: the official Top 30, the extended list below it, and every private list.
  * The editor calls window.mmafPoster; layout, wording and file names are plain functions so they can be tested.
  */
 (function () {
@@ -49,10 +50,10 @@
     var when = d.getFullYear() + lead(d.getMonth() + 1) + lead(d.getDate()) + '-' + lead(d.getHours()) + lead(d.getMinutes());
     return ['mma-future', slug(handle) || 'fan', slug(board) || 'list', 'top-' + n, when].join('-') + '.' + (ext || 'png');
   }
-  /** The words every poster carries, whatever its size. */
+  /** The words every poster carries, whatever its size. A private list the reader has named is titled by that name. */
   function words(opts, n) {
-    var by = byline(opts.handle, opts.name);
-    return { title: title(opts.board, opts.label, n), tag: TAG, by: 'by ' + by, credit: 'Personal fan ranking by ' + by, note: NOTE, stamp: stamp(opts.now || new Date(), opts.site) };
+    var by = byline(opts.handle, opts.name), named = String(opts.listName || '').trim();
+    return { title: named || title(opts.board, opts.label, n), tag: TAG, by: (named ? 'Top ' + n + ' · ' : '') + 'by ' + by, credit: 'Personal fan ranking by ' + by, note: NOTE, stamp: stamp(opts.now || new Date(), opts.site) };
   }
 
   /* ---------- drawing ---------- */
@@ -96,7 +97,10 @@
   function header(ctx, spec, said, img) {
     var x = MARGIN + logo(ctx, img, MARGIN, 56, 118, 1) + 34, max = spec.width - MARGIN - x;
     text(ctx, said.tag, x, 98, '700', 24, COLOR.gold, 'left', max);
-    text(ctx, said.title, x, 170, '800', 66, COLOR.white, 'left', max);
+    // A long list name steps down in size before it is cut short.
+    var px = 66; ctx.font = font('800', px);
+    while (px > 42 && ctx.measureText(said.title).width > max) { px -= 4; ctx.font = font('800', px); }
+    text(ctx, said.title, x, 170, '800', px, COLOR.white, 'left', max);
     text(ctx, said.by, x, 218, '600', 30, COLOR.muted, 'left', max);
     var rule = ctx.createLinearGradient(MARGIN, 0, spec.width - MARGIN, 0);
     rule.addColorStop(0, COLOR.glow); rule.addColorStop(1, 'rgba(29,111,224,0)');
@@ -174,7 +178,7 @@
   /** Make the poster. Resolves with the canvas and what the editor needs to name and share it. */
   function render(opts) {
     var items = select(opts.items, opts.size), spec = layout(items.length), now = opts.now || new Date();
-    var said = words({ board: opts.board, label: opts.label, handle: opts.handle, name: opts.name, site: opts.site, now: now }, items.length);
+    var said = words({ board: opts.board, label: opts.label, listName: opts.listName, handle: opts.handle, name: opts.name, site: opts.site, now: now }, items.length);
     var portraits = spec.portraits ? items.map(function (f) { return loadImage(f.image, 5000); }) : [];
     return Promise.all([loadImage(opts.logoUrl, 6000), Promise.all(portraits), fontsReady()]).then(function (loaded) {
       var canvas = document.createElement('canvas'); canvas.width = spec.width; canvas.height = spec.height;
@@ -182,7 +186,7 @@
       if (!ctx) throw new Error('Canvas is not available.');
       var images = {}; (loaded[1] || []).forEach(function (img, i) { if (img) images[i + 1] = img; });
       draw(ctx, spec, said, items, { logo: loaded[0], images: images });
-      return { canvas: canvas, title: said.title, handle: opts.handle || opts.name || '', board: opts.board, count: items.length, created: now };
+      return { canvas: canvas, title: said.title, handle: opts.handle || opts.name || '', board: opts.board, fileKey: slug(opts.listName) || opts.board, count: items.length, created: now };
     });
   }
   function blob(canvas, type) {

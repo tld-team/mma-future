@@ -31,11 +31,16 @@ final class CommunityController extends \WP_REST_Controller {
 			array( 'methods' => \WP_REST_Server::CREATABLE, 'callback' => array( $this, 'upload_avatar' ), 'permission_callback' => array( $this, 'profile_permission' ) ),
 			array( 'methods' => \WP_REST_Server::DELETABLE, 'callback' => array( $this, 'remove_avatar' ), 'permission_callback' => array( $this, 'profile_permission' ) ),
 		) );
-		register_rest_route( $this->namespace, '/' . $this->rest_base . '/lists/(?P<board>[a-z_]+)', array(
+		// A board is `male`, `female`, a division, or `{category}-{n}` for one of the reader's private lists.
+		$board = '(?P<board>[a-z_]+(?:-[0-9]{1,4})?)';
+		register_rest_route( $this->namespace, '/' . $this->rest_base . '/lists', array( 'methods' => \WP_REST_Server::CREATABLE, 'callback' => array( $this, 'create_fan_list' ), 'permission_callback' => array( $this, 'fan_permission' ) ) );
+		register_rest_route( $this->namespace, '/' . $this->rest_base . '/lists/' . $board, array(
 			array( 'methods' => \WP_REST_Server::READABLE, 'callback' => array( $this, 'fan_list' ), 'permission_callback' => array( $this, 'fan_permission' ) ),
 			array( 'methods' => \WP_REST_Server::CREATABLE, 'callback' => array( $this, 'save_fan_list' ), 'permission_callback' => array( $this, 'fan_permission' ) ),
+			array( 'methods' => \WP_REST_Server::DELETABLE, 'callback' => array( $this, 'delete_fan_list' ), 'permission_callback' => array( $this, 'fan_permission' ) ),
 		) );
-		register_rest_route( $this->namespace, '/' . $this->rest_base . '/lists/(?P<board>[a-z_]+)/confirm', array( 'methods' => \WP_REST_Server::CREATABLE, 'callback' => array( $this, 'confirm_fan_list' ), 'permission_callback' => array( $this, 'fan_permission' ) ) );
+		register_rest_route( $this->namespace, '/' . $this->rest_base . '/lists/' . $board . '/rename', array( 'methods' => \WP_REST_Server::CREATABLE, 'callback' => array( $this, 'rename_fan_list' ), 'permission_callback' => array( $this, 'fan_permission' ) ) );
+		register_rest_route( $this->namespace, '/' . $this->rest_base . '/lists/' . $board . '/confirm', array( 'methods' => \WP_REST_Server::CREATABLE, 'callback' => array( $this, 'confirm_fan_list' ), 'permission_callback' => array( $this, 'fan_permission' ) ) );
 		// The route of releases before 2.26.0, kept for a tab left open across the update: it is the men's list now.
 		register_rest_route( $this->namespace, '/' . $this->rest_base . '/top-10', array(
 			array( 'methods' => \WP_REST_Server::READABLE, 'callback' => array( $this, 'fan_list' ), 'permission_callback' => array( $this, 'fan_permission' ) ),
@@ -106,10 +111,15 @@ final class CommunityController extends \WP_REST_Controller {
 
 	public function fan_permission(): bool { return is_user_logged_in() && Config::area_enabled( 'fan' ); }
 
-	/** The board in the route, or the men's list for the old `top-10` route. Null for a list that doesn't exist. */
+	/**
+	 * The board in the route, or the men's list for the old `top-10` route. Null for a list that doesn't exist: an
+	 * unknown key, or a numbered private list this reader has not created (or has deleted).
+	 */
 	private function board( \WP_REST_Request $request ): ?string {
-		$board = $request->has_param( 'board' ) ? sanitize_key( (string) $request['board'] ) : FanRanking::MALE;
-		return FanLists::is_board( $board ) ? $board : null;
+		$board  = $request->has_param( 'board' ) ? sanitize_key( (string) $request['board'] ) : FanRanking::MALE;
+		$parsed = FanLists::parse( $board );
+		if ( ! $parsed ) { return null; }
+		return $parsed['number'] > 0 && ! ( new FanLists() )->find( get_current_user_id(), $board ) ? null : $board;
 	}
 
 	private function no_such_list(): \WP_Error {
@@ -125,13 +135,45 @@ final class CommunityController extends \WP_REST_Controller {
 		$user_id = get_current_user_id();
 		$board   = $this->board( $request );
 		if ( null === $board ) { return $this->no_such_list(); }
-		// A reader keeps up to fourteen lists now, so the limit is wider than for the single Top 10 it replaced.
+		// A reader keeps many lists, so the limit is wider than for the single Top 10 it replaced.
 		if ( ! RateLimit::allow( 'top10', $user_id, 60, 10 * MINUTE_IN_SECONDS ) ) { return $this->slow_down(); }
 		try { ( new FanLists() )->save( $user_id, $board, $request->get_param( 'fighter_ids' ), absint( $request->get_param( 'revision' ) ) ); }
 		catch ( ValidationFailed $e ) { return $this->invalid( $e ); }
 		catch ( Conflict $e ) { return new \WP_Error( 'mmafc_conflict', 'This list was changed in another tab or on another device. Reload to see the latest version.', array( 'status' => 409 ) ); }
 		catch ( \Throwable $e ) { return new \WP_Error( 'mmafc_top10_failed', 'Your list couldn’t be saved. Try again.', array( 'status' => 500 ) ); }
 		return $this->response( ( new FanLists() )->editable( $user_id, $board ) );
+	}
+
+	/** A new private list in a category (`category`, optional `name`). Answers with the new, empty list. */
+	public function create_fan_list( \WP_REST_Request $request ) {
+		$user_id = get_current_user_id();
+		if ( ! RateLimit::allow( 'list_new', $user_id, 30, HOUR_IN_SECONDS ) ) { return $this->slow_down(); }
+		try { $board = ( new FanLists() )->create( $user_id, sanitize_key( (string) $request->get_param( 'category' ) ), $request->get_param( 'name' ) ); }
+		catch ( ValidationFailed $e ) { return $this->invalid( $e ); }
+		catch ( \Throwable $e ) { return new \WP_Error( 'mmafc_list_failed', 'Your list couldn’t be created. Try again.', array( 'status' => 500 ) ); }
+		return $this->response( ( new FanLists() )->editable( $user_id, $board ) );
+	}
+
+	/** Another name for a private list (`name`). */
+	public function rename_fan_list( \WP_REST_Request $request ) {
+		$user_id = get_current_user_id();
+		$board   = $this->board( $request );
+		if ( null === $board ) { return $this->no_such_list(); }
+		if ( ! RateLimit::allow( 'top10', $user_id, 60, 10 * MINUTE_IN_SECONDS ) ) { return $this->slow_down(); }
+		try { ( new FanLists() )->rename( $user_id, $board, $request->get_param( 'name' ) ); }
+		catch ( ValidationFailed $e ) { return $this->invalid( $e ); }
+		return $this->response( ( new FanLists() )->editable( $user_id, $board ) );
+	}
+
+	/** Delete a private list. The official lists answer 400: they are cleared by saving them empty. */
+	public function delete_fan_list( \WP_REST_Request $request ) {
+		$user_id = get_current_user_id();
+		$board   = $this->board( $request );
+		if ( null === $board ) { return $this->no_such_list(); }
+		if ( ! RateLimit::allow( 'top10', $user_id, 60, 10 * MINUTE_IN_SECONDS ) ) { return $this->slow_down(); }
+		try { ( new FanLists() )->delete( $user_id, $board ); }
+		catch ( ValidationFailed $e ) { return $this->invalid( $e ); }
+		return $this->response( array( 'deleted' => true, 'board' => $board ) );
 	}
 
 	/** "Still current": a list kept unchanged for a year counts again without being edited. */

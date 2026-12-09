@@ -23,7 +23,7 @@ final class CommunityPage {
 	/** What each area turns on, in the order they build on each other. */
 	private const AREA_LABELS = array(
 		'profiles' => array( 'Profili', 'Profil čitaoca, javna strana /fan/{handle}/ i tabovi naloga.' ),
-		'fan'        => array( 'Fan liste', 'My rankings (muški i ženski Top 100 koji se boduju, privatne liste po kategorijama, poster), prikaz Fans na rang listi i fan rang na strani borca. Traži profile.' ),
+		'fan'        => array( 'Fan liste', 'My rankings (zvanični muški i ženski Top 30 koji se boduje, proširenje do 100 bez poena, neograničene privatne liste po kategorijama, poster), prikaz Fans na rang listi i fan rang na strani borca. Traži profile.' ),
 		'reputation' => array( 'Kredibilitet i nivoi', 'XP, Scout nivoi i bedž na profilu; uz fan liste i props na liste. Traži šemu 1.21.0.' ),
 		'comments'   => array( 'Komentari', 'Diskusija ispod članaka, sa glasovima gore/dole i prijavom. Pišu samo čitaoci sa profilom; stari WordPress obrazac je tada zatvoren za sve osim moderatora.' ),
 	);
@@ -140,7 +140,7 @@ final class CommunityPage {
 		$ranking   = new FanRanking();
 		$standings = $ranking->standings();
 		$t         = Schema::tables();
-		echo '<h2>Fan ranking</h2><p>Poene daju samo muški i ženski Top 100. Lista se računa kada je vlasnik čitalac sa potvrđenim emailom, nalog je stariji od ' . (int) Config::fan_min_account_hours() . 'h, profil nije skriven ni isključen, i lista je sačuvana ili potvrđena u poslednjih ' . (int) FanLists::stale_days() . ' dana. Liste po kategorijama su privatne i ne boduju se.</p>';
+		echo '<h2>Fan ranking</h2><p>Poene daje samo zvanični Top ' . (int) FanLists::OFFICIAL_SIZE . ' muške i ženske liste (mesta 31–' . (int) FanLists::SIZE . ' su proširena lista i ne boduju se). Lista se računa kada je vlasnik čitalac sa potvrđenim emailom, nalog je stariji od ' . (int) Config::fan_min_account_hours() . 'h, profil nije skriven ni isključen, i lista je sačuvana ili potvrđena u poslednjih ' . (int) FanLists::stale_days() . ' dana. Privatne liste (po kategorijama, koliko god čitalac želi) se ne boduju.</p>';
 		$legacy = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$t['fan_lists']} WHERE board_key=%s", FanRanking::BOARD ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name only.
 		if ( $legacy > 0 ) {
 			echo '<div class="notice notice-warning inline"><p>Još <strong>' . (int) $legacy . '</strong> starih Top 10 lista čeka podelu na mušku i žensku listu. Dele se same pri sledećim posetama sajtu; dok se ne podele, ne računaju se.</p><form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="margin:0 0 8px"><input type="hidden" name="action" value="' . esc_attr( self::CONVERT_ACTION ) . '">';
@@ -152,7 +152,7 @@ final class CommunityPage {
 		echo '<button class="button">Proveri liste ponovo</button> <span class="description">Ponovo utvrđuje koje se liste računaju (uloga i potvrđen email). Potrebno samo za liste sačuvane pre izdanja 2.23.0; posle toga se status menja sam.</span></form>';
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table names and fixed board keys.
 		$private = (int) $wpdb->get_var( "SELECT COUNT(DISTINCT l.id) FROM {$t['fan_lists']} l JOIN {$t['fan_list_items']} i ON i.list_id=l.id WHERE l.board_key NOT IN ('" . FanRanking::MALE . "','" . FanRanking::FEMALE . "','" . FanRanking::BOARD . "')" );
-		echo '<p class="description">Privatnih lista po kategorijama: ' . (int) $private . '.</p>';
+		echo '<p class="description">Privatnih lista sa bar jednim borcem: ' . (int) $private . '.</p>';
 		echo '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:16px;max-width:1400px">';
 		foreach ( array( FanRanking::MALE => 'Muškarci', FanRanking::FEMALE => 'Žene' ) as $board => $label ) {
 			$standing = $standings[ $board ] ?? array( 'lists' => 0, 'waiting' => 0, 'stale' => 0, 'next_counts_at' => null, 'rows' => array() );

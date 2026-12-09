@@ -56,10 +56,11 @@ $mmafc_f_done     = false;
 try {
 	// Ranked fighters. Men: $f[0]-$f[9] lightweights (men's #1-#10), $f[10] a middleweight (men's #11). Women: $f[11]-$f[14]
 	// flyweights (women's #1-#4) and $f[15], a woman the official men's-division lightweight board also lists. $f[16] is unranked.
+	// $f[17]-$f[47] are 31 heavyweights (men's #12-#42), enough to fill a list past its official Top 30.
 	$mmafc_f_plan = array();
-	for ( $mmafc_f_i = 0; $mmafc_f_i < 17; $mmafc_f_i++ ) {
+	for ( $mmafc_f_i = 0; $mmafc_f_i < 48; $mmafc_f_i++ ) {
 		$mmafc_f_female = $mmafc_f_i >= 11 && $mmafc_f_i <= 15;
-		$mmafc_f_class  = $mmafc_f_i < 10 || 15 === $mmafc_f_i ? 'lightweight' : ( 10 === $mmafc_f_i || 16 === $mmafc_f_i ? 'middleweight' : 'women_flyweight' );
+		$mmafc_f_class  = $mmafc_f_i >= 17 ? 'heavyweight' : ( $mmafc_f_i < 10 || 15 === $mmafc_f_i ? 'lightweight' : ( 10 === $mmafc_f_i || 16 === $mmafc_f_i ? 'middleweight' : 'women_flyweight' ) );
 		$mmafc_f_name   = sprintf( 'Fan Fixture %02d %s', $mmafc_f_i + 1, $mmafc_f_suffix );
 		$mmafc_f_post   = (int) wp_insert_post( array( 'post_type' => 'mmaf_fighter', 'post_status' => 'publish', 'post_title' => $mmafc_f_name ) );
 		$mmafc_f_posts[] = $mmafc_f_post;
@@ -79,8 +80,8 @@ try {
 	FanRanking::changed();
 	$f = $mmafc_f_ids;
 
-	// Readers a, b, c, legacy and both are established accounts; "fresh" registered a moment ago; "staff" is an administrator.
-	foreach ( array( 'a' => 'subscriber', 'b' => 'subscriber', 'c' => 'subscriber', 'legacy' => 'subscriber', 'both' => 'subscriber', 'fresh' => 'subscriber', 'staff' => 'administrator' ) as $mmafc_f_label => $mmafc_f_role ) {
+	// Readers a, b, c, deep, legacy and both are established accounts; "fresh" registered a moment ago; "staff" is an administrator.
+	foreach ( array( 'a' => 'subscriber', 'b' => 'subscriber', 'c' => 'subscriber', 'deep' => 'subscriber', 'legacy' => 'subscriber', 'both' => 'subscriber', 'fresh' => 'subscriber', 'staff' => 'administrator' ) as $mmafc_f_label => $mmafc_f_role ) {
 		$mmafc_f_user = wp_create_user( 'fan_' . $mmafc_f_label . '_' . $mmafc_f_suffix, wp_generate_password( 24, true, true ), 'fan-' . $mmafc_f_label . '-' . $mmafc_f_suffix . '@example.test' );
 		if ( is_wp_error( $mmafc_f_user ) ) { throw new RuntimeException( $mmafc_f_user->get_error_message() ); }
 		get_userdata( $mmafc_f_user )->set_role( $mmafc_f_role );
@@ -92,9 +93,23 @@ try {
 	$lists = new FanLists();
 	$base  = count( fan_table() ); // Rows from other fixtures, if any, are not ours to judge.
 
+	// Only the official Top 30 scores. A list may run on to 100, but place 31 and below earn nothing and back nobody.
+	$mmafc_f_refused = static function ( callable $call ): bool { try { $call(); return false; } catch ( ValidationFailed $e ) { return true; } };
+	$mmafc_f_deep    = array_slice( $f, 17, 31 );
+	assert_fan( '' === fan_save( $u['deep'], 'male', $mmafc_f_deep, 0 ), 'A list longer than the official Top 30 could not be saved.' );
+	$mmafc_f_view  = $lists->editable( $u['deep'], 'male' );
+	$mmafc_f_table = fan_table();
+	assert_fan( 31 === count( $mmafc_f_view['items'] ) && 30 === $mmafc_f_view['official_size'] && 100 === $mmafc_f_view['size'] && 275 === $mmafc_f_view['items'][0]['points'] && 71 === $mmafc_f_view['items'][29]['points'] && 0 === $mmafc_f_view['items'][30]['points'] && true === $mmafc_f_view['items'][30]['eligible'], 'Place 30 does not earn 0.71, or place 31 earns points.' );
+	assert_fan( array( 275, 1, 1 ) === $mmafc_f_table[ $mmafc_f_deep[0] ] && array( 71, 1, 0 ) === $mmafc_f_table[ $mmafc_f_deep[29] ] && ! isset( $mmafc_f_table[ $mmafc_f_deep[30] ] ) && count( $mmafc_f_table ) === $base + 30, 'A fighter ranked below the official Top 30 is in the fan ranking, or one inside it is not.' );
+	assert_fan( ! isset( ( new FanRanking() )->scores( array( $mmafc_f_deep[30] ) )[ $mmafc_f_deep[30] ] ) && isset( ( new FanRanking() )->scores( array( $mmafc_f_deep[29] ) )[ $mmafc_f_deep[29] ] ), 'A fighter’s page shows a fan rank earned from the extended list.' );
+	$mmafc_f_swapped = $mmafc_f_deep;
+	list( $mmafc_f_swapped[29], $mmafc_f_swapped[30] ) = array( $mmafc_f_deep[30], $mmafc_f_deep[29] );
+	assert_fan( '' === fan_save( $u['deep'], 'male', $mmafc_f_swapped, 1 ) && array( 71, 1, 0 ) === fan_table()[ $mmafc_f_deep[30] ] && ! isset( fan_table()[ $mmafc_f_deep[29] ] ), 'Moving a fighter across place 30 does not change who scores.' );
+	assert_fan( '' === fan_save( $u['deep'], 'male', array(), 2 ) && count( fan_table() ) === $base, 'A cleared list still counts.' );
+
 	// The lists a reader keeps, and what a first men's list is worth.
 	$mmafc_f_view = $lists->editable( $u['a'], 'male' );
-	assert_fan( 0 === $mmafc_f_view['revision'] && array() === $mmafc_f_view['items'] && true === $mmafc_f_view['counts'] && true === $mmafc_f_view['scoring'] && 100 === count( $mmafc_f_view['points'] ) && 14 === count( $mmafc_f_view['lists'] ), 'A reader without lists does not start from fourteen empty lists, the men’s one scoring.' );
+	assert_fan( 0 === $mmafc_f_view['revision'] && array() === $mmafc_f_view['items'] && true === $mmafc_f_view['counts'] && true === $mmafc_f_view['scoring'] && false === $mmafc_f_view['private'] && 'Men’s Top 30' === $mmafc_f_view['title'] && 30 === count( $mmafc_f_view['points'] ) && array( 'male', 'female' ) === array_column( $mmafc_f_view['lists'], 'board' ), 'A reader without lists does not start from the two official lists, the men’s one scoring its Top 30.' );
 	assert_fan( '' === fan_save( $u['a'], 'male', array_slice( $f, 0, 10 ), 0 ), 'A first men’s list could not be saved.' );
 	$mmafc_f_view = $lists->editable( $u['a'], 'male' );
 	assert_fan( 1 === $mmafc_f_view['revision'] && array_slice( $f, 0, 10 ) === array_column( $mmafc_f_view['items'], 'fighter_id' ) && array( 275, 242, 215, 193, 175, 160, 148, 139, 132, 127 ) === array_column( $mmafc_f_view['items'], 'points' ), 'The saved list does not come back in order with its points.' );
@@ -122,7 +137,7 @@ try {
 	assert_fan( ValidationFailed::class === fan_save( $u['a'], 'overall', array( $f[0] ), 0 ) && ValidationFailed::class === fan_save( $u['a'], 'under_30', array( $f[0] ), 0 ), 'A list was saved on a board readers do not keep.' );
 	assert_fan( 1 === $lists->editable( $u['a'], 'male' )['revision'], 'A rejected list advanced the revision.' );
 
-	// A private division list: only that division, the men's divisions without women, and no points.
+	// A private division list (the single list per division of release 2.26.0): only that division, the men's divisions without women, and no points.
 	$mmafc_f_light = $lists->editable( $u['a'], 'lightweight' );
 	assert_fan( false === $mmafc_f_light['scoring'] && false === $mmafc_f_light['counts'] && 'private' === $mmafc_f_light['reason'] && array() === $mmafc_f_light['points'] && in_array( $f[15], $mmafc_f_light['field']['exclude'], true ), 'A division list is not private, or its field offers a woman.' );
 	assert_fan( ValidationFailed::class === fan_save( $u['a'], 'lightweight', array( $f[15] ), 0 ) && ValidationFailed::class === fan_save( $u['a'], 'lightweight', array( $f[10] ), 0 ), 'A division list took a woman or a fighter from another division.' );
@@ -130,6 +145,40 @@ try {
 	assert_fan( '' === fan_save( $u['a'], 'lightweight', array( $f[9], $f[8] ), 0 ) && $mmafc_f_before === fan_table(), 'A private division list moved the fan ranking.' );
 	assert_fan( 'private' === $lists->standing( $u['a'], 'lightweight' )['reason'] && array( 0, 0 ) === array_column( $lists->items( $u['a'], 'lightweight' ), 'points' ), 'A division list is reported as counting, or its picks carry points.' );
 	assert_fan( ValidationFailed::class === ( static function () use ( $lists, $u ): string { try { $lists->confirm( $u['a'], 'lightweight' ); return ''; } catch ( ValidationFailed $e ) { return get_class( $e ); } } )(), 'A private list could be confirmed as if it counted.' );
+
+	// Private lists: any number in a category, each with a name, none of them counted.
+	$mmafc_f_before = fan_table();
+	$mmafc_f_one    = $lists->create( $u['a'], 'lightweight', "  Prospects <b>to</b>\n watch " );
+	$mmafc_f_two    = $lists->create( $u['a'], 'lightweight' );
+	$mmafc_f_men    = $lists->create( $u['a'], 'male', 'My men' );
+	assert_fan( 'lightweight-1' === $mmafc_f_one && 'lightweight-2' === $mmafc_f_two && 'male-1' === $mmafc_f_men, 'New private lists are not numbered within their category.' );
+	$mmafc_f_all = $lists->all( $u['a'] );
+	assert_fan( array( 'male', 'female', 'male-1', 'lightweight', 'lightweight-1', 'lightweight-2' ) === array_keys( $mmafc_f_all ), 'A reader’s lists are not the official ones first, then the private ones by category.' );
+	assert_fan( 'Prospects to watch' === $mmafc_f_all[ $mmafc_f_one ]['name'] && 'Lightweight list' === $mmafc_f_all['lightweight']['name'] && 'Lightweight list 2' === $mmafc_f_all[ $mmafc_f_two ]['name'] && 'My men' === $mmafc_f_all[ $mmafc_f_men ]['name'] && 'Men’s Top 30' === $mmafc_f_all['male']['name'], 'A private list is not named as its owner asked, or an unnamed one cannot be told from its neighbour.' );
+	assert_fan( '' === fan_save( $u['a'], $mmafc_f_one, array( $f[3], $f[2] ), 0 ) && '' === fan_save( $u['a'], $mmafc_f_two, array( $f[4] ), 0 ) && '' === fan_save( $u['a'], $mmafc_f_men, array( $f[10], $f[0] ), 0 ) && $mmafc_f_before === fan_table(), 'A private list could not be saved, or moved the fan ranking.' );
+	assert_fan( array( $f[3], $f[2] ) === $lists->fighter_ids( $u['a'], $mmafc_f_one ) && array( $f[4] ) === $lists->fighter_ids( $u['a'], $mmafc_f_two ) && array( $f[9], $f[8] ) === $lists->fighter_ids( $u['a'], 'lightweight' ), 'Two private lists in one category are not kept apart.' );
+	assert_fan( array( 0, 0 ) === array_column( $lists->items( $u['a'], $mmafc_f_men ), 'points' ) && array( 11, 1 ) === array_column( $lists->items( $u['a'], $mmafc_f_men ), 'official_rank' ) && 'private' === $lists->standing( $u['a'], $mmafc_f_men )['reason'] && array_slice( $f, 0, 10 ) === $lists->fighter_ids( $u['a'], 'male' ), 'A private men’s list scores, has no official ranks, or touched the official men’s list.' );
+	assert_fan( ValidationFailed::class === fan_save( $u['a'], $mmafc_f_one, array( $f[10] ), 1 ) && ValidationFailed::class === fan_save( $u['a'], $mmafc_f_men, array( $f[11] ), 1 ), 'A private list took a fighter from outside its category.' );
+	assert_fan( ValidationFailed::class === fan_save( $u['a'], 'lightweight-77', array( $f[1] ), 0 ) && null === $lists->find( $u['a'], 'lightweight-77' ), 'A save started a private list that was never created.' );
+	$mmafc_f_view = $lists->editable( $u['a'], $mmafc_f_one );
+	assert_fan( true === $mmafc_f_view['private'] && false === $mmafc_f_view['scoring'] && false === $mmafc_f_view['counts'] && 'private' === $mmafc_f_view['reason'] && array() === $mmafc_f_view['points'] && 'Prospects to watch' === $mmafc_f_view['title'] && 'Prospects to watch' === $mmafc_f_view['name'] && 'lightweight' === $mmafc_f_view['category'] && 'lightweight' === $mmafc_f_view['field']['board'] && in_array( $f[15], $mmafc_f_view['field']['exclude'], true ), 'The editor is not told that a list is private, what it is called, or which board its field is.' );
+	$mmafc_f_tabs = array_column( $mmafc_f_view['lists'], 'label', 'board' );
+	assert_fan( array( 'male', 'female', 'male-1', 'lightweight', 'lightweight-1', 'lightweight-2' ) === array_keys( $mmafc_f_tabs ) && 'Men’s Top 30' === $mmafc_f_tabs['male'] && 'Women’s Top 30' === $mmafc_f_tabs['female'] && 'Lightweight list 2' === $mmafc_f_tabs[ $mmafc_f_two ], 'The editor’s tabs are not the official lists followed by every private list.' );
+	assert_fan( '' === $lists->editable( $u['a'], 'lightweight' )['name'] && 'Lightweight list' === $lists->editable( $u['a'], 'lightweight' )['title'], 'An unnamed division list claims a name its owner never gave it.' );
+	$lists->rename( $u['a'], $mmafc_f_two, ' Sleepers ' );
+	assert_fan( 'Sleepers' === $lists->all( $u['a'] )[ $mmafc_f_two ]['name'] && 1 === (int) $lists->find( $u['a'], $mmafc_f_two )['revision'], 'A private list cannot be renamed, or renaming it changed its revision.' );
+	assert_fan( $mmafc_f_refused( static fn() => $lists->rename( $u['a'], 'male', 'Mine' ) ) && $mmafc_f_refused( static fn() => $lists->rename( $u['a'], $mmafc_f_two, '   ' ) ) && $mmafc_f_refused( static fn() => $lists->rename( $u['a'], 'lightweight-77', 'Ghost' ) ) && 'Sleepers' === $lists->all( $u['a'] )[ $mmafc_f_two ]['name'], 'An official list, an empty name or a list that does not exist was accepted for renaming.' );
+	$mmafc_f_gone = (int) $lists->find( $u['a'], $mmafc_f_two )['id'];
+	$lists->delete( $u['a'], $mmafc_f_two );
+	assert_fan( null === $lists->find( $u['a'], $mmafc_f_two ) && ! isset( $lists->names( $u['a'] )[ $mmafc_f_two ] ) && 0 === (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$mmafc_f_tables['fan_list_items']} WHERE list_id=%d", $mmafc_f_gone ) ) && array( $f[3], $f[2] ) === $lists->fighter_ids( $u['a'], $mmafc_f_one ), 'A deleted private list left its row, its picks or its name, or took a neighbour with it.' );
+	assert_fan( $mmafc_f_refused( static fn() => $lists->delete( $u['a'], 'male' ) ) && $mmafc_f_refused( static fn() => $lists->delete( $u['a'], 'female' ) ) && array_slice( $f, 0, 10 ) === $lists->fighter_ids( $u['a'], 'male' ), 'An official list can be deleted.' );
+	$mmafc_f_two = $lists->create( $u['a'], 'lightweight' );
+	assert_fan( 'lightweight-2' === $mmafc_f_two && array() === $lists->fighter_ids( $u['a'], $mmafc_f_two ) && 'Lightweight list 2' === $lists->all( $u['a'] )[ $mmafc_f_two ]['name'], 'A list started after a deletion inherits the deleted list’s picks or name.' );
+	add_filter( 'mmaf_community_private_lists_max', static fn(): int => 4 );
+	assert_fan( $mmafc_f_refused( static fn() => $lists->create( $u['a'], 'heavyweight' ) ) && null === $lists->find( $u['a'], 'heavyweight-1' ), 'The guard on the number of private lists does not hold.' );
+	remove_all_filters( 'mmaf_community_private_lists_max' );
+	assert_fan( $mmafc_f_refused( static fn() => $lists->create( $u['a'], 'overall' ) ) && $mmafc_f_refused( static fn() => $lists->create( $u['a'], 'lightweight-1' ) ) && $mmafc_f_refused( static fn() => $lists->create( $u['a'], '' ) ), 'A private list was started in a category that does not exist.' );
+	assert_fan( $mmafc_f_before === fan_table(), 'Creating, renaming or deleting private lists moved the fan ranking.' );
 
 	// Reordering keeps the date a fighter was first picked; a fighter nobody picks any more leaves the board.
 	$mmafc_f_items = $mmafc_f_tables['fan_list_items'];
@@ -264,7 +313,7 @@ try {
 
 	// REST.
 	wp_set_current_user( 0 );
-	assert_fan( 401 === rest_do_request( new WP_REST_Request( 'GET', '/mma-future/v1/community/lists/male' ) )->get_status() && 401 === rest_do_request( new WP_REST_Request( 'GET', '/mma-future/v1/community/top-10' ) )->get_status(), 'A signed-out visitor can read a list.' );
+	assert_fan( 401 === rest_do_request( new WP_REST_Request( 'GET', '/mma-future/v1/community/lists/male' ) )->get_status() && 401 === rest_do_request( new WP_REST_Request( 'GET', '/mma-future/v1/community/top-10' ) )->get_status() && 401 === rest_do_request( new WP_REST_Request( 'POST', '/mma-future/v1/community/lists' ) )->get_status() && 401 === rest_do_request( new WP_REST_Request( 'DELETE', '/mma-future/v1/community/lists/lightweight-1' ) )->get_status(), 'A signed-out visitor can read, start or delete a list.' );
 	$mmafc_f_request = new WP_REST_Request( 'GET', '/mma-future/v1/community/fan-scores' );
 	$mmafc_f_request->set_query_params( array( 'fighter_ids' => $f[0] . ',' . $f[15] . ',abc' ) );
 	$mmafc_f_response = rest_do_request( $mmafc_f_request );
@@ -284,6 +333,22 @@ try {
 	$mmafc_f_alias = rest_do_request( new WP_REST_Request( 'GET', '/mma-future/v1/community/top-10' ) );
 	assert_fan( 200 === $mmafc_f_alias->get_status() && 'male' === $mmafc_f_alias->get_data()['board'] && array( $f[4] ) === array_column( $mmafc_f_alias->get_data()['items'], 'fighter_id' ), 'The old Top 10 route does not answer with the men’s list.' );
 	assert_fan( 200 === rest_do_request( new WP_REST_Request( 'POST', '/mma-future/v1/community/lists/male/confirm' ) )->get_status() && 400 === rest_do_request( new WP_REST_Request( 'POST', '/mma-future/v1/community/lists/lightweight/confirm' ) )->get_status(), 'Confirming a list over REST does not work, or works for a private list.' );
+
+	// REST: private lists are started, saved, renamed and deleted by their owner; the official lists are neither renamed nor deleted.
+	$mmafc_f_call = static function ( string $method, string $route, array $body = array() ) {
+		$request = new WP_REST_Request( $method, '/mma-future/v1/community/' . $route );
+		if ( $body ) { $request->set_body_params( $body ); }
+		return rest_do_request( $request );
+	};
+	$mmafc_f_response = $mmafc_f_call( 'POST', 'lists', array( 'category' => 'women_flyweight', 'name' => 'Flyweights I rate' ) );
+	$mmafc_f_key      = (string) ( $mmafc_f_response->get_data()['board'] ?? '' );
+	assert_fan( 200 === $mmafc_f_response->get_status() && 'women_flyweight-1' === $mmafc_f_key && 'Flyweights I rate' === $mmafc_f_response->get_data()['title'] && true === $mmafc_f_response->get_data()['private'] && 0 === $mmafc_f_response->get_data()['revision'] && in_array( $mmafc_f_key, array_column( $mmafc_f_response->get_data()['lists'], 'board' ), true ), 'A private list cannot be started over REST.' );
+	$mmafc_f_response = $mmafc_f_call( 'POST', 'lists/' . $mmafc_f_key, array( 'fighter_ids' => array( $f[12], $f[11] ), 'revision' => 0 ) );
+	assert_fan( 200 === $mmafc_f_response->get_status() && 1 === $mmafc_f_response->get_data()['revision'] && array( $f[12], $f[11] ) === array_column( $mmafc_f_response->get_data()['items'], 'fighter_id' ) && array( 0, 0 ) === array_column( $mmafc_f_response->get_data()['items'], 'points' ), 'A private list cannot be saved over REST, or its picks carry points.' );
+	$mmafc_f_response = $mmafc_f_call( 'POST', 'lists/' . $mmafc_f_key . '/rename', array( 'name' => 'Flyweights' ) );
+	assert_fan( 200 === $mmafc_f_response->get_status() && 'Flyweights' === $mmafc_f_response->get_data()['title'] && 400 === $mmafc_f_call( 'POST', 'lists/male/rename', array( 'name' => 'Mine' ) )->get_status() && 400 === $mmafc_f_call( 'POST', 'lists/' . $mmafc_f_key . '/rename', array( 'name' => ' ' ) )->get_status(), 'Renaming over REST does not work, or works for an official list or an empty name.' );
+	assert_fan( 400 === $mmafc_f_call( 'POST', 'lists', array( 'category' => 'overall' ) )->get_status() && 404 === $mmafc_f_call( 'GET', 'lists/women_flyweight-9' )->get_status() && 404 === $mmafc_f_call( 'GET', 'lists/male-0' )->get_status() && 404 === $mmafc_f_call( 'POST', 'lists/lightweight-3', array( 'fighter_ids' => array( $f[0] ), 'revision' => 0 ) )->get_status() && 404 === $mmafc_f_call( 'GET', 'lists/' . $mmafc_f_one )->get_status(), 'A list its reader never started, or another reader’s private list, answers over REST.' );
+	assert_fan( 400 === $mmafc_f_call( 'DELETE', 'lists/male' )->get_status() && array( $f[4] ) === $lists->fighter_ids( $u['c'], 'male' ) && 200 === $mmafc_f_call( 'DELETE', 'lists/' . $mmafc_f_key )->get_status() && 404 === $mmafc_f_call( 'GET', 'lists/' . $mmafc_f_key )->get_status() && 404 === $mmafc_f_call( 'DELETE', 'lists/' . $mmafc_f_key )->get_status(), 'Deleting over REST removes an official list, or does not remove a private one.' );
 
 	// Pages.
 	$_GET = array();
@@ -318,9 +383,11 @@ try {
 	ob_start();
 	include MMAF_PLUGIN_DIR . 'templates/community-top10.php';
 	$mmafc_f_editor = (string) ob_get_clean();
-	assert_fan( str_contains( $mmafc_f_editor, 'data-mmafc-editor' ) && str_contains( $mmafc_f_editor, 'data-size="100"' ) && str_contains( $mmafc_f_editor, 'value="women_flyweight"' ) && str_contains( $mmafc_f_editor, 'data-mmafc-poster' ) && str_contains( $mmafc_f_editor, 'aria-current="page">My rankings</a>' ) && MMAF_PLUGIN_DIR . 'templates/community-top10.php' === Routes::template( 'theme.php' ) && str_starts_with( Routes::document_title( 'Blog' ), 'My rankings - ' ), 'The rankings page is not routed, titled or rendered.' );
+	assert_fan( str_contains( $mmafc_f_editor, 'data-mmafc-editor' ) && str_contains( $mmafc_f_editor, 'data-size="100"' ) && str_contains( $mmafc_f_editor, 'data-official-size="30"' ) && str_contains( $mmafc_f_editor, 'data-mmafc-new-category' ) && str_contains( $mmafc_f_editor, 'value="women_flyweight"' ) && str_contains( $mmafc_f_editor, 'Only places 1–30 count toward the fan ranking.' ) && str_contains( $mmafc_f_editor, 'data-mmafc-poster' ) && str_contains( $mmafc_f_editor, 'aria-current="page">My rankings</a>' ) && MMAF_PLUGIN_DIR . 'templates/community-top10.php' === Routes::template( 'theme.php' ) && str_starts_with( Routes::document_title( 'Blog' ), 'My rankings - ' ), 'The rankings page is not routed, titled or rendered.' );
 	assert_fan( isset( get_option( 'rewrite_rules' )['^account/my-rankings/?$'] ) || ! get_option( 'permalink_structure' ), 'The new address for the editor is not routed.' );
 
+	// The public profile: the official Top 30, with the places below it set apart as an extended list that does not count.
+	assert_fan( '' === fan_save( $u['a'], 'male', array_merge( $lists->fighter_ids( $u['a'], 'male' ), array_slice( $f, 17, 22 ) ), (int) $lists->editable( $u['a'], 'male' )['revision'] ) && 32 === count( $lists->fighter_ids( $u['a'], 'male' ) ), 'A list could not be extended past its official Top 30.' );
 	( new Profiles() )->save( $u['a'], array( 'handle' => 'fana_' . $mmafc_f_suffix ) );
 	wp_set_current_user( 0 );
 	set_query_var( 'mmaf_community_page', 'profile' );
@@ -332,17 +399,23 @@ try {
 	set_query_var( 'mmaf_community_handle', '' );
 	assert_fan( str_contains( $mmafc_f_profile, 'id="mmafc-list-title-male"' ) && str_contains( $mmafc_f_profile, 'id="mmafc-list-title-female"' ) && strpos( $mmafc_f_profile, 'Fan Fixture 10 ' ) < strpos( $mmafc_f_profile, 'Fan Fixture 01 ' ) && str_contains( $mmafc_f_profile, 'Official #10' ), 'The public profile does not show the reader’s men’s and women’s lists in their order.' );
 	assert_fan( 2 === substr_count( $mmafc_f_profile, 'mmafc-fightcard__pick--main' ) && str_contains( $mmafc_f_profile, '▲9' ) && str_contains( $mmafc_f_profile, '9 places higher than official' ) && str_contains( $mmafc_f_profile, 'mmafc-avatar-frame' ), 'The public lists are not laid out as fight cards with their distance from the official ranking.' );
-	assert_fan( ! str_contains( $mmafc_f_profile, 'mmafc-list-title-lightweight' ) && ! str_contains( $mmafc_f_profile, 'Lightweight Top' ), 'A private division list shows on the public profile.' );
+	assert_fan( ! str_contains( $mmafc_f_profile, 'mmafc-list-title-lightweight' ) && ! str_contains( $mmafc_f_profile, 'Lightweight list' ) && ! str_contains( $mmafc_f_profile, 'Prospects to watch' ) && ! str_contains( $mmafc_f_profile, 'My men' ), 'A private list shows on the public profile.' );
+	assert_fan( str_contains( $mmafc_f_profile, 'Men’s Top 30 <span class="mmafc-tag mmafc-tag--official">Official list</span>' ) && str_contains( $mmafc_f_profile, 'Women’s Top 2 <span' ) && 2 === substr_count( $mmafc_f_profile, 'Places 1–30 count toward the fan ranking.' ), 'The public profile does not present the lists as the reader’s official Top 30.' );
+	assert_fan( str_contains( $mmafc_f_profile, '>Places 11–30</summary>' ) && str_contains( $mmafc_f_profile, '>Places 31–32 · extended list, not counted in the fan ranking</summary>' ) && 1 === substr_count( $mmafc_f_profile, 'mmafc-rows--extended' ) && strpos( $mmafc_f_profile, 'mmafc-rows--extended' ) > strpos( $mmafc_f_profile, 'Places 11–30' ), 'Places below 30 are not set apart from the official Top 30 on the public profile.' );
 	ob_start(); Module::account_nav( 'top-10' ); $mmafc_f_nav = (string) ob_get_clean();
 	assert_fan( 3 === substr_count( $mmafc_f_nav, 'mmafc-tabs__link' ) && str_contains( $mmafc_f_nav, 'My rankings' ), 'The account tabs do not include My rankings.' );
 
 	// Leaving: the export names every list, and a removed account takes its points with it.
 	$mmafc_f_export = wp_json_encode( Privacy::export( get_userdata( $u['a'] )->user_email ), JSON_UNESCAPED_UNICODE );
-	assert_fan( str_contains( $mmafc_f_export, 'Men’s Top 100' ) && str_contains( $mmafc_f_export, 'Women’s Top 100' ) && str_contains( $mmafc_f_export, 'Lightweight Top 100 (private)' ), 'The privacy export omits one of the reader’s lists.' );
+	assert_fan( str_contains( $mmafc_f_export, 'Men’s list (places 1–30 are the official Top 30)' ) && str_contains( $mmafc_f_export, 'Women’s list (places 1–30 are the official Top 30)' ) && str_contains( $mmafc_f_export, 'Lightweight list (private list)' ) && str_contains( $mmafc_f_export, 'Prospects to watch (private list)' ) && str_contains( $mmafc_f_export, 'My men (private list)' ) && str_contains( $mmafc_f_export, '32. Fan Fixture 39 ' . $mmafc_f_suffix ), 'The privacy export omits one of the reader’s lists, or the extended places of an official one.' );
 	assert_fan( str_contains( wp_json_encode( Privacy::export( get_userdata( $u['c'] )->user_email ) ), '1. Fan Fixture 05 ' . $mmafc_f_suffix ), 'The privacy export omits a list kept without a profile.' );
 	$mmafc_f_before = fan_table()[ $f[0] ];
 	wp_delete_user( $u['b'] );
 	assert_fan( $mmafc_f_before[0] - 242 === fan_table()[ $f[0] ][0] && $mmafc_f_before[1] - 1 === fan_table()[ $f[0] ][1] && 0 === (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$mmafc_f_tables['fan_lists']} WHERE user_id=%d", $u['b'] ) ), 'A deleted account still counts in the fan ranking.' );
+
+	// Erasing a reader takes the private lists and their names too.
+	( new Profiles() )->forget( $u['a'] );
+	assert_fan( array() === $lists->all( $u['a'] ) && array() === $lists->names( $u['a'] ) && '' === get_user_meta( $u['a'], FanLists::NAMES_META, true ), 'An erased reader left a list or the name of a private list behind.' );
 
 	$mmafc_f_done = true;
 	echo wp_json_encode( array( 'ok' => true, 'fighters' => count( $f ) ), JSON_PRETTY_PRINT ) . PHP_EOL;
@@ -351,7 +424,7 @@ try {
 	$_GET = $mmafc_f_get;
 	foreach ( array( 'mmaf_community_page', 'mmaf_community_handle' ) as $mmafc_f_var ) { set_query_var( $mmafc_f_var, '' ); }
 	wp_set_current_user( 0 );
-	foreach ( $mmafc_f_users as $mmafc_f_user ) { ( new Profiles() )->forget( $mmafc_f_user ); wp_delete_user( $mmafc_f_user ); delete_transient( 'mmafc_rl_top10_' . $mmafc_f_user ); delete_transient( 'mmafc_rl_profile_' . $mmafc_f_user ); }
+	foreach ( $mmafc_f_users as $mmafc_f_user ) { ( new Profiles() )->forget( $mmafc_f_user ); wp_delete_user( $mmafc_f_user ); delete_transient( 'mmafc_rl_top10_' . $mmafc_f_user ); delete_transient( 'mmafc_rl_list_new_' . $mmafc_f_user ); delete_transient( 'mmafc_rl_profile_' . $mmafc_f_user ); }
 	if ( null === $mmafc_f_original ) { $wpdb->delete( $mmafc_f_canon['system_state'], array( 'state_key' => 'active_ranking_run_id' ) ); } else { $mmafc_f_runs->set_active_ranking_run_id( (int) $mmafc_f_original ); }
 	if ( $mmafc_f_run ) { $wpdb->delete( $mmafc_f_canon['ranking_snapshots'], array( 'ranking_run_id' => $mmafc_f_run ) ); $wpdb->delete( $mmafc_f_canon['ranking_runs'], array( 'id' => $mmafc_f_run ) ); }
 	foreach ( $mmafc_f_ids as $mmafc_f_id ) { $wpdb->delete( $mmafc_f_canon['fighters'], array( 'id' => $mmafc_f_id ) ); }
@@ -360,6 +433,7 @@ try {
 	if ( null === $mmafc_f_layout ) { delete_option( FanLists::LAYOUT_OPTION ); } else { update_option( FanLists::LAYOUT_OPTION, $mmafc_f_layout, true ); }
 	if ( null === $mmafc_f_revision ) { delete_option( 'mmaf_fan_revision' ); } else { update_option( 'mmaf_fan_revision', $mmafc_f_revision, false ); }
 	remove_filter( 'mmaf_community_fan_min_account_hours', '__return_zero' );
+	remove_all_filters( 'mmaf_community_private_lists_max' );
 	remove_filter( 'mmaf_community_area_enabled', '__return_true' );
 	remove_filter( 'mmaf_community_feature_enabled', '__return_true' );
 	remove_filter( 'mmaf_notifications_feature_enabled', '__return_true' );

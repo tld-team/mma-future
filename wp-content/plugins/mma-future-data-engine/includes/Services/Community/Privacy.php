@@ -29,11 +29,12 @@ final class Privacy {
 				array( 'name' => 'Photo', 'value' => $view['has_avatar'] ? $view['avatar_url'] : '' ),
 			);
 		}
-		// A reader can keep lists without ever creating a profile. Private division lists are theirs too, so they are exported.
+		// A reader can keep lists without ever creating a profile. Private lists are theirs too, so they are exported,
+		// and an official list is exported whole: its Top 30 and the extended places below it.
 		$lists = new FanLists();
-		foreach ( array_keys( $lists->all( (int) $user->ID ) ) as $board ) {
+		foreach ( $lists->all( (int) $user->ID ) as $board => $list ) {
 			$picks = array_map( static fn( array $item ): string => $item['position'] . '. ' . ( '' !== $item['display_name'] ? $item['display_name'] : 'Fighter ' . $item['fighter_id'] ), $lists->items( (int) $user->ID, $board ) );
-			if ( $picks ) { $data[] = array( 'name' => FanLists::title( $board ) . ( FanLists::is_scoring( $board ) ? '' : ' (private)' ), 'value' => implode( ', ', $picks ) ); }
+			if ( $picks ) { $data[] = array( 'name' => $list['private'] ? $list['name'] . ' (private list)' : ( FanRanking::FEMALE === $board ? 'Women’s' : 'Men’s' ) . ' list (places 1–' . FanLists::OFFICIAL_SIZE . ' are the official Top ' . FanLists::OFFICIAL_SIZE . ')', 'value' => implode( ', ', $picks ) ); }
 		}
 		if ( $row && Config::reputation_schema_ready() ) {
 			global $wpdb;

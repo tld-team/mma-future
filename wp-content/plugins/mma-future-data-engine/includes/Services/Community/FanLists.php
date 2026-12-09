@@ -8,53 +8,120 @@ use MMAF\DataEngine\Services\PublicReadService;
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 /**
- * A reader's own rankings: a men's and a women's list of up to 100 fighters, which earn the fighters points in the fan
- * ranking, and a private list per division, which earns nothing and shows only to its owner. Each list is a row in
- * `mmaf_fan_lists` keyed by `board_key`; only the ranked positions are stored.
+ * A reader's own rankings.
+ *
+ * Official lists: one for men and one for women (`board_key` `male`, `female`). Each holds up to 100 fighters, but only
+ * its first 30 places, the reader's official Top 30, earn fighters points in the fan ranking and show as such on the
+ * profile. Places 31 to 100 are an extended list: kept, shown smaller, never counted.
+ *
+ * Private lists: as many as the reader likes, each in one category (all men, all women or a division). They earn
+ * nothing and show only to their owner. Their key is `{category}-{n}`; a division key on its own is the single
+ * division list of release 2.26.0 and is still a private list. The name a reader gives one is kept in user meta, so
+ * private lists need no schema change.
+ *
+ * Each list is a row in `mmaf_fan_lists` keyed by `board_key`; only the ranked positions are stored.
  * Writes go straight to the community tables and never take the canonical write lock.
  */
 final class FanLists {
 	public const SIZE = 100;
+	/** Only the first 30 places of a men's or a women's list count toward the fan ranking. */
+	public const OFFICIAL_SIZE = 30;
+	/** A guard against runaway scripts, not a limit a reader meets: private lists are meant to be unlimited. */
+	public const PRIVATE_MAX = 100;
+	public const NAME_MAX    = 40;
+	/** User meta: board key => the name the reader gave that private list. */
+	public const NAMES_META  = '_mmafc_list_names';
 	/** The XP award for a first full list still asks for ten fighters, as it did when lists held ten. */
 	public const AWARD_SIZE = 10;
 	/** A list not saved or confirmed for this many days stops counting until its owner refreshes it. */
 	public const STALE_DAYS = 365;
 	/** The editor starts warning this many days before a list stops counting. */
 	public const STALE_WARN_DAYS = 30;
-	/** Private lists, one per official division board. */
+	/** The official division boards: with `male` and `female`, the categories a private list can be in. */
 	public const DIVISIONS = array( 'flyweight', 'bantamweight', 'featherweight', 'lightweight', 'welterweight', 'middleweight', 'light_heavyweight', 'heavyweight', 'women_strawweight', 'women_flyweight', 'women_bantamweight', 'women_featherweight' );
 	/** Bumped once every mixed list of earlier releases has been split into a men's and a women's list. */
 	public const LAYOUT_OPTION = 'mmaf_fan_lists_layout';
 	public const LAYOUT        = '2';
 
-	/** @return string[] Every list a reader can keep: the two that score first, then the divisions. */
-	public static function boards(): array {
+	/** @return string[] What a list can be about: all men, all women, or one division. */
+	public static function categories(): array {
 		return array_merge( FanRanking::SCORING, self::DIVISIONS );
 	}
 
-	public static function is_board( string $board ): bool {
-		return in_array( $board, self::boards(), true );
+	/**
+	 * What a board key names, or null when it names no list. `male` and `female` are the official lists. Everything
+	 * else is private: a division key on its own, or `{category}-{n}` with n from 1.
+	 *
+	 * @return array{category:string,number:int,private:bool}|null
+	 */
+	public static function parse( string $board ): ?array {
+		if ( in_array( $board, FanRanking::SCORING, true ) ) { return array( 'category' => $board, 'number' => 0, 'private' => false ); }
+		if ( in_array( $board, self::DIVISIONS, true ) ) { return array( 'category' => $board, 'number' => 0, 'private' => true ); }
+		if ( 1 === preg_match( '/^([a-z_]+)-([1-9][0-9]{0,3})$/', $board, $match ) && in_array( $match[1], self::categories(), true ) ) {
+			return array( 'category' => $match[1], 'number' => (int) $match[2], 'private' => true );
+		}
+		return null;
 	}
 
-	/** Only the men's and the women's list give fighters points. */
+	public static function is_board( string $board ): bool {
+		return null !== self::parse( $board );
+	}
+
+	/** Only the men's and the women's list give fighters points, and only for their first 30 places. */
 	public static function is_scoring( string $board ): bool {
 		return in_array( $board, FanRanking::SCORING, true );
 	}
 
-	/** The gender a list belongs to: women's divisions and the women's list are `female`, the rest `male`. */
+	public static function is_private( string $board ): bool {
+		$parsed = self::parse( $board );
+		return null !== $parsed && $parsed['private'];
+	}
+
+	/** The official board a list draws its fighters from: `male`, `female` or a division. */
+	public static function category_of( string $board ): string {
+		return self::parse( $board )['category'] ?? $board;
+	}
+
+	/** The gender a list belongs to: women's divisions and the women's lists are `female`, the rest `male`. */
 	public static function gender_of( string $board ): string {
-		return FanRanking::FEMALE === $board || str_starts_with( $board, 'women_' ) ? FanRanking::FEMALE : FanRanking::MALE;
+		$category = self::category_of( $board );
+		return FanRanking::FEMALE === $category || str_starts_with( $category, 'women_' ) ? FanRanking::FEMALE : FanRanking::MALE;
 	}
 
-	/** "Men", "Women" or the division's name. */
+	/** "Men", "Women" or the division's name: the category of the list. */
 	public static function label( string $board ): string {
-		return PublicReadService::board_labels()[ $board ] ?? ucwords( str_replace( '_', ' ', $board ) );
+		$category = self::category_of( $board );
+		return PublicReadService::board_labels()[ $category ] ?? ucwords( str_replace( '_', ' ', $category ) );
 	}
 
-	/** The list's title, e.g. "Men’s Top 100" or "Lightweight Top 100". */
-	public static function title( string $board ): string {
-		$names = array( FanRanking::MALE => 'Men’s', FanRanking::FEMALE => 'Women’s' );
-		return ( $names[ $board ] ?? self::label( $board ) ) . ' Top ' . self::SIZE;
+	/** The category as the "new list" form names it. */
+	public static function category_label( string $category ): string {
+		$all = array( FanRanking::MALE => 'Men · all divisions', FanRanking::FEMALE => 'Women · all divisions' );
+		return $all[ $category ] ?? self::label( $category );
+	}
+
+	/** What a private list is called until its owner names it. */
+	public static function default_name( string $category ): string {
+		$all = array( FanRanking::MALE => 'Men’s list', FanRanking::FEMALE => 'Women’s list' );
+		return $all[ $category ] ?? self::label( $category ) . ' list';
+	}
+
+	/** The list's title: "Men’s Top 30" and "Women’s Top 30" for the official lists, its name for a private one. */
+	public static function title( string $board, string $name = '' ): string {
+		if ( FanRanking::MALE === $board ) { return 'Men’s Top ' . self::OFFICIAL_SIZE; }
+		if ( FanRanking::FEMALE === $board ) { return 'Women’s Top ' . self::OFFICIAL_SIZE; }
+		return '' !== $name ? $name : self::default_name( self::category_of( $board ) );
+	}
+
+	/** How many private lists one reader may keep. */
+	public static function private_max(): int {
+		return max( 1, min( 1000, (int) apply_filters( 'mmaf_community_private_lists_max', self::PRIVATE_MAX ) ) );
+	}
+
+	/** A list name as it is stored: plain text on one line, at most NAME_MAX characters. */
+	public static function clean_name( $name ): string {
+		$name = trim( (string) preg_replace( '/\s+/u', ' ', sanitize_text_field( is_scalar( $name ) ? (string) $name : '' ) ) );
+		return function_exists( 'mb_substr' ) ? trim( mb_substr( $name, 0, self::NAME_MAX ) ) : trim( substr( $name, 0, self::NAME_MAX ) );
 	}
 
 	public static function stale_days(): int {
@@ -87,15 +154,32 @@ final class FanLists {
 	}
 
 	/**
-	 * The fighters a list may take, with their official rank: the official board of the same name. The men's division
-	 * boards are not split by gender, so a division list is also held to its gender's board.
+	 * The fighters a list may take, with their official rank: the official board of the list's category. The men's
+	 * division boards are not split by gender, so a division list is also held to its gender's board.
 	 *
 	 * @return array<int,int> Fighter id => official rank.
 	 */
 	public static function allowed( string $board ): array {
-		$map = FanRanking::official( $board );
-		if ( in_array( $board, self::DIVISIONS, true ) ) { $map = array_intersect_key( $map, FanRanking::official( self::gender_of( $board ) ) ); }
+		$category = self::category_of( $board );
+		$map      = FanRanking::official( $category );
+		if ( in_array( $category, self::DIVISIONS, true ) ) { $map = array_intersect_key( $map, FanRanking::official( self::gender_of( $category ) ) ); }
 		return $map;
+	}
+
+	/** @return array<string,string> Board key => the name this reader gave that private list. */
+	public function names( int $user_id ): array {
+		$stored = $user_id > 0 ? get_user_meta( $user_id, self::NAMES_META, true ) : array();
+		$names  = array();
+		foreach ( is_array( $stored ) ? $stored : array() as $board => $name ) {
+			if ( is_string( $name ) && '' !== $name && self::is_private( (string) $board ) ) { $names[ (string) $board ] = $name; }
+		}
+		return $names;
+	}
+
+	private function store_name( int $user_id, string $board, string $name ): void {
+		$names = $this->names( $user_id );
+		if ( '' === $name ) { unset( $names[ $board ] ); } else { $names[ $board ] = $name; }
+		if ( $names ) { update_user_meta( $user_id, self::NAMES_META, $names ); } else { delete_user_meta( $user_id, self::NAMES_META ); }
 	}
 
 	public function find( int $user_id, string $board ): ?array {
@@ -116,22 +200,32 @@ final class FanLists {
 	}
 
 	/**
-	 * Every list this reader keeps, with how many fighters it holds. Lists of the old mixed layout are left out.
+	 * Every list this reader keeps, with how many fighters it holds: the official lists first, then the private ones by
+	 * category and age. Lists of the old mixed layout are left out.
 	 *
-	 * @return array<string,array{id:int,count:int,revision:int,updated_at:string,status:string}> Keyed by board, in board order.
+	 * @return array<string,array{id:int,count:int,revision:int,updated_at:string,status:string,category:string,number:int,private:bool,name:string}> Keyed by board.
 	 */
 	public function all( int $user_id ): array {
 		global $wpdb;
 		if ( $user_id < 1 ) { return array(); }
 		$t    = Schema::tables();
-		$rows = array();
+		$rows  = array();
+		$names = $this->names( $user_id );
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table names only.
 		foreach ( $wpdb->get_results( $wpdb->prepare( "SELECT l.id, l.board_key, l.revision, l.updated_at, l.status, COUNT(i.id) AS n FROM {$t['fan_lists']} l LEFT JOIN {$t['fan_list_items']} i ON i.list_id=l.id WHERE l.user_id=%d GROUP BY l.id, l.board_key, l.revision, l.updated_at, l.status", $user_id ), ARRAY_A ) ?: array() as $row ) {
-			$rows[ (string) $row['board_key'] ] = array( 'id' => (int) $row['id'], 'count' => (int) $row['n'], 'revision' => (int) $row['revision'], 'updated_at' => (string) $row['updated_at'], 'status' => (string) $row['status'] );
+			$board  = (string) $row['board_key'];
+			$parsed = self::parse( $board );
+			if ( ! $parsed ) { continue; }
+			$rows[ $board ] = array( 'id' => (int) $row['id'], 'count' => (int) $row['n'], 'revision' => (int) $row['revision'], 'updated_at' => (string) $row['updated_at'], 'status' => (string) $row['status'] ) + $parsed + array( 'name' => self::title( $board, $names[ $board ] ?? '' ) );
 		}
-		$out = array();
-		foreach ( self::boards() as $board ) { if ( isset( $rows[ $board ] ) ) { $out[ $board ] = $rows[ $board ]; } }
-		return $out;
+		$order = array_flip( self::categories() );
+		uasort( $rows, static fn( array $a, array $b ): int => array( (int) $a['private'], $order[ $a['category'] ], $a['number'] ) <=> array( (int) $b['private'], $order[ $b['category'] ], $b['number'] ) );
+		return $rows;
+	}
+
+	/** @return array<string,array<string,mixed>> The reader's private lists, as all() describes them. */
+	public function private_lists( int $user_id ): array {
+		return array_filter( $this->all( $user_id ), static fn( array $row ): bool => $row['private'] );
 	}
 
 	/** Whether the reader has ranked anyone on a list that scores: what props and the profile page are about. */
@@ -151,7 +245,8 @@ final class FanLists {
 	}
 
 	/**
-	 * The list as a page shows it: each position with the fighter's public card data and the points it earns.
+	 * The list as a page shows it: each position with the fighter's public card data and the points it earns. On an
+	 * official list only places 1 to 30 earn any; a private list earns none.
 	 *
 	 * @return array<int,array<string,mixed>>
 	 */
@@ -177,23 +272,38 @@ final class FanLists {
 	/** The reader's own view of one list, for the editor. */
 	public function editable( int $user_id, string $board ): array {
 		self::convert_own( $user_id );
-		$list    = $this->find( $user_id, $board );
-		$scoring = self::is_scoring( $board );
-		$items   = $this->items( $user_id, $board );
+		$list     = $this->find( $user_id, $board );
+		$scoring  = self::is_scoring( $board );
+		$category = self::category_of( $board );
+		$name     = $scoring ? '' : (string) ( $this->names( $user_id )[ $board ] ?? '' );
+		$items    = $this->items( $user_id, $board );
 		$stale   = $list && $items ? self::stale_state( (string) $list['updated_at'], time() ) : array( 'stale' => false, 'expiring' => false, 'expires_at' => null );
 		$reader  = $this->counts( $user_id );
 		$reason  = ! $scoring ? 'private' : ( ! $reader ? ( Config::is_reader( $user_id ) ? 'email' : 'staff' ) : ( $stale['stale'] ? 'stale' : '' ) );
+		// The two official lists are always offered; a private list exists once its owner has made it.
 		$overview = array();
 		$all      = $this->all( $user_id );
-		foreach ( self::boards() as $key ) {
+		foreach ( FanRanking::SCORING as $key ) {
 			$row        = $all[ $key ] ?? null;
-			$overview[] = array( 'board' => $key, 'label' => self::label( $key ), 'scoring' => self::is_scoring( $key ), 'count' => $row ? $row['count'] : 0, 'stale' => $row && $row['count'] > 0 && self::is_scoring( $key ) && self::stale_state( $row['updated_at'], time() )['stale'] );
+			$overview[] = array( 'board' => $key, 'label' => self::title( $key ), 'category' => $key, 'category_label' => self::label( $key ), 'scoring' => true, 'private' => false, 'count' => $row ? $row['count'] : 0, 'stale' => $row && $row['count'] > 0 && self::stale_state( $row['updated_at'], time() )['stale'] );
 		}
-		$official = FanRanking::official( $board );
+		// A division list opened before its first save has no row yet; it is listed all the same, so its tab is there.
+		if ( ! $scoring && ! isset( $all[ $board ] ) ) { $all[ $board ] = array( 'count' => 0, 'category' => $category, 'private' => true, 'name' => self::title( $board, $name ) ); }
+		foreach ( $all as $key => $row ) {
+			if ( $row['private'] ) { $overview[] = array( 'board' => $key, 'label' => $row['name'], 'category' => $row['category'], 'category_label' => self::label( $key ), 'scoring' => false, 'private' => true, 'count' => $row['count'], 'stale' => false ); }
+		}
+		$official = FanRanking::official( $category );
 		return array(
-			'board'       => $board,
-			'label'       => self::label( $board ),
-			'title'       => self::title( $board ),
+			'board'          => $board,
+			'label'          => self::label( $board ),
+			'title'          => self::title( $board, $name ),
+			// Only a name the reader chose; a private list without one is titled by its category.
+			'name'           => $name,
+			'category'       => $category,
+			'category_label' => self::label( $board ),
+			'private'        => ! $scoring,
+			'official_size'  => self::OFFICIAL_SIZE,
+			'private_max'    => self::private_max(),
 			'scoring'     => $scoring,
 			'revision'    => $list ? (int) $list['revision'] : 0,
 			'size'        => self::SIZE,
@@ -209,7 +319,7 @@ final class FanLists {
 			'updated_at'  => $list ? gmdate( 'c', (int) strtotime( (string) $list['updated_at'] . ' UTC' ) ) : null,
 			'lists'       => $overview,
 			// The editor searches this official board; fighters on it that the list cannot take are left out of the field.
-			'field'       => array( 'board' => $board, 'exclude' => array_values( array_map( 'intval', array_keys( array_diff_key( $official, self::allowed( $board ) ) ) ) ) ),
+			'field'       => array( 'board' => $category, 'exclude' => array_values( array_map( 'intval', array_keys( array_diff_key( $official, self::allowed( $board ) ) ) ) ) ),
 		);
 	}
 
@@ -217,7 +327,7 @@ final class FanLists {
 	 * Whether this reader's list on a board counts in the fan ranking right now, and if not, why. The one answer the
 	 * admin page and the editor share, so neither can drift from what the standings query does.
 	 *
-	 * Reasons: `counts`, `no_list`, `private` (a division list, never counted), `staff`, `email`, `hidden`, `shadow`,
+	 * Reasons: `counts`, `no_list`, `private` (a private list, never counted), `staff`, `email`, `hidden`, `shadow`,
 	 * `recheck` (stored as uncounted before the account qualified; rechecking the lists fixes it), `stale` (not saved or
 	 * confirmed for a year; `from` says since when), `waiting` (the account is younger than the account-age rule;
 	 * `from` says when it counts).
@@ -314,12 +424,15 @@ final class FanLists {
 	 * @throws Conflict         When the stored list has moved on.
 	 */
 	public function save( int $user_id, string $board, $fighter_ids, int $revision ): void {
-		if ( ! self::is_board( $board ) ) { throw new ValidationFailed( array( 'fighters' => 'That list doesn’t exist.' ) ); }
+		$parsed = self::parse( $board );
+		if ( ! $parsed ) { throw new ValidationFailed( array( 'fighters' => 'That list doesn’t exist.' ) ); }
 		$ids = is_array( $fighter_ids ) ? array_values( array_map( 'absint', array_filter( $fighter_ids, 'is_scalar' ) ) ) : array();
 		if ( ! is_array( $fighter_ids ) || count( $ids ) !== count( $fighter_ids ) || in_array( 0, $ids, true ) ) { throw new ValidationFailed( array( 'fighters' => 'That list couldn’t be read. Reload and try again.' ) ); }
 		if ( count( $ids ) > self::SIZE ) { throw new ValidationFailed( array( 'fighters' => 'A list holds up to ' . self::SIZE . ' fighters.' ) ); }
 		if ( count( array_unique( $ids ) ) !== count( $ids ) ) { throw new ValidationFailed( array( 'fighters' => 'A fighter can appear only once.' ) ); }
 		self::convert_own( $user_id );
+		// A numbered private list is made with create(), which is where the limit on their number is kept.
+		if ( $parsed['number'] > 0 && ! $this->find( $user_id, $board ) ) { throw new ValidationFailed( array( 'fighters' => 'That list doesn’t exist any more. Reload the page.' ) ); }
 		// Only a fighter the official ranking lists on this board can be added. One already on the list may stay after leaving it.
 		$added = array_diff( $ids, $this->fighter_ids( $user_id, $board ) );
 		if ( $added && array_diff( $added, array_keys( self::allowed( $board ) ) ) ) { throw new ValidationFailed( array( 'fighters' => 'One of those fighters can’t be ranked on this list right now. Reload and try again.' ) ); }
@@ -338,11 +451,84 @@ final class FanLists {
 	 */
 	public function confirm( int $user_id, string $board ): void {
 		global $wpdb;
-		if ( ! self::is_scoring( $board ) ) { throw new ValidationFailed( array( 'fighters' => 'Only your men’s and women’s lists count toward the fan ranking.' ) ); }
+		if ( ! self::is_scoring( $board ) ) { throw new ValidationFailed( array( 'fighters' => 'Only your men’s and women’s Top ' . self::OFFICIAL_SIZE . ' count toward the fan ranking.' ) ); }
 		$list = $this->find( $user_id, $board );
 		if ( ! $list || ! $this->fighter_ids( $user_id, $board ) ) { throw new ValidationFailed( array( 'fighters' => 'There is no list to confirm yet.' ) ); }
 		$wpdb->update( Schema::tables()['fan_lists'], array( 'updated_at' => gmdate( 'Y-m-d H:i:s' ) ), array( 'id' => (int) $list['id'] ) );
 		FanRanking::changed();
+	}
+
+	/**
+	 * Start a new private list in a category. A reader may keep any number of them; PRIVATE_MAX only stops a script.
+	 *
+	 * @param mixed $name What the reader calls it; left empty, it is named after its category.
+	 * @return string The new list's board key.
+	 * @throws ValidationFailed When the category is unknown or the reader has reached the guard.
+	 */
+	public function create( int $user_id, string $category, $name = '' ): string {
+		global $wpdb;
+		if ( $user_id < 1 || ! in_array( $category, self::categories(), true ) ) { throw new ValidationFailed( array( 'category' => 'Choose what the list is for.' ) ); }
+		self::convert_own( $user_id );
+		$mine = $this->private_lists( $user_id );
+		if ( count( $mine ) >= self::private_max() ) { throw new ValidationFailed( array( 'name' => 'You already keep ' . self::private_max() . ' private lists. Delete one to start another.' ) ); }
+		$name = self::clean_name( $name );
+		if ( '' === $name ) {
+			// "Lightweight list", then "Lightweight list 2": two unnamed lists in a category can still be told apart.
+			$taken = array_map( 'strtolower', array_column( $mine, 'name' ) );
+			$base  = self::default_name( $category );
+			$name  = $base;
+			for ( $n = 2; in_array( strtolower( $name ), $taken, true ); $n++ ) { $name = $base . ' ' . $n; }
+		}
+		$used = array();
+		foreach ( $mine as $row ) { if ( $row['category'] === $category ) { $used[] = (int) $row['number']; } }
+		$number = $used ? max( $used ) + 1 : 1;
+		if ( $number > 9999 ) { for ( $number = 1; in_array( $number, $used, true ); $number++ ) { continue; } }
+		$now    = gmdate( 'Y-m-d H:i:s' );
+		$status = $this->counts( $user_id ) ? 'active' : 'unlisted';
+		$quiet  = $wpdb->suppress_errors( true ); // Two tabs creating at once: the unique key lets one through and the other takes the next number.
+		try {
+			for ( $try = 0; $try < 5 && $number + $try <= 9999; $try++ ) {
+				$board = $category . '-' . ( $number + $try );
+				if ( false !== $wpdb->insert( Schema::tables()['fan_lists'], array( 'user_id' => $user_id, 'board_key' => $board, 'revision' => 0, 'status' => $status, 'created_at' => $now, 'updated_at' => $now ) ) ) {
+					$this->store_name( $user_id, $board, $name );
+					return $board;
+				}
+			}
+		} finally {
+			$wpdb->suppress_errors( $quiet );
+		}
+		throw new \RuntimeException( 'Your list could not be created. Try again.' );
+	}
+
+	/**
+	 * Give a private list another name.
+	 *
+	 * @param mixed $name
+	 * @throws ValidationFailed When the list is not a private list of this reader, or the name is empty.
+	 */
+	public function rename( int $user_id, string $board, $name ): void {
+		if ( ! self::is_private( $board ) ) { throw new ValidationFailed( array( 'name' => 'Only private lists can be renamed.' ) ); }
+		if ( ! $this->find( $user_id, $board ) ) { throw new ValidationFailed( array( 'name' => 'Save this list once before naming it.' ) ); }
+		$name = self::clean_name( $name );
+		if ( '' === $name ) { throw new ValidationFailed( array( 'name' => 'Give the list a name.' ) ); }
+		$this->store_name( $user_id, $board, $name );
+	}
+
+	/**
+	 * Delete a private list for good. The official lists cannot be deleted, only saved empty.
+	 *
+	 * @throws ValidationFailed When the list is not private.
+	 */
+	public function delete( int $user_id, string $board ): void {
+		global $wpdb;
+		if ( ! self::is_private( $board ) ) { throw new ValidationFailed( array( 'fighters' => 'Your men’s and women’s Top ' . self::OFFICIAL_SIZE . ' can’t be deleted. Remove their fighters and save to clear them.' ) ); }
+		$list   = $this->find( $user_id, $board );
+		$tables = Schema::tables();
+		if ( $list ) {
+			$wpdb->delete( $tables['fan_list_items'], array( 'list_id' => (int) $list['id'] ) );
+			$wpdb->delete( $tables['fan_lists'], array( 'id' => (int) $list['id'], 'user_id' => $user_id ) );
+		}
+		$this->store_name( $user_id, $board, '' );
 	}
 
 	/** One transaction: lock the list row, check the revision, replace the positions. */
