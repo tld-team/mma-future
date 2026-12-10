@@ -9,7 +9,7 @@ use MMAF\DataEngine\Repositories\FighterRepository;
 use MMAF\DataEngine\Services\DataPipeline\ProfileStore;
 use MMAF\DataEngine\Services\DataPipeline\Schema as PipelineSchema;
 use MMAF\DataEngine\Services\RankingDispositionService;
-use MMAF\DataEngine\Services\{EligibilityService,OtherSports};
+use MMAF\DataEngine\Services\{EligibilityService,OtherSports,TrackingService};
 use MMAF\DataEngine\Services\RegularImport\{Transaction,WriteGuard};
 
 function disposition_expect( bool $condition, string $message ): void {
@@ -138,7 +138,7 @@ try {
 	$idle_decision = $service->classify( $repo->find( $idle['fighter_id'] ), $reference );
 	disposition_expect( RankingDispositionService::TEMPORARY === $idle_decision['outcome'] && in_array( 'inactive_24_months', $idle_decision['reasons'], true ) && 'latest_known_fight' === ( $idle_decision['evidence']['last_fight']['source'] ?? null ), 'the latest known fight proves inactivity without a confirmed record' );
 
-	// Bouts in other sports: the admin decides once, and the decision is remembered.
+	// Bouts in other sports never hold a fighter back: only the professional MMA record counts.
 	$boxing_profile = static function( array $fighter, int $source, string $scraped_at ) use ( $basic_opponent ): array {
 		$profile = fixture_profile( $fighter, array(
 			fixture_fight( $source, $basic_opponent, 'win', array( 'fight_date' => '2026-10-05' ) ),
@@ -147,28 +147,59 @@ try {
 		$profile['career_history_evidence']['complete'] = true;
 		return $profile;
 	};
-	$keep = fixture_fighter( 948880019, 'Disposition Boxing Keep', array( 'date_of_birth' => '1999-01-01' ) );
-	( new ProfileStore() )->put( $boxing_profile( $keep, 948880020, '2026-11-01T10:00:00Z' ), 'tapology_fighter_profiles_v0_1' );
-	disposition_expect( 'open' === OtherSports::state( $keep['fighter_id'] ), 'a stored profile with a boxing bout opens the other-sports review' );
-	$keep_decision = $service->classify( $repo->find( $keep['fighter_id'] ), $reference );
-	disposition_expect( RankingDispositionService::UNRESOLVED === $keep_decision['outcome'] && array( OtherSports::REVIEW_REASON ) === $keep_decision['reasons'], 'an otherwise rankable fighter waits for the admin only because of other sports' );
-	$keep_eligibility = ( new EligibilityService() )->evaluate( $repo->find( $keep['fighter_id'] ) + array( 'other_sports_review_open' => 'open' === ( OtherSports::states( array( $keep['fighter_id'] ) )[ $keep['fighter_id'] ] ?? null ) ), array( 'wins' => 1, 'losses' => 0 ), $reference );
-	disposition_expect( in_array( OtherSports::REVIEW_REASON, $keep_eligibility['reasons'], true ), 'while the review is open the fighter is not on the ranking' );
-	disposition_expect( 1 === OtherSports::keep( array( $keep['fighter_id'] ), 1 ) && 'kept' === OtherSports::state( $keep['fighter_id'] ), 'keep records the decision' );
-	( new ProfileStore() )->put( $boxing_profile( $keep, 948880022, '2026-11-03T10:00:00Z' ), 'tapology_fighter_profiles_v0_1' );
-	disposition_expect( 'kept' === OtherSports::state( $keep['fighter_id'] ) && ! in_array( OtherSports::REVIEW_REASON, $service->classify( $repo->find( $keep['fighter_id'] ), $reference )['reasons'], true ), 'a kept fighter is never asked again, even after a newer profile with another boxing bout' );
+	$boxer = fixture_fighter( 948880019, 'Disposition Boxing Candidate', array( 'date_of_birth' => '1999-01-01' ) );
+	( new ProfileStore() )->put( $boxing_profile( $boxer, 948880020, '2026-11-01T10:00:00Z' ), 'tapology_fighter_profiles_v0_1' );
+	disposition_expect( null === OtherSports::state( $boxer['fighter_id'] ), 'a stored profile with a boxing bout opens no review' );
+	$boxer_decision = $service->classify( $repo->find( $boxer['fighter_id'] ), $reference );
+	disposition_expect( RankingDispositionService::CANDIDATE === $boxer_decision['outcome'] && array() === $boxer_decision['reasons'], 'a fighter with a boxing bout is a candidate on the professional MMA record alone' );
+	$boxer_eligibility = ( new EligibilityService() )->evaluate( $repo->find( $boxer['fighter_id'] ), array( 'wins' => 1, 'losses' => 0 ), $reference );
+	disposition_expect( ! array_filter( (array) $boxer_eligibility['reasons'], static fn( $reason ) => false !== strpos( (string) $reason, 'other_sports' ) ), 'eligibility has no other-sports gate' );
 
-	$remove = fixture_fighter( 948880024, 'Disposition Boxing Remove', array( 'date_of_birth' => '1999-01-01' ) );
-	( new ProfileStore() )->put( $boxing_profile( $remove, 948880025, '2026-11-01T10:00:00Z' ), 'tapology_fighter_profiles_v0_1' );
-	disposition_expect( 1 === OtherSports::remove( array( $remove['fighter_id'] ), 1 ), 'remove records the decision' );
-	$removed = $repo->find( $remove['fighter_id'] );
-	disposition_expect( 'opponent_only' === $removed['tracking_mode'] && OtherSports::RANKABILITY_STATUS === $removed['rankability_status'] && 0 === (int) $removed['is_rankable'], 'a removed fighter is opponent-only (never scraped again) and out of the ranking' );
-	( new ProfileStore() )->put( $boxing_profile( $remove, 948880027, '2026-11-03T10:00:00Z' ), 'tapology_fighter_profiles_v0_1' );
-	disposition_expect( 'removed' === OtherSports::state( $remove['fighter_id'] ), 'a removed fighter is recognised and never put back in review' );
+	// Fighters the former review held back are released once.
+	$review_items = $tables['review_items'];
+	$old_review = static function( int $fighter_id, string $status, ?string $action ) use ( $wpdb, $review_items ): void {
+		$now = gmdate( 'Y-m-d H:i:s' );
+		$wpdb->insert( $review_items, array( 'item_type' => OtherSports::ITEM_TYPE, 'item_key' => OtherSports::key( $fighter_id ), 'source_type' => 'tapology', 'canonical_id' => $fighter_id, 'status' => $status, 'action_taken' => $action, 'created_at' => $now, 'updated_at' => $now ) );
+	};
+	$old_removal = static function( array $fighter ) use ( $old_review ): void {
+		( new TrackingService() )->set_mode( array( $fighter['fighter_id'] ), TrackingService::OPPONENT_ONLY, OtherSports::REMOVED, '', OtherSports::ITEM_TYPE, 1 );
+		$old_review( $fighter['fighter_id'], 'resolved', OtherSports::REMOVED );
+	};
+	$waiting = fixture_fighter( 948880031, 'Disposition Boxing Waiting', array( 'date_of_birth' => '1999-01-01' ) );
+	( new ProfileStore() )->put( $boxing_profile( $waiting, 948880032, '2026-11-01T10:00:00Z' ), 'tapology_fighter_profiles_v0_1' );
+	$old_review( $waiting['fighter_id'], 'open', null );
+	disposition_expect( RankingDispositionService::CANDIDATE === $service->classify( $repo->find( $waiting['fighter_id'] ), $reference )['outcome'], 'a review left open by the former rule no longer holds the fighter' );
 
-	$excluded = fixture_fighter( 948880029, 'Disposition Boxing Too Old', array( 'date_of_birth' => '1980-01-01' ) );
-	( new ProfileStore() )->put( $boxing_profile( $excluded, 948880030, '2026-11-01T10:00:00Z' ), 'tapology_fighter_profiles_v0_1' );
-	disposition_expect( RankingDispositionService::PERMANENT === $service->classify( $repo->find( $excluded['fighter_id'] ), $reference )['outcome'], 'a fighter another rule excludes is excluded without asking the admin' );
+	$removed = fixture_fighter( 948880024, 'Disposition Boxing Removed', array( 'date_of_birth' => '1999-01-01' ) );
+	( new ProfileStore() )->put( $boxing_profile( $removed, 948880025, '2026-11-01T10:00:00Z' ), 'tapology_fighter_profiles_v0_1' );
+	$old_removal( $removed );
+	disposition_expect( OtherSports::RANKABILITY_STATUS === $repo->find( $removed['fighter_id'] )['rankability_status'], 'the former removal is in place before the release' );
+
+	$removed_old = fixture_fighter( 948880029, 'Disposition Boxing Removed Too Old', array( 'date_of_birth' => '1980-01-01' ) );
+	( new ProfileStore() )->put( $boxing_profile( $removed_old, 948880030, '2026-11-01T10:00:00Z' ), 'tapology_fighter_profiles_v0_1' );
+	$old_removal( $removed_old );
+
+	$preview = OtherSports::release( false, 1, 500 );
+	disposition_expect( 1 === $preview['counts']['reviews_closed'] && 1 === $preview['counts']['fighters_returned'] && 1 === $preview['counts']['fighters_excluded_by_rule'] && 'removed' === OtherSports::state( $removed['fighter_id'] ) && 'open' === OtherSports::state( $waiting['fighter_id'] ), 'the dry run counts the release and changes nothing' );
+	$released = OtherSports::release( true, 1, 500 );
+	disposition_expect( ! empty( $released['done'] ) && 0 === $released['counts']['failed'], 'the release finishes without failures' );
+	disposition_expect( 'ignored' === OtherSports::state( $waiting['fighter_id'] ), 'an open review is closed by the release' );
+	$back = $repo->find( $removed['fighter_id'] );
+	disposition_expect( 'normal' === $back['tracking_mode'] && 'pending_review' === $back['rankability_status'] && OtherSports::RELEASE_SOURCE === $back['tracking_source'] && 'ignored' === OtherSports::state( $removed['fighter_id'] ), 'a fighter removed only for other sports returns to normal tracking' );
+	disposition_expect( RankingDispositionService::CANDIDATE === $service->classify( $back, $reference )['outcome'], 'the returned fighter is judged on the professional MMA record alone' );
+	$still_out = $repo->find( $removed_old['fighter_id'] );
+	disposition_expect( 'opponent_only' === $still_out['tracking_mode'] && 'ineligible_age' === $still_out['rankability_status'] && 'ranking_disposition' === $still_out['tracking_source'], 'a removed fighter another rule excludes stays out under that rule' );
+	disposition_expect( 0 === array_sum( OtherSports::release( true, 1, 500 )['counts'] ), 'a second release finds nothing to do' );
+
+	// Only a professional MMA bout is a professional appearance: a pro boxing bout is not.
+	$appearance = static function( int $source, string $name, array $values ) use ( $service, $repo, $basic_opponent, $reference ): bool {
+		$fighter = fixture_fighter( $source, $name, array( 'date_of_birth' => '1980-01-01' ) );
+		( new ProfileStore() )->put( fixture_profile( $fighter, array( fixture_fight( $source + 1, $basic_opponent, 'win', $values ) ), array( 'wins' => 0, 'losses' => 0, 'draws' => 0, 'no_contests' => 0 ) ), 'tapology_fighter_profiles_v0_1' );
+		$row = $repo->find( $fighter['fighter_id'] );
+		return $service->can_publish_basic_profile( $row, $service->classify( $row, $reference ) );
+	};
+	disposition_expect( $appearance( 948880034, 'Disposition Pro MMA Appearance', array() ), 'a professional MMA appearance permits a basic profile' );
+	disposition_expect( ! $appearance( 948880036, 'Disposition Pro Boxing Appearance', array( 'discipline' => 'other', 'source_sport' => 'boxing' ) ), 'a professional boxing bout is not a professional MMA appearance' );
 } finally {
 	Transaction::rollback();
 	WriteGuard::$worker = false;

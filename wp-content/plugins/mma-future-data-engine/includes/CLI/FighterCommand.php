@@ -62,27 +62,40 @@ final class FighterCommand {
 		if ( $apply && ! empty( $result['completed'] ) ) { \WP_CLI::success( 'Ranking disposition backfill completed.' ); }
 	}
 	/**
-	 * Find fighters with bouts in other sports in the stored profiles and open their admin review.
+	 * Release fighters held back by the former other-sports review: close every open review and
+	 * return every fighter removed only for bouts in other sports to normal tracking, after which
+	 * the regular ranking rules decide. The operations worker does this by itself after deploy;
+	 * the command shows or finishes the same work.
 	 *
-	 * Without --apply it only reports: how many have such bouts, by sport, how many another rule
-	 * already excludes and how many would wait for the admin. A kept or removed fighter is never
-	 * reopened.
+	 * Without --apply it only reports what would happen and changes nothing.
 	 *
 	 * ## OPTIONS
 	 *
 	 * [--apply]
-	 * : Open the reviews (local/dev/staging only).
+	 * : Run the release to the end (local/dev/staging only).
 	 *
-	 * @subcommand other-sports-scan
+	 * @subcommand other-sports-release
 	 */
-	public function other_sports_scan( array $args, array $assoc_args ): void {
+	public function other_sports_release( array $args, array $assoc_args ): void {
 		$apply = isset( $assoc_args['apply'] );
 		if ( $apply && ! in_array( wp_get_environment_type(), array( 'local','development','staging' ), true ) ) {
-			\WP_CLI::error( 'The other-sports scan is limited to local/dev/staging.' );
+			\WP_CLI::error( 'The other-sports release is limited to local/dev/staging.' );
 		}
-		$result = \MMAF\DataEngine\Services\OtherSports::scan( $apply, get_current_user_id() );
-		\WP_CLI::line( wp_json_encode( $result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) );
-		if ( $apply ) { \WP_CLI::success( sprintf( 'Opened %d other-sports reviews.', (int) $result['counts']['opened'] ) ); }
+		if ( $apply ) {
+			do { $state = \MMAF\DataEngine\Services\OtherSports::release_step( 100 ); } while ( empty( $state['done'] ) && empty( $state['waiting'] ) );
+			\WP_CLI::line( wp_json_encode( $state, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) );
+			if ( ! empty( $state['waiting'] ) ) { \WP_CLI::error( $state['waiting'] ); }
+			\WP_CLI::success( 'Other-sports release completed.' );
+			return;
+		}
+		$cursor = 0; $counts = array(); $examples = array();
+		do {
+			$batch = \MMAF\DataEngine\Services\OtherSports::release( false, 0, 500, $cursor );
+			$cursor = $batch['cursor'];
+			foreach ( $batch['counts'] as $key => $value ) { $counts[ $key ] = ( $counts[ $key ] ?? 0 ) + $value; }
+			$examples = array_slice( array_merge( $examples, $batch['examples'] ), 0, 20 );
+		} while ( empty( $batch['done'] ) );
+		\WP_CLI::line( wp_json_encode( array( 'dry_run' => true, 'state' => get_option( \MMAF\DataEngine\Services\OtherSports::RELEASE_OPTION, null ), 'remaining' => $counts, 'examples' => $examples ), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) );
 	}
 	/**
 	 * Export the fighters whose gender only the Tapology profile can settle.
