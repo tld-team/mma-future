@@ -159,6 +159,20 @@ try{
         Repository::check($wpdb->update($t['fighters'],['tracking_source'=>'manual'],['id'=>$a['fighter_id']]));
         check(!\MMAF\DataEngine\Services\RegularImport\DatabaseState::protectedStateMatches($stored,$delta),'a publication change outside the disposition policy fails against the baseline file');
         Repository::check($wpdb->update($t['fighters'],['tracking_source'=>'ranking_disposition'],['id'=>$a['fighter_id']]));
+        // The rules end their own pause on new evidence; publication and a manual pause stay protected.
+        $DS='MMAF\\DataEngine\\Services\\RegularImport\\DatabaseState';
+        Repository::check($wpdb->update($t['fighters'],['tracking_mode'=>'paused'],['id'=>$a['fighter_id']]));
+        $pausedBaseline=$DS::storeProtectedBaseline($delta,$DS::protectedState());
+        $public=(int)$wpdb->get_var($wpdb->prepare("SELECT is_public FROM {$t['fighters']} WHERE id=%d",$a['fighter_id']));
+        Repository::check($wpdb->query($wpdb->prepare("UPDATE {$t['fighters']} SET tracking_mode='normal',tracking_reason='normal',rankability_status='pending_review',tracking_revision=tracking_revision+1 WHERE id=%d",$a['fighter_id'])));
+        check($DS::protectedStateMatches($pausedBaseline,$delta),'a fighter the rules paused may return to normal tracking on new evidence');
+        Repository::check($wpdb->update($t['fighters'],['is_public'=>1-$public],['id'=>$a['fighter_id']]));
+        check(!$DS::protectedStateMatches($pausedBaseline,$delta),'a return to normal tracking cannot change publication');
+        Repository::check($wpdb->update($t['fighters'],['is_public'=>$public,'tracking_mode'=>'paused','tracking_source'=>'manual'],['id'=>$a['fighter_id']]));
+        $manualPause=$DS::storeProtectedBaseline($delta,$DS::protectedState());
+        Repository::check($wpdb->update($t['fighters'],['tracking_mode'=>'normal','tracking_source'=>'ranking_disposition'],['id'=>$a['fighter_id']]));
+        check(!$DS::protectedStateMatches($manualPause,$delta),'the import cannot end a manual pause');
+        Repository::check($wpdb->update($t['fighters'],['tracking_mode'=>$mode,'tracking_source'=>'ranking_disposition'],['id'=>$a['fighter_id']]));
         foreach(['rankability_status','display_name'] as $manualField){Repository::check($wpdb->insert($t['field_provenance'],['entity_type'=>'fighter','entity_id'=>$a['fighter_id'],'field_name'=>$manualField,'source_type'=>'manual_verified','locked'=>0,'created_at'=>gmdate('Y-m-d H:i:s')]));}
         $manualBaseline=\MMAF\DataEngine\Services\RegularImport\DatabaseState::storeProtectedBaseline($delta,\MMAF\DataEngine\Services\RegularImport\DatabaseState::protectedState());
         $status=$wpdb->get_var($wpdb->prepare("SELECT rankability_status FROM {$t['fighters']} WHERE id=%d",$a['fighter_id']))==='ineligible_loss_limit'?'ineligible_age':'ineligible_loss_limit';

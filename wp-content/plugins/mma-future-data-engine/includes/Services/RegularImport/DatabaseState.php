@@ -143,6 +143,7 @@ final class DatabaseState {
 	 * A disposition may also change a fighter flag that carries manual provenance (for example
 	 * rankability_status after a loss-limit pause); the manual data still has to match the
 	 * baseline exactly once those approved flag changes are put back to their baseline values.
+	 * A pause the rules set may end the same way when new evidence returns the fighter to review.
 	 */
 	public static function protectedStateMatches(array $baseline,int $jobId=0): bool {
 		$current=self::protectedState((int)($baseline['max_fighter_id']??0));
@@ -155,7 +156,10 @@ final class DatabaseState {
 		$approved=[];
 		foreach($baselineRows as $id=>$before){$after=$current['publication_rows'][(int)$id]??null;if(!$after){return false;}$changed=[];foreach($before as $field=>$value){if((string)($after[$field]??'')!==(string)$value){$changed[$field]=true;}}
 			if(!$changed){continue;}
-			if(array_diff_key($changed,$allowed) || ($after['tracking_source']??'')!=='ranking_disposition' || !in_array($after['tracking_mode']??'', ['paused','opponent_only'],true) || (int)($after['is_rankable']??1)!==0){return false;}
+			// The rules may also end their own pause on new evidence: back to normal tracking,
+			// still not rankable, and with publication unchanged. A manual pause stays manual.
+			$returned=($after['tracking_mode']??'')==='normal' && ($before['tracking_mode']??'')==='paused' && ($before['tracking_source']??'')==='ranking_disposition' && (string)($after['is_public']??'')===(string)($before['is_public']??'');
+			if(array_diff_key($changed,$allowed) || ($after['tracking_source']??'')!=='ranking_disposition' || (!$returned && !in_array($after['tracking_mode']??'', ['paused','opponent_only'],true)) || (int)($after['is_rankable']??1)!==0){return false;}
 			unset($changed['post_status']);
 			$approved[(int)$id]=array_intersect_key($before,$changed);
 		}
