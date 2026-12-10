@@ -2,7 +2,7 @@
 namespace MMAF\DataEngine\Services\RegularImport;
 final class AdminPage {
     public static function menu(): void {
-        add_submenu_page('mmaf',__('MMA Future Import','mma-future-data-engine'),__('Import','mma-future-data-engine'),'manage_options','mmaf-regular-import',[self::class,'render']);
+        add_submenu_page('mmaf',__('MMA Future Import','mma-future-data-engine'),__('Import','mma-future-data-engine'),'manage_options','mmaf-regular-import',[self::class,'render'],4);
         remove_submenu_page('mmaf','mmaf-import');
     }
     public static function assets(string $hook): void {

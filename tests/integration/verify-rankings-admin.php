@@ -46,7 +46,13 @@ try{
     [$diagnostic,$xpath]=ranking_ui_render(['mmaf_run'=>$b,'mmaf_diagnostics'=>'1']);
     ranking_ui_check(str_contains($diagnostic,'Selected snapshot warning breakdown') && str_contains($diagnostic,'missing_prefight_record'),'explicit read-only diagnostics remain available for the selected run');
     ranking_ui_check($xpath->query('//input[@name="mmaf_rankings_nonce"]')->length===1 && $xpath->query('//form[input[@name="ranking_run_id" and @value="'.$b.'"]]/input[@name="mmaf_rankings_activation_nonce"]')->length===1,'calculate and per-run activation retain their separate nonce contracts');
+    ranking_ui_check($xpath->query('//*[@id="mmaf-activate-panel"]//button[@form="mmaf-activate-run-'.$b.'"]')->length===1 && $xpath->query('//*[@id="mmaf-activate-panel"]//form')->length===0 && $xpath->query('//form[@id="mmaf-activate-run-'.$b.'"]/input[@name="ranking_run_id" and @value="'.$b.'"]')->length===1,'the newer completed calculation is offered at the top through its existing activation form');
+    ranking_ui_check($xpath->query('//nav[contains(@class,"mmaf-flow")]//li')->length===3 && $xpath->query('//nav[contains(@class,"mmaf-flow")]//li[@aria-current="step"]')->item(0)?->textContent!==null && str_contains($xpath->query('//nav[contains(@class,"mmaf-flow")]//li[@aria-current="step"]')->item(0)->textContent,'Aktiviraj ranking') && str_contains($diagnostic,'Obračun #'.$b.' je spreman'),'the three-step guide marks activation as the current step and names the waiting calculation');
     ranking_ui_check($runs->count()===$runCount+1 && (int)$wpdb->get_var("SELECT COUNT(*) FROM {$o['jobs']}")===$jobCount && $runs->get_active_ranking_run_id()===$originalActive && hash('sha256',wp_json_encode($wpdb->get_results("SELECT * FROM {$t['ranking_current']} ORDER BY id",ARRAY_A)))===$originalHash,'all preview and diagnostic GETs leave jobs, active ranking and live rows unchanged');
+    $runs->update($b,['is_active'=>1]);delete_transient('mmaf_flow_awaiting_count');
+    [$liveHtml,$xpath]=ranking_ui_render(['mmaf_run'=>$b]);
+    ranking_ui_check($xpath->query('//button[@form]')->length===0 && $xpath->query('//*[@id="mmaf-activate-panel"]')->length===1 && str_contains($liveHtml,'Javni ranking #'.$b.' je ažuran'),'no activation is offered when the newest completed calculation is already live');
+    $runs->update($b,['is_active'=>0]);
     $savedPost=$_POST;$savedGet=$_GET;$_GET=['page'=>'mmaf-rankings'];$_SERVER['REQUEST_METHOD']='POST';$_POST=['mmaf_action'=>'calculate_draft'];
     $die=static fn()=>static function($message){throw new RuntimeException(strip_tags($message));};add_filter('wp_die_handler',$die);
     try{

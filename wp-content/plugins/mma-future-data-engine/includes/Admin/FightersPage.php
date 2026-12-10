@@ -114,6 +114,7 @@ final class FightersPage {
 		} elseif ( 'edit' === $action && $fighter_id > 0 ) {
 			self::render_form( $fighter_id );
 		} else {
+			RankingFlow::render( 'fighters' );
 			self::render_list();
 		}
 
@@ -328,10 +329,19 @@ final class FightersPage {
         if ($latest > 0) { $views = array_slice($views, 0, 1, true) + ['Latest import' => ['import_job' => (string) $latest]] + array_slice($views, 1, null, true); }
         ?>
         <p class="mmaf-page-intro">Pronađi borca, proveri pripremu i prepreke, pa otvori pregled operacije za izabrani skup. <a href="<?php echo esc_url(admin_url('admin.php?page=mmaf-operations')); ?>">Operations and results</a></p>
+        <?php
+        $primary_views = ['All fighters', 'Latest import', 'Čeka odobrenje', 'Ranking approved', 'Data issues / conflicts'];
+        $view_links = ['primary' => '', 'more' => '']; $more_current = false;
+        foreach ($views as $label => $args) {
+            $active = array_filter($query_filters, static fn($value) => (string) $value !== '') === $args;
+            $group = in_array($label, $primary_views, true) ? 'primary' : 'more';
+            if ($active && $group === 'more') { $more_current = true; }
+            $view_links[$group] .= '<a class="' . ($active ? 'is-current' : '') . '"' . ($active ? ' aria-current="page"' : '') . ' href="' . esc_url(self::page_url(array_merge($args, ['per_page' => $per_page]))) . '">' . esc_html($label) . '</a>';
+        }
+        ?>
         <nav class="mmaf-quick-views" aria-label="Fighter quick views">
-            <?php foreach ($views as $label => $args): $active = array_filter($query_filters, static fn($value) => (string) $value !== '') === $args; ?>
-                <a class="<?php echo $active ? 'is-current' : ''; ?>" <?php if ($active) { echo 'aria-current="page"'; } ?> href="<?php echo esc_url(self::page_url(array_merge($args, ['per_page' => $per_page]))); ?>"><?php echo esc_html($label); ?></a>
-            <?php endforeach; ?>
+            <?php echo $view_links['primary']; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above. ?>
+            <details class="mmaf-more-views"<?php echo $more_current ? ' open' : ''; ?>><summary>Još pogleda</summary><div class="mmaf-more-views-list"><?php echo $view_links['more']; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above. ?></div></details>
         </nav>
         <form method="get" class="mmaf-filter-panel">
             <input type="hidden" name="page" value="mmaf-fighters">
@@ -507,6 +517,9 @@ final class FightersPage {
         $select_id = 'mmaf-fighter-bulk-action-' . sanitize_key($suffix);
         ?>
         <div class="mmaf-bulk-toolbar">
+            <details class="mmaf-bulk-other">
+                <summary>Ostale akcije <span>objava profila, povlačenje odobrenja, pauza praćenja…</span></summary>
+                <div class="mmaf-bulk-other-body">
             <div class="mmaf-filter-field">
                 <label for="<?php echo esc_attr($select_id); ?>">Action for selected fighters</label>
                 <select id="<?php echo esc_attr($select_id); ?>" name="bulk_action">
@@ -530,10 +543,19 @@ final class FightersPage {
 						<option value="tracking_restore">Return to normal tracking review</option>
 					</optgroup>
                 </select>
-				<p><label>Tracking reason <input type="text" name="tracking_reason" placeholder="Required for tracking actions"></label> <label>Evidence URL <input type="url" name="tracking_evidence_url" placeholder="https://…"></label></p>
             </div>
-            <button type="submit" class="button mmaf-apply-fighters">Prepare operation preview</button>
-            <span id="mmaf-selected-count" role="status" aria-live="polite" data-label="%d selected on this page" data-filtered-label="All matching fighters selected">Choose fighters below</span>
+				<div class="mmaf-tracking-fields" data-mmaf-tracking-fields>
+					<p><label>Tracking reason <input type="text" name="tracking_reason" placeholder="Required for tracking actions"></label> <label>Evidence URL <input type="url" name="tracking_evidence_url" placeholder="https://…"></label></p>
+					<p class="description">Samo za odluke o praćenju (pauza, arhiva, povratak). One se čuvaju odmah, bez pregleda operacije.</p>
+				</div>
+            <button type="submit" class="button mmaf-apply-fighters" data-preview-label="Otvori pregled operacije" data-tracking-label="Sačuvaj odluku o praćenju odmah">Primeni izabranu akciju</button>
+                </div>
+            </details>
+            <div class="mmaf-bulk-primary">
+                <span id="mmaf-selected-count" role="status" aria-live="polite" data-label="%d selected on this page" data-filtered-label="All matching fighters selected">Choose fighters below</span>
+                <button type="submit" name="bulk_action" value="approve_and_prepare" class="button button-primary mmaf-approve-fighters">Odobri izabrane za ranking</button>
+                <p class="mmaf-bulk-primary-hint">Otvara pregled operacije. Ništa se ne objavljuje dok je ne potvrdiš (korak 2).</p>
+            </div>
         </div>
         <?php
     }
@@ -666,7 +688,7 @@ final class FightersPage {
 			<?php self::close_section(); ?>
 
 			<?php self::open_section( __( 'Ranking/publication status', 'mma-future-data-engine' ) ); ?>
-                <p class="description">Save čuva činjenice. Odobravanje, objava i ranking status menjaju se kroz zasebne operacije posle pripreme.</p>
+                <p class="description">Save čuva činjenice. Odobravanje, objava i ranking status menjaju se kroz zasebne operacije posle pripreme. <a href="#mmaf-approval">Odobri ovog borca za ranking</a></p>
                 <p><strong>Approval:</strong> <?php echo esc_html($fighter['status']); ?> · <strong>Visibility:</strong> <?php echo esc_html($fighter['is_public']?'Public':'Private'); ?> · <strong>Ranking permission:</strong> <?php echo esc_html($fighter['is_rankable']?'Approved':'Not approved'); ?> · <?php echo esc_html($fighter['rankability_status']); ?></p>
 				<p><strong>UFC signing:</strong> <?php echo esc_html($fighter['in_ufc']?'Confirmed — '.(UfcSigningService::status_for($fighter)==='former'?'former UFC fighter':'on the UFC roster').'; permanently excluded from MMA Future rankings':'Not confirmed'); ?></p>
 			<?php self::close_section(); ?>
@@ -741,11 +763,21 @@ final class FightersPage {
 	<?php }
 
     private static function render_single_operations(int $id): void {
-        echo '<section><h2>Approval and publication</h2><p>Operacije koriste sačuvane podatke. Prvo sačuvaj izmene, zatim pregledaj i potvrdi obuhvat.</p><p data-mmaf-unsaved-notice hidden role="status">Save changes first</p>';
-        foreach(['approve_and_prepare'=>'Approve & prepare','prepare_publish_profile'=>'Prepare & publish profile','mark_verified'=>'Prepare verified status','mark_not_public'=>'Hide public profile','mark_not_rankable'=>'Remove ranking permission','move_to_provisional'=>'Return to provisional'] as $action=>$label){
-            echo '<form data-mmaf-single-operation method="post" style="display:inline-block;margin:0 8px 8px 0" action="'.esc_url(self::page_url(['action'=>'edit','fighter_id'=>$id])).'">';
-            wp_nonce_field('mmaf_fighter_bulk_action','mmaf_fighter_bulk_nonce');
-            echo '<input type="hidden" name="mmaf_action" value="bulk_readiness"><input type="hidden" name="bulk_action" value="'.esc_attr($action).'"><input type="hidden" name="request_key" value="'.esc_attr(wp_generate_uuid4()).'"><input type="hidden" name="fighter_ids[]" value="'.$id.'"><button class="button">'.esc_html($label).'</button></form>';
+        echo '<section id="mmaf-approval" class="mmaf-approval"><h2>Approval and publication</h2><p>Operacije koriste sačuvane podatke. Prvo sačuvaj izmene, zatim pregledaj i potvrdi obuhvat.</p><p data-mmaf-unsaved-notice hidden role="status">Save changes first</p>';
+        $groups=[
+            ['Ranking','Otvara pregled operacije (korak 2 od 3). Posle potvrde nastaje novi obračun, a javni ranking se menja tek kad ga aktiviraš na stranici Rankings.',['approve_and_prepare'=>'Odobri za ranking']],
+            ['Samo profil',null,['prepare_publish_profile'=>'Prepare & publish profile','mark_verified'=>'Prepare verified status']],
+            ['Povlačenje',null,['mark_not_public'=>'Hide public profile','mark_not_rankable'=>'Remove ranking permission','move_to_provisional'=>'Return to provisional']],
+        ];
+        foreach($groups as [$title,$help,$actions]){
+            echo '<div class="mmaf-operation-group"><h3>'.esc_html($title).'</h3>';
+            if($help){echo '<p class="description">'.esc_html($help).'</p>';}
+            foreach($actions as $action=>$label){
+                echo '<form data-mmaf-single-operation method="post" style="display:inline-block;margin:0 8px 8px 0" action="'.esc_url(self::page_url(['action'=>'edit','fighter_id'=>$id])).'">';
+                wp_nonce_field('mmaf_fighter_bulk_action','mmaf_fighter_bulk_nonce');
+                echo '<input type="hidden" name="mmaf_action" value="bulk_readiness"><input type="hidden" name="bulk_action" value="'.esc_attr($action).'"><input type="hidden" name="request_key" value="'.esc_attr(wp_generate_uuid4()).'"><input type="hidden" name="fighter_ids[]" value="'.$id.'"><button class="'.($action==='approve_and_prepare'?'button button-primary':'button').'">'.esc_html($label).'</button></form>';
+            }
+            echo '</div>';
         }
         echo '</section>';
     }

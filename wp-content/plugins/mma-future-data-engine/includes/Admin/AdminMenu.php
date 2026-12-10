@@ -19,15 +19,10 @@ final class AdminMenu {
 			58
 		);
 
-		add_submenu_page(
-			'mmaf',
-			__( 'MMA Future Health', 'mma-future-data-engine' ),
-			__( 'Health', 'mma-future-data-engine' ),
-			Capabilities::MANAGE,
-			'mmaf-health',
-			array( HealthPage::class, 'render' )
-		);
+		// First item renames the auto-created copy of the top-level page. Same slug and callback, so links to page=mmaf keep working.
+		add_submenu_page( 'mmaf', __( 'MMA Future', 'mma-future-data-engine' ), 'Pregled', Capabilities::MANAGE, 'mmaf', array( HealthPage::class, 'render' ) );
 
+		// The working path first: Fighters → Operations → Rankings (Import is inserted after Rankings by RegularImport\AdminPage).
 		add_submenu_page(
 			'mmaf',
 			__( 'MMA Future Fighters', 'mma-future-data-engine' ),
@@ -38,6 +33,25 @@ final class AdminMenu {
 		);
 
         add_submenu_page('mmaf','MMA Future Operations','Operations',Capabilities::MANAGE,'mmaf-operations',[OperationsPage::class,'render']);
+
+		add_submenu_page(
+			'mmaf',
+			__( 'MMA Future Rankings', 'mma-future-data-engine' ),
+			__( 'Rankings', 'mma-future-data-engine' ),
+			Capabilities::MANAGE,
+			'mmaf-rankings',
+			array( RankingsPage::class, 'render' )
+		);
+
+		add_submenu_page(
+			'mmaf',
+			__( 'MMA Future Review', 'mma-future-data-engine' ),
+			__( 'Review', 'mma-future-data-engine' ),
+			Capabilities::MANAGE,
+			'mmaf-review',
+			array( ReviewPage::class, 'render' )
+		);
+
 		add_submenu_page(
 			'mmaf',
 			__( 'MMA Future Events', 'mma-future-data-engine' ),
@@ -66,7 +80,9 @@ final class AdminMenu {
 		);
 
 		add_submenu_page( 'mmaf', 'Sports notifications', 'Notifications', Capabilities::MANAGE, 'mmaf-notifications', array( NotificationsPage::class, 'render' ) );
+
 		add_submenu_page( 'mmaf', 'Pratioci boraca', 'Followers', Capabilities::MANAGE, 'mmaf-followers', array( FollowersPage::class, 'render' ) );
+
 		add_submenu_page( 'mmaf', 'Zajednica', 'Community', Capabilities::MANAGE, 'mmaf-community', array( CommunityPage::class, 'render' ) );
 
 		add_submenu_page(
@@ -76,15 +92,6 @@ final class AdminMenu {
 			Capabilities::MANAGE,
 			'mmaf-stats',
 			array( StatsPage::class, 'render' )
-		);
-
-		add_submenu_page(
-			'mmaf',
-			__( 'MMA Future Rankings', 'mma-future-data-engine' ),
-			__( 'Rankings', 'mma-future-data-engine' ),
-			Capabilities::MANAGE,
-			'mmaf-rankings',
-			array( RankingsPage::class, 'render' )
 		);
 
 		add_submenu_page(
@@ -107,20 +114,20 @@ final class AdminMenu {
 
 		add_submenu_page(
 			'mmaf',
-			__( 'MMA Future Review', 'mma-future-data-engine' ),
-			__( 'Review', 'mma-future-data-engine' ),
-			Capabilities::MANAGE,
-			'mmaf-review',
-			array( ReviewPage::class, 'render' )
-		);
-
-		add_submenu_page(
-			'mmaf',
 			__( 'MMA Future System Check', 'mma-future-data-engine' ),
 			__( 'System Check', 'mma-future-data-engine' ),
 			Capabilities::MANAGE,
 			'mmaf-system-check',
 			array( SystemCheckPage::class, 'render' )
+		);
+
+		add_submenu_page(
+			'mmaf',
+			__( 'MMA Future Health', 'mma-future-data-engine' ),
+			__( 'Health', 'mma-future-data-engine' ),
+			Capabilities::MANAGE,
+			'mmaf-health',
+			array( HealthPage::class, 'render' )
 		);
 	}
 }

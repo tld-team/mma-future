@@ -1,13 +1,15 @@
 <?php
 namespace MMAF\DataEngine\Admin;
 use MMAF\DataEngine\Services\Operations\{Jobs,Schema,Presentation,Membership};
+use MMAF\DataEngine\Repositories\RankingRunRepository;
 use MMAF\DataEngine\Support\Capabilities;
 final class OperationsPage {
     public static function render(): void {
         if(!current_user_can(Capabilities::MANAGE)){wp_die('Access denied.','',['response'=>403]);}
         if(version_compare((string)get_option('mmaf_db_version'),'1.8.0','<')){echo '<div class="wrap"><h1>Operations</h1><p>A checked migration is required.</p></div>';return;}
         global $wpdb;$id=absint($_GET['operation_id']??0);$table=Schema::tables()['jobs'];
-        echo '<div class="wrap"><h1>MMA Future Operations</h1><p><a href="'.esc_url(admin_url('admin.php?page=mmaf-fighters')).'">Fighters</a> · <a href="'.esc_url(admin_url('admin.php?page=mmaf-regular-import')).'">Imports</a> · <a href="'.esc_url(admin_url('admin.php?page=mmaf-review')).'">Review</a> · <a href="'.esc_url(admin_url('admin.php?page=mmaf-health')).'">Operations overview</a></p>';
+        echo '<div class="wrap"><h1>MMA Future Operations</h1><p><a href="'.esc_url(admin_url('admin.php?page=mmaf-fighters')).'">Fighters</a> · <a href="'.esc_url(admin_url('admin.php?page=mmaf-regular-import')).'">Imports</a> · <a href="'.esc_url(admin_url('admin.php?page=mmaf-review')).'">Review</a> · <a href="'.esc_url(admin_url('admin.php?page=mmaf')).'">Pregled</a></p>';
+        RankingFlow::render('operations');
         if(!$id){
             echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'">';wp_nonce_field('mmaf_fact_report');echo '<input type="hidden" name="action" value="mmaf_fact_report"><button class="button">Review existing fact protection</button><p>Izveštaj se priprema u pozadini. Postojeće potvrde ostaju zaštićene; izveštaj ništa ne otključava.</p></form>';
             $page=max(1,absint($_GET['paged']??1));
@@ -48,10 +50,12 @@ final class OperationsPage {
         if($job['status']==='ready'){
             echo '<div class="notice notice-info inline"><p>Saved-profile readiness: '.(int)($job['summary']['ready']??0).' ready for preparation; '.(int)($job['summary']['review']??0).' need review; '.(int)($job['summary']['excluded_count']??0).' outside ranking; '.(int)($job['summary']['failed']??0).' technical failures; '.(int)($job['summary']['already_public']??0).' already public; '.(int)($job['summary']['already_rankable']??0).' already rankable.</p>';
             if(isset($job['summary']['ranking_ready'],$job['summary']['ranking_blocked'])){echo '<p>Current ranking checks: '.(int)$job['summary']['ranking_ready'].' pass; '.(int)$job['summary']['ranking_blocked'].' have blockers. Checks run again after preparation; this preview does not publish fighters.</p>';}
+            if($job['kind']==='fighters'){echo '<p><strong>Šta radi „Potvrdi i pokreni”:</strong> priprema izabrane borce, preračuna statistiku, primeni odobrenje i napravi jedan novi obračun. Javni ranking se ne menja dok taj obračun ne aktiviraš na stranici Rankings (korak 3).</p>';}
             echo '</div>';
             foreach($job['summary']['reasons']??[] as $reason=>$count){echo '<p>'.(int)$count.' · '.esc_html(Presentation::label($reason)).'</p>';}
         }
         foreach($job['summary']['excluded']??[] as $excluded){echo '<p>Excluded #'.(int)$excluded['fighter_id'].' · '.esc_html(Presentation::label($excluded['reason'])).'</p>';}
+        self::next_step($job);
         foreach($commands as $command=>$label){if($command!=='retry'){self::button($job,$command,$label);}}
         echo '<details style="margin:12px 0"><summary>Technical operation details</summary><pre style="white-space:pre-wrap">'.esc_html(wp_json_encode(['selection'=>$job['selection'],'summary'=>$job['summary'],'checkpoint'=>$job['checkpoint'],'manifest_hash'=>$job['manifest_hash']],JSON_PRETTY_PRINT)).'</pre></details>';
         $retry=isset($commands['retry']);
@@ -81,7 +85,18 @@ final class OperationsPage {
         }}echo '</tbody></table>';
     }
     private static function button(array $job,string $command,string $label): void {
+        $primary=$command==='start';
+        if($primary){$label='Potvrdi i pokreni';}
         echo '<form style="display:inline-block;margin-right:8px" method="post" action="'.esc_url(admin_url('admin-post.php')).'">';wp_nonce_field('mmaf_operation');
-        echo '<input type="hidden" name="action" value="mmaf_operation"><input type="hidden" name="operation_id" value="'.(int)$job['id'].'"><input type="hidden" name="command" value="'.esc_attr($command).'"><input type="hidden" name="manifest_hash" value="'.esc_attr($job['manifest_hash']??'').'"><button class="button">'.esc_html($label).'</button></form>';
+        echo '<input type="hidden" name="action" value="mmaf_operation"><input type="hidden" name="operation_id" value="'.(int)$job['id'].'"><input type="hidden" name="command" value="'.esc_attr($command).'"><input type="hidden" name="manifest_hash" value="'.esc_attr($job['manifest_hash']??'').'"><button class="'.($primary?'button button-primary':'button').'">'.esc_html($label).'</button></form>';
+    }
+    /** After a completed fighter operation, point to the only step left: activating its calculation. */
+    private static function next_step(array $job): void {
+        if($job['kind']!=='fighters' || $job['status']!=='completed'){return;}
+        $run=(int)($job['summary']['ranking_run_id']??0);if(!$run){return;}
+        try{$active=(int)((new RankingRunRepository())->active()['id']??0);}catch(\Throwable $error){return;}
+        if($active===$run){echo '<div class="notice notice-success inline"><p>Obračun #'.$run.' iz ove operacije je sada javni ranking.</p></div>';return;}
+        if($active>$run){echo '<div class="notice notice-success inline"><p>Javni ranking (#'.$active.') je noviji od obračuna #'.$run.' iz ove operacije. Ovde nema šta da se aktivira.</p></div>';return;}
+        echo '<div class="notice notice-info inline"><p><strong>Sledeći korak: aktiviraj ranking.</strong> Operacija je napravila obračun #'.$run.'. Javni ranking se menja tek kad ga aktiviraš. <a class="button button-primary" href="'.esc_url(admin_url('admin.php?page=mmaf-rankings&mmaf_run='.$run).'#mmaf-activate-panel').'">Otvori Rankings i aktiviraj</a></p></div>';
     }
 }

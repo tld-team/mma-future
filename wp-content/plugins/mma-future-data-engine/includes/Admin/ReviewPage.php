@@ -200,7 +200,7 @@ final class ReviewPage {
         if(!$fighter){echo '<p>Fighter not found.</p></div>';return;}
         $metadata=\MMAF\DataEngine\Services\DataPipeline\Processor::metadata([$id])[$id]??[];
         $projection=\MMAF\DataEngine\Services\Operations\Readiness::read([$id])[$id]??[];
-        echo '<h2>#'.(int)$id.' '.esc_html($fighter['display_name']).'</h2><p><a class="button" href="'.esc_url(admin_url('admin.php?page=mmaf-fighters&action=edit&fighter_id='.$id)).'">Edit confirmed facts</a> <a class="button" href="'.esc_url(admin_url('admin.php?page=mmaf-fighters&search='.$id)).'">Select and prepare a new preview</a></p>';
+        echo '<h2>#'.(int)$id.' '.esc_html($fighter['display_name']).'</h2><p><a class="button" href="'.esc_url(admin_url('admin.php?page=mmaf-fighters&action=edit&fighter_id='.$id)).'">Edit confirmed facts</a> <a class="button" href="'.esc_url(admin_url('admin.php?page=mmaf-fighters&s='.$id)).'">Select and prepare a new preview</a></p>';
         echo '<p>Career coverage: <strong>'.esc_html($metadata['coverage_status']??'Unavailable').'</strong> · '.esc_html($metadata['coverage_reason']??'').'</p>';
         echo '<p>Saved source checked: '.esc_html(OperationsPage::date($metadata['source_fetched_at']??null)).' · Readiness checked: '.esc_html(OperationsPage::date($projection['checked_at']??null)).(!empty($projection['stale'])?' · stale':'').'</p>';
         echo '<p class="description">Delimična istorija ostaje delimična. Konflikt identiteta se rešava pojedinačno uz dokaz; tehnička greška može da se ponovi kroz odgovarajuću operaciju.</p>';

@@ -198,7 +198,15 @@
 				.prop('indeterminate', count > 0 && count < $fighterRows.length);
 			var $counter = $('#mmaf-selected-count');
 			$counter.text(filtered ? $counter.attr('data-filtered-label') : ($counter.attr('data-label') || '').replace('%d', count));
-			$('.mmaf-apply-fighters').prop('disabled', (!filtered && count === 0) || !$('#mmaf-fighter-bulk-action-top').val());
+			var action = $('#mmaf-fighter-bulk-action-top').val() || '';
+			var isTracking = action.indexOf('tracking_') === 0;
+			var $apply = $('.mmaf-apply-fighters');
+			$apply.prop('disabled', (!filtered && count === 0) || !action);
+			if ($apply.attr('data-preview-label')) {
+				$apply.text(isTracking ? $apply.attr('data-tracking-label') : $apply.attr('data-preview-label'));
+			}
+			$('[data-mmaf-tracking-fields]').prop('hidden', !isTracking);
+			$('.mmaf-approve-fighters').prop('disabled', !filtered && count === 0);
 		}
 		$selectAll.on('change', function () {
 			$fighterRows.prop('checked', $(this).prop('checked'));
@@ -207,6 +215,7 @@
 		$fighterRows.on('change', syncSelection);
 		$filteredSelection.on('change', syncSelection);
 		$('#mmaf-fighter-bulk-action-top').on('change', syncSelection);
+		if ($('#mmaf-fighter-bulk-action-top').val()) { $('.mmaf-bulk-other').prop('open', true); }
 		if ($('.mmaf-bulk-form').length) { syncSelection(); }
 	});
 }(jQuery));

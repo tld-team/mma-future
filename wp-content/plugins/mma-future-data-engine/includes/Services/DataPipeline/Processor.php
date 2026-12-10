@@ -404,11 +404,12 @@ final class Processor {
         elseif (!empty($state['draft']['ranking_run_id'])) { $text.=' Prepared draft #'.(int)$state['draft']['ranking_run_id'].'.'; }
         if (!empty($state['error'])) { $text.=' Calculation needs attention: '.$state['error']; }
         $text.=' Ranking activation remains a separate action.';
-        echo '<div class="notice notice-info" id="mmaf-preparation-notice"><p>'.esc_html($text).'</p>'.($waiting?'<p>'.self::action_button('mmaf_run_queued_calculation','Pokreni statistiku + ranking draft').'</p>':'').'</div>';
+        echo '<div class="notice notice-info" id="mmaf-preparation-notice"><p>'.esc_html($text).'</p>'.($waiting?'<p>'.self::action_button('mmaf_run_queued_calculation','Pokreni statistiku + ranking draft').'</p>':'');
         if (($counts['failed']??0)>0 || !empty($state['error'])) {
-            echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'">';
+            echo '<form method="post" style="margin:0 0 10px" action="'.esc_url(admin_url('admin-post.php')).'">';
             wp_nonce_field('mmaf_retry_preparation');
             echo '<input type="hidden" name="action" value="mmaf_retry_preparation"><button class="button">Retry failed preparation</button></form>';
         }
+        echo '</div>';
     }
 }
