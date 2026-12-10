@@ -61,7 +61,7 @@ $mmafc_meta = static fn( array $row ): string => implode( ' · ', array_filter( 
 					<a class="mmafc-filter__link<?php echo $mmafc_key === $data['board'] ? ' is-current' : ''; ?>" href="<?php echo esc_url( FanBoard::url( true, 'male' === $mmafc_key ? array() : array( FanBoard::BOARD_VAR => $mmafc_key ) ) ); ?>"<?php echo $mmafc_key === $data['board'] ? ' aria-current="true"' : ''; ?>><?php echo esc_html( $mmafc_label ); ?></a>
 				<?php endforeach; ?>
 			</nav>
-			<a class="mmafc-button" href="<?php echo esc_url( FanBoard::editor_url( 'female' === $data['gender'] ? 'female' : 'male' ) ); ?>">Build your Top 100</a>
+			<a class="mmafc-button" href="<?php echo esc_url( FanBoard::editor_url( 'female' === $data['gender'] ? 'female' : 'male' ) ); ?>">Build your Top <?php echo (int) FanLists::OFFICIAL_SIZE; ?></a>
 		</div>
 
 		<?php if ( ! $mmafc_items ) : ?>
@@ -145,6 +145,6 @@ $mmafc_meta = static fn( array $row ): string => implode( ' · ', array_filter( 
 			<p class="mmafc-board__more"><?php echo esc_html( 'Showing the top ' . FanBoard::LIMIT . ' of ' . number_format_i18n( (int) $data['total'] ) . ' fighters fans have ranked.' ); ?></p>
 		<?php endif; ?>
 
-		<p class="mmafc-board__how"><?php echo esc_html( 'Fans rank up to ' . FanLists::SIZE . ' men and ' . FanLists::SIZE . ' women. First place earns a fighter ' . $mmafc_pts( $mmafc_top[1] ) . ' points, tenth ' . $mmafc_pts( $mmafc_top[10] ) . ', 21st ' . $mmafc_pts( $mmafc_top[21] ) . ' and 100th ' . $mmafc_pts( $mmafc_top[ FanLists::SIZE ] ) . '. Only fighters in the official ranking count, and a list that has not been saved or confirmed for a year stops counting until its owner refreshes it' ); ?><?php echo $mmafc_hours > 0 ? esc_html( '. A new account’s list counts once the account is ' . $mmafc_count( $mmafc_hours, 'hour', 'hours' ) . ' old' ) : ''; ?>.</p>
+		<p class="mmafc-board__how"><?php echo esc_html( 'Every fan has an official Top ' . FanLists::OFFICIAL_SIZE . ' of men and one of women, and only those ' . FanLists::OFFICIAL_SIZE . ' places count. First place earns a fighter ' . $mmafc_pts( $mmafc_top[1] ) . ' points, tenth ' . $mmafc_pts( $mmafc_top[10] ) . ', 21st ' . $mmafc_pts( $mmafc_top[21] ) . ' and ' . FanLists::OFFICIAL_SIZE . 'th ' . $mmafc_pts( $mmafc_top[ FanLists::OFFICIAL_SIZE ] ) . '. A fan may rank on down to ' . FanLists::SIZE . ', but places below ' . FanLists::OFFICIAL_SIZE . ' earn nothing. Only fighters in the official ranking count, and a list that has not been saved or confirmed for a year stops counting until its owner refreshes it' ); ?><?php echo $mmafc_hours > 0 ? esc_html( '. A new account’s list counts once the account is ' . $mmafc_count( $mmafc_hours, 'hour', 'hours' ) . ' old' ) : ''; ?>.</p>
 	</div>
 </section>

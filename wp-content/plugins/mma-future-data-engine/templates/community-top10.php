@@ -8,8 +8,9 @@ use MMAF\DataEngine\Services\Community\Module;
 
 // Template-scope variables are WordPress globals here. Never use names such as $page, $s or $post: get_header() resets them.
 // The lists themselves are loaded by the script: they change as the reader works, and a draft may be waiting in the browser.
-$mmafc_divisions = array();
-foreach ( FanLists::DIVISIONS as $mmafc_division ) { $mmafc_divisions[ $mmafc_division ] = FanLists::label( $mmafc_division ); }
+$mmafc_official   = (int) FanLists::OFFICIAL_SIZE;
+$mmafc_categories = array();
+foreach ( FanLists::categories() as $mmafc_category ) { $mmafc_categories[ $mmafc_category ] = FanLists::category_label( $mmafc_category ); }
 status_header( 200 );
 get_header();
 ?>
@@ -18,24 +19,43 @@ get_header();
 		<?php Module::account_nav( 'top-10' ); ?>
 		<header class="mmafc-head">
 			<h1>My rankings</h1>
-			<p>Rank up to <?php echo (int) FanLists::SIZE; ?> men and <?php echo (int) FanLists::SIZE; ?> women. Every fighter on those two lists earns points in the <a class="mmafc-link" href="<?php echo esc_url( FanBoard::url( true ) ); ?>">fan ranking</a>: the higher you place them, the more they get. Lists for single divisions are private, just for you.</p>
+			<p>You have two official lists: a men’s and a women’s Top <?php echo $mmafc_official; ?>. Every fighter in those <?php echo $mmafc_official; ?> places earns points in the <a class="mmafc-link" href="<?php echo esc_url( FanBoard::url( true ) ); ?>">fan ranking</a>: the higher you place them, the more they get. You can rank on down to <?php echo (int) FanLists::SIZE; ?>, and keep as many private lists as you like.</p>
 		</header>
 
-		<div class="mmafc-card mmafc-editor" data-mmafc-editor data-size="<?php echo (int) FanLists::SIZE; ?>">
+		<div class="mmafc-card mmafc-editor" data-mmafc-editor data-size="<?php echo (int) FanLists::SIZE; ?>" data-official-size="<?php echo $mmafc_official; ?>">
 			<nav class="mmafc-lists" aria-label="Your lists">
-				<div class="mmafc-filter" data-mmafc-boards>
-					<button type="button" class="mmafc-filter__link" data-mmafc-board="<?php echo esc_attr( FanRanking::MALE ); ?>">Men’s Top <?php echo (int) FanLists::SIZE; ?> <span class="mmafc-lists__count" data-mmafc-board-count></span></button>
-					<button type="button" class="mmafc-filter__link" data-mmafc-board="<?php echo esc_attr( FanRanking::FEMALE ); ?>">Women’s Top <?php echo (int) FanLists::SIZE; ?> <span class="mmafc-lists__count" data-mmafc-board-count></span></button>
+				<div class="mmafc-lists__group">
+					<p class="mmafc-lists__label">Official lists <span class="mmafc-lists__sub">count toward the fan ranking and show on your profile</span></p>
+					<div class="mmafc-filter" data-mmafc-boards>
+						<button type="button" class="mmafc-filter__link mmafc-filter__link--official" data-mmafc-board="<?php echo esc_attr( FanRanking::MALE ); ?>">Men’s Top <?php echo $mmafc_official; ?> <span class="mmafc-lists__count" data-mmafc-board-count></span></button>
+						<button type="button" class="mmafc-filter__link mmafc-filter__link--official" data-mmafc-board="<?php echo esc_attr( FanRanking::FEMALE ); ?>">Women’s Top <?php echo $mmafc_official; ?> <span class="mmafc-lists__count" data-mmafc-board-count></span></button>
+					</div>
 				</div>
-				<label class="mmafc-lists__private">
-					<span class="mmafc-lists__label">Private division list</span>
-					<select class="mmafc-input mmafc-lists__select" data-mmafc-board-select>
-						<option value="">Choose a division</option>
-						<?php foreach ( $mmafc_divisions as $mmafc_key => $mmafc_label ) : ?>
-							<option value="<?php echo esc_attr( $mmafc_key ); ?>"><?php echo esc_html( $mmafc_label ); ?></option>
-						<?php endforeach; ?>
-					</select>
-				</label>
+				<div class="mmafc-lists__group mmafc-lists__group--private">
+					<p class="mmafc-lists__label">Private lists <span class="mmafc-lists__sub">only you see them · no points · as many as you like</span></p>
+					<div class="mmafc-lists__row">
+						<div class="mmafc-filter" data-mmafc-private-lists></div>
+						<p class="mmafc-hint" data-mmafc-private-empty>None yet.</p>
+						<button type="button" class="mmafc-button mmafc-button--secondary mmafc-button--small" data-mmafc-new-open aria-controls="mmafc-new-list" aria-expanded="false">New private list</button>
+					</div>
+					<form class="mmafc-newlist" id="mmafc-new-list" data-mmafc-new hidden>
+						<label class="mmafc-newlist__field">
+							<span class="mmafc-sublabel">Fighters from</span>
+							<select class="mmafc-input" data-mmafc-new-category>
+								<?php foreach ( $mmafc_categories as $mmafc_key => $mmafc_label ) : ?>
+									<option value="<?php echo esc_attr( $mmafc_key ); ?>"><?php echo esc_html( $mmafc_label ); ?></option>
+								<?php endforeach; ?>
+							</select>
+						</label>
+						<label class="mmafc-newlist__field">
+							<span class="mmafc-sublabel">Name (optional)</span>
+							<input class="mmafc-input" type="text" maxlength="<?php echo (int) FanLists::NAME_MAX; ?>" autocomplete="off" placeholder="e.g. Prospects to watch" data-mmafc-new-name>
+						</label>
+						<button type="submit" class="mmafc-button" data-mmafc-new-create>Create list</button>
+						<button type="button" class="mmafc-button mmafc-button--quiet" data-mmafc-new-cancel>Cancel</button>
+						<p class="mmafc-status" data-mmafc-new-status role="status" aria-live="polite"></p>
+					</form>
+				</div>
 			</nav>
 
 			<p class="mmafc-note" data-mmafc-editor-note hidden></p>
@@ -46,9 +66,21 @@ get_header();
 
 			<section class="mmafc-editor__zone" aria-labelledby="mmafc-picks-title">
 				<div class="mmafc-editor__head">
-					<h2 class="mmafc-editor__title" id="mmafc-picks-title" data-mmafc-list-title>Men’s Top <?php echo (int) FanLists::SIZE; ?></h2>
+					<h2 class="mmafc-editor__title" id="mmafc-picks-title"><span data-mmafc-list-title>Men’s Top <?php echo $mmafc_official; ?></span> <span class="mmafc-tag mmafc-tag--official" data-mmafc-official-tag>Official</span><span class="mmafc-tag" data-mmafc-private-tag hidden>Private</span></h2>
 					<p class="mmafc-editor__total" data-mmafc-total></p>
 					<button type="button" class="mmafc-button mmafc-button--secondary mmafc-poster__open" data-mmafc-poster-open aria-controls="mmafc-poster" aria-expanded="false" hidden>Share as image</button>
+				</div>
+				<p class="mmafc-rule" data-mmafc-official-rule><strong>Only places 1–<?php echo $mmafc_official; ?> count toward the fan ranking.</strong> You can keep ranking down to <?php echo (int) FanLists::SIZE; ?>: places <?php echo $mmafc_official + 1; ?>–<?php echo (int) FanLists::SIZE; ?> are your extended list, shown smaller below the line, and earn no points.</p>
+				<div class="mmafc-listtools" data-mmafc-private-tools hidden>
+					<button type="button" class="mmafc-button mmafc-button--quiet mmafc-button--small" data-mmafc-rename-open aria-controls="mmafc-rename-list" aria-expanded="false">Rename</button>
+					<button type="button" class="mmafc-button mmafc-button--quiet mmafc-button--small mmafc-button--danger" data-mmafc-delete>Delete list</button>
+					<form class="mmafc-listtools__rename" id="mmafc-rename-list" data-mmafc-rename hidden>
+						<label class="mmafc-visually-hidden" for="mmafc-rename-name">List name</label>
+						<input class="mmafc-input" id="mmafc-rename-name" type="text" maxlength="<?php echo (int) FanLists::NAME_MAX; ?>" autocomplete="off" data-mmafc-rename-name>
+						<button type="submit" class="mmafc-button mmafc-button--small">Save name</button>
+						<button type="button" class="mmafc-button mmafc-button--quiet mmafc-button--small" data-mmafc-rename-cancel>Cancel</button>
+					</form>
+					<p class="mmafc-status" data-mmafc-tools-status role="status" aria-live="polite"></p>
 				</div>
 				<ol class="mmafc-rows mmafc-rows--picks" data-mmafc-picks aria-describedby="mmafc-picks-help"></ol>
 				<p class="mmafc-hint" id="mmafc-picks-help">Drag a fighter by the handle, or use the arrows. With a keyboard, focus a handle and press the up and down arrow keys; Page Up and Page Down move ten places, Home and End to the top or the bottom.</p>
@@ -56,10 +88,10 @@ get_header();
 					<div class="mmafc-editor__head">
 						<h3 class="mmafc-editor__title" id="mmafc-poster-title">Share as an image</h3>
 					</div>
-					<p class="mmafc-hint">A picture of your saved list to post or send, marked as your personal fan ranking with the date it was made.</p>
+					<p class="mmafc-hint">A picture of your saved list to post or send, marked as your personal fan ranking with the date it was made. It works for every list: your official Top <?php echo $mmafc_official; ?>, the whole extended list, and each private list.</p>
 					<fieldset class="mmafc-poster__sizes">
 						<legend class="mmafc-visually-hidden">How many fighters</legend>
-						<?php foreach ( array( '10' => 'Top 10', '30' => 'Top 30', '50' => 'Top 50', 'all' => 'Whole list' ) as $mmafc_value => $mmafc_label ) : ?>
+						<?php foreach ( array( '10' => 'Top 10', (string) $mmafc_official => 'Top ' . $mmafc_official, '50' => 'Top 50', 'all' => 'Whole list' ) as $mmafc_value => $mmafc_label ) : ?>
 							<label class="mmafc-poster__size"><input type="radio" name="mmafc-poster-size" value="<?php echo esc_attr( $mmafc_value ); ?>" data-mmafc-poster-size<?php checked( '10', $mmafc_value ); ?>> <span data-mmafc-poster-size-label><?php echo esc_html( $mmafc_label ); ?></span></label>
 						<?php endforeach; ?>
 					</fieldset>

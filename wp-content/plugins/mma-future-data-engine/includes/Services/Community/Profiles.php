@@ -146,6 +146,7 @@ final class Profiles {
 		$list_ids = array_map( 'intval', $wpdb->get_col( $wpdb->prepare( "SELECT id FROM {$tables['fan_lists']} WHERE user_id=%d", $user_id ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		foreach ( $list_ids as $list_id ) { $wpdb->delete( $tables['fan_list_items'], array( 'list_id' => $list_id ) ); }
 		$wpdb->delete( $tables['fan_lists'], array( 'user_id' => $user_id ) );
+		delete_user_meta( $user_id, FanLists::NAMES_META ); // The names of the reader's private lists.
 		$wpdb->delete( $tables['profiles'], array( 'user_id' => $user_id ) );
 		unset( self::$by_user[ $user_id ] );
 		if ( $list_ids ) { FanRanking::changed(); }
