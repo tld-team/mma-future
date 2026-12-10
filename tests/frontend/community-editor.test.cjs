@@ -16,13 +16,13 @@ const page=size=>`<div data-mmafc-editor data-size="${size}" data-official-size=
   <div data-mmafc-stale hidden><p data-mmafc-stale-text></p><button type="button" data-mmafc-confirm>My list is still current</button></div>
   <h2><span data-mmafc-list-title>Men’s Top 30</span> <span data-mmafc-official-tag>Official</span><span data-mmafc-private-tag hidden>Private</span></h2><p data-mmafc-official-rule>Only places 1–30 count toward the fan ranking.</p>
   <div data-mmafc-private-tools hidden><button type="button" data-mmafc-rename-open aria-expanded="false">Rename</button><button type="button" data-mmafc-delete>Delete list</button><form data-mmafc-rename hidden><input type="text" data-mmafc-rename-name><button type="submit">Save name</button><button type="button" data-mmafc-rename-cancel>Cancel</button></form><p data-mmafc-tools-status></p></div>
-  <p data-mmafc-total></p><button type="button" data-mmafc-poster-open aria-expanded="false" hidden>Share as image</button><ol data-mmafc-picks></ol>
+  <p data-mmafc-total></p><button type="button" data-mmafc-poster-open aria-expanded="false" hidden>Create your poster <span data-mmafc-poster-open-hint></span></button><ol data-mmafc-picks></ol>
   <section data-mmafc-field-zone><input type="search" data-mmafc-field-search><ul data-mmafc-field></ul><p data-mmafc-field-status></p><button type="button" data-mmafc-field-more hidden>Show more fighters</button></section>
   <p data-mmafc-live></p>
-  <div data-mmafc-share hidden><p data-mmafc-share-text></p><a data-mmafc-share-link href=""></a><button type="button" data-mmafc-share-copy hidden>Copy link</button><p data-mmafc-share-status></p></div>
-  <section data-mmafc-poster hidden>
+  <div data-mmafc-share hidden><p data-mmafc-share-text></p><a data-mmafc-share-link href=""></a><button type="button" data-mmafc-share-image hidden>Create your poster</button><button type="button" data-mmafc-share-copy hidden>Copy link</button><p data-mmafc-share-status></p></div>
+  <section data-mmafc-poster hidden><button type="button" data-mmafc-poster-close aria-label="Close"></button>
     <label><input type="radio" name="s" value="10" data-mmafc-poster-size checked></label><label><input type="radio" name="s" value="30" data-mmafc-poster-size></label><label><input type="radio" name="s" value="50" data-mmafc-poster-size></label><label><input type="radio" name="s" value="all" data-mmafc-poster-size></label>
-    <button type="button" data-mmafc-poster-make>Create image</button><button type="button" data-mmafc-poster-png hidden>PNG</button><button type="button" data-mmafc-poster-jpg hidden>JPG</button><button type="button" data-mmafc-poster-share hidden>Share</button>
+    <button type="button" data-mmafc-poster-make>Create poster</button><button type="button" data-mmafc-poster-png hidden>PNG</button><button type="button" data-mmafc-poster-jpg hidden>JPG</button><button type="button" data-mmafc-poster-share hidden>Share</button>
     <p data-mmafc-poster-status></p><div data-mmafc-poster-preview></div>
   </section>
   <p data-mmafc-save-status></p><button type="button" data-mmafc-reset hidden>Reset</button><button type="button" data-mmafc-save>Save list</button>
@@ -79,7 +79,7 @@ test('shows the saved picks, one open place after them, and the points each plac
     assert.deepEqual(rows.slice(0,3).map(r=>r.querySelector('.mmafc-row__points').textContent),['+2.75','+2.42','+2.15']);
     assert.ok(!t.fieldIds().some(id=>[3,1,7].includes(id)));assert.equal(t.fieldIds().length,12);
     assert.equal(t.q('[data-mmafc-total]').textContent,'3 of 30 official places · adds 7.32 points to the fan ranking');
-    assert.ok(rows.slice(0,3).every(r=>r.classList.contains('mmafc-row--official')),'places inside the Top 30 are marked as official');
+    assert.ok(rows.slice(0,3).every(r=>!r.classList.contains('mmafc-row--extended')),'places inside the Top 30 are full-size rows');
     assert.equal(t.q('[data-mmafc-official-tag]').hidden,false);assert.equal(t.q('[data-mmafc-private-tag]').hidden,true);assert.equal(t.q('[data-mmafc-official-rule]').hidden,false);assert.equal(t.q('[data-mmafc-private-tools]').hidden,true,'an official list cannot be renamed or deleted');
     assert.match(rows[0].querySelector('.mmafc-row__meta').textContent,/Light Heavyweight · 5-1 · Official #3/);
     assert.equal(t.status(),'');
@@ -188,10 +188,10 @@ test('switching lists loads that list and its field, and an unsaved draft waits 
     assert.match(t.calls.filter(c=>c.url.includes('/rankings?')).pop().url,/board=female&per_page=50/);
     t.q('[data-mmafc-private-lists] [data-mmafc-board="lightweight"]').click();await flush();
     assert.deepEqual(t.picks(),[5]);assert.equal(t.q('[data-mmafc-picks] .mmafc-row__points'),null,'a private list earns no points');
-    assert.equal(t.q('[data-mmafc-total]').textContent,'1 of 100 picked');
-    assert.match(t.q('[data-mmafc-editor-note]').textContent,/^Private lists are yours alone/);
-    assert.equal(t.q('[data-mmafc-official-tag]').hidden,true);assert.equal(t.q('[data-mmafc-private-tag]').textContent,'Private · Lightweight');assert.equal(t.q('[data-mmafc-official-rule]').hidden,true);
-    assert.equal(t.q('[data-mmafc-picks] .mmafc-row--official'),null,'only an official list has a Top 30');assert.equal(t.q('[data-mmafc-private-tools]').hidden,false);
+    assert.equal(t.q('[data-mmafc-total]').textContent,'1 of 100 picked from the Lightweight ranking');
+    assert.equal(t.q('[data-mmafc-editor-note]').hidden,true,'the heading of the private lists says it once; no second note');
+    assert.equal(t.q('[data-mmafc-official-tag]').hidden,true);assert.equal(t.q('[data-mmafc-private-tag]').hidden,false);assert.equal(t.q('[data-mmafc-official-rule]').hidden,true);
+    assert.equal(t.q('[data-mmafc-picks] .mmafc-row--extended'),null,'only an official list has an extended part');assert.equal(t.q('[data-mmafc-private-tools]').hidden,false);
     t.click(6,'add');t.q('[data-mmafc-save]').click();await flush();
     assert.equal(t.status(),'List saved');assert.equal(t.q('[data-mmafc-share]').hidden,true,'a private list has no public page to share');
     t.q('[data-mmafc-board="male"]').click();await flush();
@@ -302,7 +302,7 @@ test('the image opens from beside the list, waits for a saved list and for unsav
     assert.deepEqual([...given.items].map(f=>f.id),[3,10,11,12,13,14,15,16,17,18,19,20,21],'only eligible picks, in saved order');
     assert.equal(t.q('[data-mmafc-poster-preview] img').getAttribute('src'),'data:image/png;base64,AAAA');
     assert.equal(t.q('[data-mmafc-poster-png]').hidden,false);assert.equal(t.q('[data-mmafc-poster-jpg]').hidden,false);
-    assert.equal(t.q('[data-mmafc-poster-status]').textContent,'Your image is ready.');
+    assert.equal(t.q('[data-mmafc-poster-status]').textContent,'Your poster is ready.');
   }finally{t.dom.window.close();none.dom.window.close();}
 });
 
@@ -314,10 +314,10 @@ test('only the first 30 places of an official list count: the rest sits below a 
     await flush();
     const rows=[...t.doc.querySelectorAll('[data-mmafc-picks] > li')];
     assert.equal(rows.length,36,'34 picks, the line under place 30 and the next place');
-    assert.ok(rows[30].hasAttribute('data-mmafc-cut'));assert.match(rows[30].textContent,/Places 31–100 · extended list/);assert.match(rows[30].textContent,/Not counted in the fan ranking/);
-    assert.ok(rows.slice(0,30).every(r=>r.classList.contains('mmafc-row--official')&&r.querySelector('.mmafc-row__points')));
+    assert.ok(rows[30].hasAttribute('data-mmafc-cut'));assert.match(rows[30].textContent,/Extended list/);assert.match(rows[30].textContent,/Places 31–100 don’t count toward the fan ranking/);
+    assert.ok(rows.slice(0,30).every(r=>!r.classList.contains('mmafc-row--extended')&&r.querySelector('.mmafc-row__points')));
     assert.equal(rows[29].querySelector('.mmafc-row__points').textContent,'+0.71');
-    assert.ok(rows.slice(31,35).every(r=>r.classList.contains('mmafc-row--extended')&&!r.classList.contains('mmafc-row--official')&&!r.querySelector('.mmafc-row__points')),'places 31 and below carry no points');
+    assert.ok(rows.slice(31,35).every(r=>r.classList.contains('mmafc-row--extended')&&!r.querySelector('.mmafc-row__points')),'places 31 and below carry no points');
     assert.ok(rows[35].classList.contains('mmafc-row--empty')&&rows[35].classList.contains('mmafc-row--extended'));assert.equal(rows[35].querySelector('.mmafc-row__points'),null);assert.match(rows[35].textContent,/Next place on your extended list/);
     assert.equal(t.q('[data-mmafc-total]').textContent,'30 official + 4 extended · adds 35.87 points to the fan ranking');
     // Moving a fighter across the line changes what they earn, and the reader is told.
@@ -341,8 +341,8 @@ test('a private list has no line and no Top 30, however long it is',async()=>{
   try{
     await flush();
     assert.deepEqual(t.picks(),ids);assert.equal(t.q('[data-mmafc-picks] [data-mmafc-cut]'),null);
-    assert.equal(t.q('[data-mmafc-picks] .mmafc-row--extended'),null);assert.equal(t.q('[data-mmafc-picks] .mmafc-row--official'),null);
-    assert.equal(t.q('[data-mmafc-total]').textContent,'34 of 100 picked');assert.equal(t.q('[data-mmafc-list-title]').textContent,'Prospects');
+    assert.equal(t.q('[data-mmafc-picks] .mmafc-row--extended'),null);
+    assert.equal(t.q('[data-mmafc-total]').textContent,'34 of 100 picked from the Lightweight ranking');assert.equal(t.q('[data-mmafc-list-title]').textContent,'Prospects');
     assert.ok(t.calls.some(c=>c.url.endsWith('/lists/lightweight-2')));
     assert.match(t.calls.find(c=>c.url.includes('/rankings?')).url,/board=lightweight&per_page=50/,'the field is the official board of the list’s category');
     const tab=t.q('[data-mmafc-private-lists] [data-mmafc-board="lightweight-2"]');assert.equal(tab.getAttribute('aria-pressed'),'true');assert.match(tab.textContent,/Prospects/);
@@ -381,7 +381,7 @@ test('a reader starts as many private lists as they like, each in a category and
     }
     assert.deepEqual([...t.q('[data-mmafc-private-lists]').children].map(b=>b.getAttribute('data-mmafc-board')),['lightweight-1','lightweight-2','male-1']);
     assert.equal(t.win.location.search,'?list=male-1');assert.match(t.calls.filter(c=>c.url.includes('/rankings?')).pop().url,/board=male&per_page=50/,'a private men’s list draws on the men’s board');
-    assert.equal(t.q('[data-mmafc-picks] .mmafc-row__points'),null,'and still earns nothing');
+    assert.equal(t.q('[data-mmafc-picks] .mmafc-row__points'),null,'and still earns nothing');assert.equal(t.q('[data-mmafc-total]').textContent,'Fighters from the men’s ranking','an empty private list still says where its fighters come from');
     open.click();t.q('[data-mmafc-new-name]').value='too many';form.dispatchEvent(new t.win.Event('submit',{bubbles:true,cancelable:true}));await flush();
     assert.equal(form.hidden,false);assert.match(t.q('[data-mmafc-new-status]').textContent,/^You already keep 100 private lists/);
     t.q('[data-mmafc-new-cancel]').click();assert.equal(form.hidden,true);
@@ -442,9 +442,31 @@ test('a private list hands its own name to the image, an official list does not'
     t.win.mmafPoster.render=async opts=>{given.push(opts);return{canvas:{toDataURL:()=>'data:image/png;base64,AAAA',width:1080,height:1350},title:opts.listName||'Men’s Top 2',handle:'nikola',board:opts.board,fileKey:'prospects',count:2,created:opts.now};};
     t.q('[data-mmafc-poster-open]').click();t.q('[data-mmafc-poster-make]').click();await flush();
     assert.equal(given[0].board,'lightweight-1');assert.equal(given[0].listName,'Prospects');assert.deepEqual([...given[0].items].map(f=>f.id),[5,6]);
-    assert.equal(t.q('[data-mmafc-poster-status]').textContent,'Your image is ready.');
+    assert.equal(t.q('[data-mmafc-poster-status]').textContent,'Your poster is ready.');
     t.q('[data-mmafc-board="male"]').click();await flush();
     t.q('[data-mmafc-poster-make]').click();await flush();
     assert.equal(given[1].board,'male');assert.equal(given[1].listName,'','the official list is titled by the poster itself');
   }finally{t.dom.window.close();}
+});
+
+test('the share button says whether there is a picture to make, the panel closes from its own button, and a save offers the picture too',async()=>{
+  const t=setup(routes(list([3,1,7],4),(url,options)=>url.endsWith('/lists/male')&&options.method==='POST'?reply(200,list([1,3,7],5)):null));
+  const none=setup(routes(list([],0)));
+  try{
+    await flush();
+    const open=t.q('[data-mmafc-poster-open]'),hint=t.q('[data-mmafc-poster-open-hint]'),box=t.q('[data-mmafc-poster]');
+    assert.equal(hint.textContent,'Your ranking, ready to post anywhere');assert.ok(!open.classList.contains('is-waiting'));
+    assert.equal(none.q('[data-mmafc-poster-open-hint]').textContent,'Save a list to make your poster');assert.ok(none.q('[data-mmafc-poster-open]').classList.contains('is-waiting'));
+    t.click(1,'up');
+    assert.equal(hint.textContent,'Save your changes first');assert.ok(open.classList.contains('is-waiting'),'unsaved changes show on the button before the panel is opened');
+    open.click();assert.equal(box.hidden,false);
+    t.q('[data-mmafc-poster-close]').click();
+    assert.equal(box.hidden,true);assert.equal(open.getAttribute('aria-expanded'),'false');assert.equal(t.doc.activeElement,open,'closing hands focus back to the button that opened the panel');
+    t.q('[data-mmafc-save]').click();await flush();
+    assert.equal(hint.textContent,'Your ranking, ready to post anywhere');assert.ok(!open.classList.contains('is-waiting'));
+    const again=t.q('[data-mmafc-share-image]');
+    assert.equal(t.q('[data-mmafc-share]').hidden,false);assert.equal(again.hidden,false,'the saved note offers the picture');
+    again.click();
+    assert.equal(box.hidden,false);assert.equal(open.getAttribute('aria-expanded'),'true');assert.equal(t.q('[data-mmafc-poster-make]').disabled,false);
+  }finally{t.dom.window.close();none.dom.window.close();}
 });

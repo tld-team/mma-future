@@ -132,8 +132,7 @@
     return wrap;
   }
   function pickRow(f, index) {
-    var tier = state.scoring ? (extended(index) ? ' mmafc-row--extended' : ' mmafc-row--official') : '';
-    var row = node('li', 'mmafc-row mmafc-row--pick' + (f.eligible ? '' : ' mmafc-row--muted') + tier); row.setAttribute('data-id', f.id);
+    var row = node('li', 'mmafc-row mmafc-row--pick' + (f.eligible ? '' : ' mmafc-row--muted') + (extended(index) ? ' mmafc-row--extended' : '')); row.setAttribute('data-id', f.id);
     row.appendChild(node('span', 'mmafc-row__pos', String(index + 1)));
     row.appendChild(portrait(f));
     row.appendChild(body(f, [f.division, f.record, f.official ? 'Official #' + f.official : '']));
@@ -160,8 +159,8 @@
   function cutRow() {
     var row = node('li', 'mmafc-cut');
     row.setAttribute('data-mmafc-cut', '');
-    row.appendChild(node('span', 'mmafc-cut__title', 'Places ' + (OFFICIAL + 1) + '–' + SIZE + ' · extended list'));
-    row.appendChild(node('span', 'mmafc-cut__text', 'Not counted in the fan ranking'));
+    row.appendChild(node('span', 'mmafc-cut__title', 'Extended list'));
+    row.appendChild(node('span', 'mmafc-cut__text', 'Places ' + (OFFICIAL + 1) + '–' + SIZE + ' don’t count toward the fan ranking'));
     return row;
   }
   function fieldRow(f) {
@@ -181,8 +180,9 @@
     state.picks.forEach(function (f, i) { if (extended(i) && i === OFFICIAL) picksEl.appendChild(cutRow()); picksEl.appendChild(pickRow(f, i)); });
     if (!full()) { if (extended(n) && n === OFFICIAL) picksEl.appendChild(cutRow()); picksEl.appendChild(nextRow(n)); }
     var total = state.picks.reduce(function (sum, f, i) { return sum + (f.eligible ? pointsAt(i) : 0); }, 0);
+    // A private list says which ranking it draws on, in words, where an official list says what it is worth.
+    if (!state.scoring) { var from = source(); totalEl.textContent = n ? n + ' of ' + SIZE + ' picked' + (from ? ' from ' + from : '') : (from ? 'Fighters from ' + from : ''); return; }
     if (!n) { totalEl.textContent = ''; return; }
-    if (!state.scoring) { totalEl.textContent = n + ' of ' + SIZE + ' picked'; return; }
     var count = n > OFFICIAL ? OFFICIAL + ' official + ' + (n - OFFICIAL) + ' extended' : n + ' of ' + OFFICIAL + ' official places';
     totalEl.textContent = state.counts ? count + ' · adds ' + shown(total) + ' points to the fan ranking' : count;
   }
@@ -246,10 +246,16 @@
     if (titleEl && data.title) titleEl.textContent = data.title;
     showOverview(data.lists); showNote(data); showStale(data); showKind();
   }
+  function source() {
+    var category = categoryOf(state.board);
+    if (category === 'male') return 'the men’s ranking';
+    if (category === 'female') return 'the women’s ranking';
+    return state.categoryLabel ? 'the ' + state.categoryLabel + ' ranking' : '';
+  }
   // Official or private: the tag beside the title, the Top 30 rule, and the tools only a private list has.
   function showKind() {
     if (officialTag) officialTag.hidden = !state.scoring;
-    if (privateTag) { privateTag.hidden = state.scoring; privateTag.textContent = 'Private' + (state.categoryLabel ? ' · ' + state.categoryLabel : ''); }
+    if (privateTag) privateTag.hidden = state.scoring;
     if (ruleEl) ruleEl.hidden = !state.scoring;
     if (toolsBox) toolsBox.hidden = state.scoring;
     closeRename();
@@ -259,7 +265,7 @@
     var from = state.scoring && state.counts && data.counts_from ? new Date(data.counts_from) : null;
     if (from && isNaN(from.getTime())) from = null;
     var text = '';
-    if (!state.scoring) text = 'Private lists are yours alone: nobody else sees them, and they don’t count in the fan ranking. You can still save one as an image.';
+    if (!state.scoring) text = ''; // The heading of the private lists already says they are unseen and earn nothing.
     else if (state.reason === 'email') text = 'Confirm your email address to have your lists count toward the fan ranking. Your picks start counting as soon as you do, with no need to save again.';
     else if (state.reason === 'staff') text = 'Staff accounts can keep lists, but only readers’ lists count toward the fan ranking.';
     else if (!state.counts && state.reason !== 'stale') text = 'You can keep lists with this account, but only reader accounts with a confirmed email count toward the fan ranking.';
@@ -333,6 +339,7 @@
         link.textContent = 'Set up profile'; link.href = cfg.profileFormUrl || '/account/profile/';
         copy.hidden = true;
       }
+      var image = part('share-image'); if (image) image.hidden = !posterOpen || posterOpen.hidden;
       status.textContent = ''; shareBox.hidden = false;
     });
   }
@@ -391,8 +398,14 @@
       if (first) first.checked = true;
     }
     var make = posterPart('make'), status = posterPart('status'), reason = '';
-    if (!count) reason = 'Save your list first: the image shows your saved list.';
-    else if (state.dirty) reason = 'Save your changes first: the image shows your saved list.';
+    if (!count) reason = 'Save your list first: the poster shows your saved list.';
+    else if (state.dirty) reason = 'Save your changes first: the poster shows your saved list.';
+    // The button says by itself whether there is something to picture, before anyone opens the panel.
+    if (posterOpen) {
+      var hint = part('poster-open-hint');
+      posterOpen.classList.toggle('is-waiting', !!reason);
+      if (hint) hint.textContent = !count ? 'Save a list to make your poster' : (state.dirty ? 'Save your changes first' : 'Your ranking, ready to post anywhere');
+    }
     make.disabled = !!reason;
     if (reason) status.textContent = reason;
     else if (/^Save your (list|changes) first/.test(status.textContent)) status.textContent = '';
@@ -405,7 +418,7 @@
   function makePoster() {
     var poster = window.mmafPoster, status = posterPart('status'), make = posterPart('make');
     if (!poster || state.dirty) return;
-    make.disabled = true; make.setAttribute('aria-busy', 'true'); status.textContent = 'Creating your image…'; clearPoster();
+    make.disabled = true; make.setAttribute('aria-busy', 'true'); status.textContent = 'Creating your poster…'; clearPoster();
     var board = state.board;
     lib.session().then(function (s) {
       var pc = window.mmafPosterConfig || {};
@@ -414,12 +427,12 @@
       if (board !== state.board) return;
       state.poster = made;
       var preview = posterPart('preview'), img = node('img', 'mmafc-poster__image');
-      img.src = made.canvas.toDataURL('image/png'); img.alt = 'Preview of your ' + made.title + ' image'; img.width = made.canvas.width; img.height = made.canvas.height;
+      img.src = made.canvas.toDataURL('image/png'); img.alt = 'Preview of your ' + made.title + ' poster'; img.width = made.canvas.width; img.height = made.canvas.height;
       preview.textContent = ''; preview.appendChild(img);
       posterPart('png').hidden = false; posterPart('jpg').hidden = false;
       posterPart('share').hidden = !poster.canShare();
-      status.textContent = 'Your image is ready.';
-    }).catch(function () { status.textContent = 'The image couldn’t be created in this browser. Try again, or use another browser.'; })
+      status.textContent = 'Your poster is ready.';
+    }).catch(function () { status.textContent = 'The poster couldn’t be created in this browser. Try again, or use another browser.'; })
       .finally(function () { make.removeAttribute('aria-busy'); renderPoster(); });
   }
   function exportPoster(type) {
@@ -430,13 +443,20 @@
       var key = made.fileKey || made.board, name = poster.fileName(made.handle, key, made.count, made.created, ext);
       if (type === 'share') return poster.share(blob, poster.fileName(made.handle, key, made.count, made.created, 'png'), made.title).then(function () { status.textContent = ''; });
       poster.download(blob, name); status.textContent = 'Downloaded ' + name + '.';
-    }).catch(function (error) { if (!error || error.name !== 'AbortError') status.textContent = 'The image couldn’t be saved. Try again.'; });
+    }).catch(function (error) { if (!error || error.name !== 'AbortError') status.textContent = 'The poster couldn’t be saved. Try again.'; });
+  }
+  function togglePoster(show) {
+    state.posterShown = show; renderPoster();
+    if (!show) return;
+    if (posterBox.scrollIntoView) posterBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    var make = posterPart('make'); if (!make.disabled) make.focus({ preventScroll: true });
   }
   if (posterBox) {
-    if (posterOpen) posterOpen.addEventListener('click', function () {
-      state.posterShown = !state.posterShown; renderPoster();
-      if (state.posterShown) { if (posterBox.scrollIntoView) posterBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); var make = posterPart('make'); if (!make.disabled) make.focus(); }
-    });
+    if (posterOpen) posterOpen.addEventListener('click', function () { togglePoster(!state.posterShown); });
+    var posterClose = posterPart('close'), shareImage = part('share-image');
+    if (posterClose) posterClose.addEventListener('click', function () { togglePoster(false); if (posterOpen) posterOpen.focus(); });
+    // Just saved is when a reader most wants the picture, so the saved note offers it too.
+    if (shareImage) shareImage.addEventListener('click', function () { togglePoster(true); });
     posterPart('make').addEventListener('click', makePoster);
     posterPart('png').addEventListener('click', function () { exportPoster('image/png'); });
     posterPart('jpg').addEventListener('click', function () { exportPoster('image/jpeg'); });

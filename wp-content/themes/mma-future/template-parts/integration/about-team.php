@@ -13,9 +13,9 @@
 <h3 class="about-team-section__block-title text-sm font-semibold uppercase tracking-wider !text-slate-500 text-center">
                 Core team
             </h3>
-<div class="about-team-section__grid mt-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5"><?php foreach ( (array) mmaf_site_field( 'team_members' ) as $row ) : ?><div class="about-team-section__card group !rounded-2xl !border !border-slate-200/70 !bg-white p-6 hover:!border-slate-300 hover:-translate-y-1 hover:!shadow-lg hover:!shadow-slate-200/50 transition-all duration-300 ease-out">
+<div class="about-team-section__grid mt-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5"><?php foreach ( (array) mmaf_site_field( 'team_members' ) as $row ) : ?><div class="about-team-section__card group !rounded-2xl !border !border-slate-200/70 !bg-white p-6 hover:!border-slate-300 transition-all duration-300 ease-out">
 <div class="flex items-start gap-4">
-<div class="about-team-section__avatar w-12 h-12 flex-shrink-0 !rounded-xl !bg-slate-100 flex items-center justify-center group-hover:!bg-[rgba(0,71,168,0.08)] group-hover:scale-110 transition-all duration-300"><?php echo mmaf_site_image( $row['member_photo'] ?? null, 'thumbnail', array( 'class' => 'w-full h-full rounded-xl object-cover' ) ); ?></div>
+<div class="about-team-section__avatar w-12 h-12 flex-shrink-0 !rounded-xl !bg-slate-100 flex items-center justify-center group-hover:!bg-[rgba(0,71,168,0.08)] transition-all duration-300"><?php echo mmaf_site_image( $row['member_photo'] ?? null, 'thumbnail', array( 'class' => 'w-full h-full rounded-xl object-cover' ) ); ?></div>
 <div class="min-w-0">
 <p class="about-team-section__name text-base font-bold !text-slate-900 truncate"><?php echo esc_html( $row['member_name'] ); ?></p>
 <span class="about-team-section__pill mt-1.5 inline-flex items-center rounded-full !bg-[rgba(0,71,168,0.10)] px-3 py-1 text-xs font-semibold !text-[#0047A8]"><?php echo esc_html( $row['member_role'] ); ?></span>

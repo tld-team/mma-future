@@ -256,8 +256,9 @@
   body.blog main [aria-label="Category filter"] + .pointer-events-none { background:linear-gradient(to left,var(--mmaf-canvas),transparent)!important; }
 
   .about-hero__subtitle { color:var(--mmaf-secondary)!important; }
-  .about-hero__chip, .about-hero .about-hero__btn { background:var(--mmaf-surface)!important; border-color:var(--mmaf-field-border)!important; color:var(--mmaf-link)!important; }
-  .about-hero__chip:hover, .about-hero .about-hero__btn:hover { background:var(--mmaf-hover)!important; }
+  .about-hero .about-hero__btn { background:var(--mmaf-surface)!important; border-color:var(--mmaf-field-border)!important; color:var(--mmaf-link)!important; }
+  .about-hero .about-hero__btn:hover { background:var(--mmaf-hover)!important; }
+  .about-hero__chip { color:var(--mmaf-muted)!important; }
   .highlights-section article .w-12.h-12 { background-color:var(--mmaf-raised)!important; color:var(--mmaf-link)!important; }
   .highlights-section article .w-12.h-12 svg { color:var(--mmaf-link)!important; }
   /* Uploaded monochrome icons retain their source; a small light tile keeps them legible. */

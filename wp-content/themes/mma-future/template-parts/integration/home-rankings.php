@@ -39,7 +39,7 @@ $top_five = array_map( static function( $r ) {
                         : 'text-[#DC2626]';
                     $sign = $mover['change'] > 0 ? '+' : '';
                     ?>
-                    <article class="bg-white rounded-xl ring-1 ring-black/10 shadow-sm p-5 transition-all duration-200 ease-out hover:shadow-md hover:-translate-y-0.5">
+                    <article class="bg-white rounded-xl ring-1 ring-black/10 shadow-sm p-5 transition-all duration-200 ease-out hover:shadow-md">
                         <a href="<?php echo esc_url($mover['url']); ?>" 
                            class="block no-underline group visited:text-slate-700">
                             <div class="flex items-start gap-4">
@@ -63,9 +63,6 @@ $top_five = array_map( static function( $r ) {
                                     <h3 class="text-base md:text-lg font-semibold text-slate-900 mb-1.5 truncate group-hover:text-[var(--brand)] transition-colors duration-200">
                                         <?php echo esc_html($mover['name']); ?>
                                     </h3>
-                                    
-                                    <!-- Weekly change label -->
-                                    <span class="block text-[10px] uppercase tracking-wider text-slate-500 mb-1">Rank change</span>
                                     
                                     <!-- Delta as plain text -->
                                     <span class="text-sm font-medium <?php echo esc_attr($delta_text_classes); ?>">

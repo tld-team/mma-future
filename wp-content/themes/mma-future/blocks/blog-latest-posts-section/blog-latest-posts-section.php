@@ -49,7 +49,7 @@ $blog_url     = $blog_page_id ? get_permalink( $blog_page_id ) : home_url( '/blo
 					<div class="blog-latest-posts-section__thumb relative aspect-video bg-slate-100 overflow-hidden">
 						<?php if ( has_post_thumbnail() ) : ?>
 							<?php echo get_the_post_thumbnail( get_the_ID(), 'medium_large', array(
-								'class'   => 'blog-latest-posts-section__thumb-img w-full h-full object-cover transition-transform duration-300 group-hover:scale-105',
+								'class'   => 'blog-latest-posts-section__thumb-img w-full h-full object-cover transition-transform duration-300',
 								'loading' => 'lazy',
 							) ); ?>
 						<?php else : ?>

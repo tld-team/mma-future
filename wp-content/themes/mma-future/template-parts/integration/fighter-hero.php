@@ -12,11 +12,10 @@
 <!-- Left Column: Fighter Portrait -->
 <div class="flex justify-center lg:justify-start lg:w-56 xl:w-72 2xl:w-80">
 <div class="group relative w-full max-w-xs lg:max-w-none aspect-square cursor-pointer">
-<!-- Multi-layer border frame -->
-<div class="absolute inset-0 rounded-2xl bg-gradient-to-br from-primary-500/30 to-accent/30 group-hover:from-primary-400/50 group-hover:to-accent/50 p-1 transition-all duration-500 group-hover:shadow-lg group-hover:shadow-primary-500/30">
-<div class="w-full h-full rounded-2xl bg-gradient-to-br from-secondary-900/90 to-secondary-800/90 p-2">
-<div class="w-full h-full rounded-xl overflow-hidden shadow-fighter group-hover:shadow-xl transition-shadow duration-500">
-<?php mmaf_fighter_image( $c, 'w-full h-full object-cover transition-all duration-500 group-hover:scale-110 group-hover:brightness-110' ); ?>
+<div class="absolute inset-0 rounded-2xl border border-white/20 p-1">
+<div class="w-full h-full">
+<div class="w-full h-full rounded-xl overflow-hidden">
+<?php mmaf_fighter_image( $c, 'w-full h-full object-cover' ); ?>
 </div>
 </div>
 </div>
@@ -125,7 +124,6 @@
 <div class="mf-hero-bubble__card rounded-2xl p-5 lg:p-6 space-y-3 lg:space-y-4">
 <!-- Header -->
 <div class="mf-hero-bubble__header space-y-3">
-<span class="mf-hero-bubble__badge">MMA Future</span>
 <h3 class="mf-hero-bubble__title"><?php echo esc_html( 'How is the MMA Future Score calculated?' ); ?></h3>
 </div>
 <!-- Description -->
