@@ -103,3 +103,10 @@
  .mmaf-rankings-admin .mmaf-panel-heading { flex-wrap: wrap; }
  .mmaf-rankings-admin .mmaf-run-id span { display: block; margin: 4px 0 0; }
 }
+.mmaf-rankings-admin .mmaf-activate-panel { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin: 0 0 20px; padding: 16px 20px; background: #fff; border: 1px solid var(--mmaf-border); border-radius: 5px; scroll-margin-top: 50px; }
+.mmaf-rankings-admin .mmaf-activate-panel.has-pending { border-color: #2271b1; }
+.mmaf-rankings-admin .mmaf-activate-panel h2 { margin: 0 0 6px; font-size: 16px; }
+.mmaf-rankings-admin .mmaf-activate-panel p { margin: 4px 0 0; }
+.mmaf-rankings-admin .mmaf-activate-action { flex-shrink: 0; }
+.mmaf-rankings-admin .mmaf-activate-action .button-hero { margin: 0; }
+@media (max-width: 782px) { .mmaf-rankings-admin .mmaf-activate-panel { flex-direction: column; align-items: flex-start; } }

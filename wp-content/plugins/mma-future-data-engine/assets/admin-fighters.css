@@ -42,7 +42,27 @@
 .mmaf-fighters-admin .mmaf-bulk-toolbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
 .mmaf-fighters-admin .mmaf-bulk-toolbar .mmaf-filter-field { max-width: 380px; flex: 1 1 280px; }
 .mmaf-fighters-admin .mmaf-bulk-toolbar .button { min-height: 36px; margin: 0; }
-.mmaf-fighters-admin #mmaf-selected-count { align-self: center; margin-top: 20px; color: var(--mmaf-muted); }
+.mmaf-fighters-admin #mmaf-selected-count { color: var(--mmaf-muted); }
+.mmaf-fighters-admin .mmaf-bulk-toolbar { justify-content: space-between; align-items: flex-start; gap: 12px 24px; }
+.mmaf-fighters-admin .mmaf-bulk-other { flex: 0 1 auto; padding-top: 8px; }
+.mmaf-fighters-admin .mmaf-bulk-other[open] { flex-basis: 100%; padding-bottom: 12px; border-bottom: 1px solid var(--mmaf-border); }
+.mmaf-fighters-admin .mmaf-bulk-other > summary { color: #135e96; }
+.mmaf-fighters-admin .mmaf-bulk-other > summary span { margin-left: 4px; color: var(--mmaf-muted); font-size: 12px; }
+.mmaf-fighters-admin .mmaf-bulk-other-body { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-top: 12px; }
+.mmaf-fighters-admin .mmaf-bulk-other-body .mmaf-filter-field { max-width: 380px; flex: 1 1 280px; }
+.mmaf-fighters-admin .mmaf-tracking-fields { flex: 1 1 100%; order: 2; }
+.mmaf-fighters-admin .mmaf-tracking-fields[hidden] { display: none; }
+.mmaf-fighters-admin .mmaf-tracking-fields p { margin: 0 0 6px; }
+.mmaf-fighters-admin .mmaf-bulk-primary { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 14px; margin-left: auto; }
+.mmaf-fighters-admin .mmaf-bulk-primary .button-primary { min-height: 36px; padding: 0 16px; font-size: 14px; }
+.mmaf-fighters-admin .mmaf-bulk-primary-hint { flex-basis: 100%; margin: 0; text-align: right; color: var(--mmaf-muted); font-size: 12px; }
+.mmaf-fighters-admin .mmaf-quick-views { align-items: center; }
+.mmaf-fighters-admin .mmaf-more-views > summary { padding: 7px 12px; color: #135e96; }
+.mmaf-fighters-admin .mmaf-more-views[open] { flex-basis: 100%; }
+.mmaf-fighters-admin .mmaf-more-views-list { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 0 0; }
+.mmaf-fighters-admin .mmaf-approval .mmaf-operation-group { margin: 0 0 14px; }
+.mmaf-fighters-admin .mmaf-approval .mmaf-operation-group h3 { margin: 12px 0 6px; font-size: 13px; }
+.mmaf-fighters-admin .mmaf-approval .mmaf-operation-group .description { margin: 0 0 8px; }
 .mmaf-fighters-admin .mmaf-selection-options { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 12px 24px; margin-top: 14px; }
 .mmaf-fighters-admin .mmaf-filtered-selection { display: block; }
 .mmaf-fighters-admin .mmaf-bulk-help { max-width: 470px; }
@@ -91,7 +111,9 @@
  .mmaf-fighters-admin .mmaf-filter-field select, .mmaf-fighters-admin .mmaf-filter-field input { min-height: 40px; }
  .mmaf-fighters-admin .mmaf-bulk-toolbar { align-items: flex-start; flex-direction: column; }
  .mmaf-fighters-admin .mmaf-bulk-toolbar .mmaf-filter-field { flex: auto; width: 100%; max-width: none; }
- .mmaf-fighters-admin #mmaf-selected-count { margin: 0; align-self: flex-start; }
+ .mmaf-fighters-admin #mmaf-selected-count { margin: 0; }
+ .mmaf-fighters-admin .mmaf-bulk-primary { margin-left: 0; justify-content: flex-start; }
+ .mmaf-fighters-admin .mmaf-bulk-primary-hint { text-align: left; }
  .mmaf-fighters-admin .mmaf-pagination { align-items: flex-start; flex-direction: column; gap: 8px; }
  .mmaf-fighters-admin .mmaf-display-options { flex-wrap: wrap; }
  .mmaf-fighters-admin .mmaf-table-scroll { max-width: 100%; }

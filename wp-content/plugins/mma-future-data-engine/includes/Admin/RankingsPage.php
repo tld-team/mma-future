@@ -53,11 +53,17 @@ final class RankingsPage {
         foreach (array_merge([$latest, $active, $selected], $recent) as $run) { if ($run) { $choices[(int) $run['id']] = $run; } }
         krsort($choices);
         $diagnostics_requested = ($_GET['mmaf_diagnostics'] ?? '') === '1';
+        $snapshot_counts = [];
+        foreach ($recent as $run) { $snapshot_counts[(int) $run['id']] = $rankings->snapshot_count_for_run((int) $run['id']); }
+        $pending = RankingFlow::pending_draft($recent, $active_id, static fn(int $id): int => $snapshot_counts[$id] ?? 0);
+        $running = $pending ? null : RankingFlow::running_draft($recent, $active_id);
         ?>
         <div class="wrap mmaf-rankings-admin">
             <h1 class="wp-heading-inline">Rankings</h1>
             <hr class="wp-header-end">
             <?php if ($notice): ?><div class="notice inline <?php echo $notice['type'] === 'error' ? 'notice-error' : 'notice-success'; ?>"><p><?php echo esc_html($notice['message']); ?></p></div><?php endif; ?>
+            <?php RankingFlow::render('rankings', ['recent' => $recent, 'active_id' => $active_id, 'snapshot_counts' => $snapshot_counts]); ?>
+            <?php self::render_activation_panel($pending, $running, $active_id, $snapshot_counts, $per_page); ?>
             <p class="mmaf-page-intro">Pregledaj sačuvane obračune i kategorije pre ručne aktivacije. <a href="<?php echo esc_url(admin_url('admin.php?page=mmaf-operations')); ?>">Operations and results</a></p>
             <nav class="mmaf-section-nav" aria-label="Rankings sections"><a href="#mmaf-ranking-preview">Ranked fighters</a><a href="#mmaf-ranking-history">Calculation history</a><a href="#mmaf-ranking-diagnostics">Diagnostics</a></nav>
             <section class="mmaf-run-overview" aria-label="Ranking overview">
@@ -65,7 +71,7 @@ final class RankingsPage {
                 <?php self::render_run_card('Latest calculation', $latest, (int) $latest_rows, count($latest_boards), $active_id); ?>
             </section>
             <div class="mmaf-calculation-toolbar">
-                <p>Calculate pravi novi neaktivan draft u pozadini. Sam pregled ili izbor liste ne menja javno rangiranje.</p>
+                <p>Novi obračun se pravi u pozadini i <strong>ne menja javni ranking</strong>. Kad bude gotov, aktiviraj ga u polju na vrhu stranice. Obično nije potreban: potvrđena operacija sama pravi obračun.</p>
                 <form method="post"><?php wp_nonce_field('mmaf_calculate_ranking_draft', 'mmaf_rankings_nonce'); ?><input type="hidden" name="mmaf_action" value="calculate_draft"><button class="button" type="submit">Calculate Ranking Draft</button></form>
             </div>
             <section class="mmaf-ranking-panel" id="mmaf-ranking-preview" aria-labelledby="mmaf-preview-title">
@@ -102,11 +108,11 @@ final class RankingsPage {
                 <div class="mmaf-panel-content"><p>Preview samo otvara sačuvane rezultate. Activate zamenjuje javnu listu i zahteva postojeću ručnu potvrdu.</p>
                 <?php if ($recent): ?>
                     <div class="mmaf-table-scroll" role="region" aria-label="Recent ranking calculations" tabindex="0"><table class="widefat striped mmaf-history-table"><thead><tr><th scope="col">Run / status</th><th scope="col">Formula</th><th scope="col">Reference date</th><th scope="col">Calculated</th><th scope="col">Snapshot rows</th><th scope="col">Actions</th></tr></thead><tbody>
-                    <?php foreach ($recent as $run): $id = (int) $run['id']; $count = $rankings->snapshot_count_for_run($id); $can_activate = $run['status'] === 'completed' && $count > 0; ?>
+                    <?php foreach ($recent as $run): $id = (int) $run['id']; $count = $snapshot_counts[$id] ?? 0; $can_activate = $run['status'] === 'completed' && $count > 0; ?>
                         <tr><td><strong>#<?php echo esc_html($id); ?></strong> <span class="mmaf-status <?php echo $id === $active_id ? 'mmaf-status-live' : ''; ?>"><?php echo $id === $active_id ? 'Live' : esc_html(ucfirst($run['status'])); ?></span></td><td><?php echo esc_html($run['formula_version']); ?></td><td><?php echo esc_html($run['reference_date']); ?></td><td><?php echo esc_html(self::display_time($run['calculated_at'])); ?></td><td><?php echo esc_html(number_format_i18n($count)); ?></td><td><a class="button button-small" href="<?php echo esc_url(self::preview_url($id, 'overall', $per_page)); ?>">Preview #<?php echo esc_html($id); ?></a>
                             <?php if ($id === $active_id): ?><span class="mmaf-muted mmaf-line">Currently live</span><?php elseif ($can_activate): ?>
                                 <details class="mmaf-activation"><summary>Activate #<?php echo esc_html($id); ?></summary><p>Zamenjuje aktivnu javnu listu ovim snapshot-om. Pre toga pregledaj rezultate i upozorenja. Dostupnost akcije nije potvrda kvaliteta izvora.</p>
-                                    <form method="post" onsubmit="return window.confirm('<?php echo esc_js('Activate ranking run #' . $id . ' and replace live current rankings?'); ?>');"><?php wp_nonce_field('mmaf_activate_ranking_' . $id, 'mmaf_rankings_activation_nonce'); ?><input type="hidden" name="mmaf_action" value="activate_run"><input type="hidden" name="ranking_run_id" value="<?php echo esc_attr($id); ?>"><button type="submit" class="button">Activate ranking #<?php echo esc_html($id); ?></button></form>
+                                    <form id="mmaf-activate-run-<?php echo esc_attr($id); ?>" method="post" onsubmit="return window.confirm('<?php echo esc_js('Activate ranking run #' . $id . ' and replace live current rankings?'); ?>');"><?php wp_nonce_field('mmaf_activate_ranking_' . $id, 'mmaf_rankings_activation_nonce'); ?><input type="hidden" name="mmaf_action" value="activate_run"><input type="hidden" name="ranking_run_id" value="<?php echo esc_attr($id); ?>"><button type="submit" class="button">Activate ranking #<?php echo esc_html($id); ?></button></form>
                                 </details>
                             <?php else: ?><span class="mmaf-muted mmaf-line">Activation unavailable</span><?php endif; ?>
                         </td></tr>
@@ -136,6 +142,29 @@ final class RankingsPage {
                 <?php else: ?><p>Choose an available calculation to inspect diagnostics.</p><?php endif; ?>
             </section>
         </div>
+        <?php
+    }
+
+    /** The one action that changes the public ranking, surfaced at the top. The button submits the history form below (same nonce, fields and confirmation). */
+    private static function render_activation_panel(?array $pending, ?array $running, int $active_id, array $snapshot_counts, int $per_page): void {
+        $pending_id = (int) ($pending['id'] ?? 0);
+        ?>
+        <section class="mmaf-activate-panel<?php echo $pending_id ? ' has-pending' : ''; ?>" id="mmaf-activate-panel" aria-labelledby="mmaf-activate-title">
+            <?php if ($pending_id): ?>
+                <div class="mmaf-activate-text">
+                    <h2 id="mmaf-activate-title">Obračun #<?php echo esc_html($pending_id); ?> čeka aktivaciju</h2>
+                    <p><?php echo $active_id ? 'Javni ranking je i dalje #' . esc_html($active_id) . '. ' : 'Javni ranking još nije aktiviran. '; ?><strong>Aktivacija je jedini korak koji menja javni ranking.</strong></p>
+                    <p class="mmaf-muted"><?php echo esc_html($pending['formula_version'] . ' · ' . number_format_i18n((int) ($snapshot_counts[$pending_id] ?? 0)) . ' redova · izračunat ' . self::display_time($pending['calculated_at'])); ?> · <a href="<?php echo esc_url(self::preview_url($pending_id, 'overall', $per_page)); ?>">Pregledaj rezultate pre aktivacije</a></p>
+                    <p class="mmaf-muted">Ako aktivacija odbije obračun (na primer jer u njemu ima pauziranog borca), napravi novi obračun dugmetom ispod pa aktiviraj njega.</p>
+                </div>
+                <div class="mmaf-activate-action"><button type="submit" form="mmaf-activate-run-<?php echo esc_attr($pending_id); ?>" class="button button-primary button-hero">Aktiviraj ranking #<?php echo esc_html($pending_id); ?></button></div>
+            <?php else: ?>
+                <div class="mmaf-activate-text">
+                    <h2 id="mmaf-activate-title"><?php echo $active_id ? 'Javni ranking #' . esc_html($active_id) . ' je ažuran' : 'Javni ranking još nije aktiviran'; ?></h2>
+                    <p class="mmaf-muted"><?php echo $running ? 'Obračun #' . esc_html((int) $running['id']) . ' se još računa. Kad bude gotov, ovde se pojavljuje dugme za aktivaciju.' : 'Nema novog obračuna za aktivaciju. Novi obračun nastaje kad potvrdiš operaciju odobravanja boraca.'; ?></p>
+                </div>
+            <?php endif; ?>
+        </section>
         <?php
     }
 

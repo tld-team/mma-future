@@ -32,6 +32,12 @@ try{
     admin_assert(!isset($removeArgs['fighter_status'],$removeArgs['paged']) && $removeArgs['s']==='Admin identity fixture A' && $removeArgs['import_job']==='987654321' && $removeArgs['per_page']==='25','removing one filter preserves the other filters and page size while resetting pagination');
     $clear=$xpath->query('//a[@class="mmaf-clear-filters"]')->item(0);parse_str(parse_url(html_entity_decode($clear->getAttribute('href')),PHP_URL_QUERY),$clearArgs);
     admin_assert($clearArgs===['page'=>'mmaf-fighters','per_page'=>'25'] && $xpath->query('//input[@name="mmaf_fighter_bulk_nonce"]')->length===1,'clear filters preserves page size and the native bulk form retains its security token');
+    $form='//form[@class="mmaf-bulk-form"]';$approve=$xpath->query($form.'//button[@name="bulk_action" and @value="approve_and_prepare"]');
+    admin_assert($approve->length===1 && str_contains($approve->item(0)->getAttribute('class'),'button-primary') && $xpath->query($form.'//button[@name="bulk_action" and @value="approve_and_prepare"]/following::select[@name="bulk_action"]')->length===0,'the primary approve button posts after the action select, so its value always wins');
+    $submits=$xpath->query($form.'//button[@type="submit"]');
+    admin_assert($submits->length===2 && !$submits->item(0)->hasAttribute('name') && $xpath->query($form.'//select[@name="bulk_action"]/descendant::option[@value!=""]')->length===12,'Enter submits the unnamed apply button and every existing action stays in the select');
+    admin_assert($xpath->query($form.'//input[@name="tracking_reason" and not(@disabled) and not(@required)]')->length===1 && $xpath->query($form.'//input[@name="tracking_evidence_url" and not(@disabled) and not(@required)]')->length===1,'tracking inputs are only hidden by script, never disabled or required');
+    admin_assert($xpath->query('//nav[@class="mmaf-quick-views"]/a[contains(@href,"review_scope=awaiting_approval")]')->length===1 && $xpath->query('//nav[@class="mmaf-quick-views"]/details[contains(@class,"mmaf-more-views")]//a[contains(@href,"tracking_mode=paused")]')->length===1,'main quick views stay visible and the rest keep their links under a disclosure');
     Repository::check($wpdb->replace($o['readiness'],['fighter_id'=>$a,'preparation_state'=>'review','reason_code'=>'identity_conflict','input_hash'=>str_repeat('0',64),'data_revision'=>'fixture','rules_version'=>Readiness::rules(),'checked_at'=>gmdate('Y-m-d H:i:s'),'expires_at'=>gmdate('Y-m-d H:i:s',time()+3600),'dirty'=>0,'projection_json'=>wp_json_encode(['approval_blocker_codes'=>[],'approval_blocker_summary'=>'Ready'])]));
     $_GET=['s'=>'Admin identity fixture A'];try{ob_start();$render->invoke(null);$readyHtml=ob_get_clean();}finally{$_GET=$savedGet;}
     admin_assert(!str_contains($readyHtml,'<summary>Ranking checks</summary>') && str_contains($readyHtml,'Identity conflict'),'the Ready summary is not presented as a ranking blocker while actual identity conflicts stay visible');
@@ -39,6 +45,16 @@ try{
     admin_assert($job['status']==='ready' && (int)$job['summary']['review']===1 && (int)$job['summary']['ranking_blocked']===1,'preview keeps source readiness separate from current ranking blockers');
     ob_start();MMAF\DataEngine\Admin\OperationsPage::progress($job,Jobs::items((int)$job['id']));$progress=ob_get_clean();
     admin_assert(str_contains($progress,'Current ranking checks: 0 pass; 1 have blockers') && str_contains($progress,'Current ranking blockers:') && str_contains($progress,'Review frozen selection'),'admin preview explains blockers without opening raw processing JSON');
+    $progressDoc=new DOMDocument();@$progressDoc->loadHTML($progress);$progressPath=new DOMXPath($progressDoc);
+    admin_assert($progressPath->query('//button[contains(@class,"button-primary")]')->length===1 && $progressPath->query('//form[input[@name="command" and @value="start"] and input[@name="manifest_hash" and @value="'.$job['manifest_hash'].'"]]//button[contains(@class,"button-primary")]')->length===1,'confirming the manifest is the single primary action and keeps its manifest hash');
+    global $menu,$submenu,$_registered_pages,$admin_page_hooks;require_once ABSPATH.'wp-admin/includes/plugin.php';
+    $savedMenu=[$menu,$submenu,$_registered_pages,$admin_page_hooks];$menu=[];$submenu=[];
+    try{
+        MMAF\DataEngine\Admin\AdminMenu::register();MMAF\DataEngine\Services\RegularImport\AdminPage::menu();
+        $slugs=array_column($submenu['mmaf'],2);
+        admin_assert(array_slice($slugs,0,6)===['mmaf','mmaf-fighters','mmaf-operations','mmaf-rankings','mmaf-regular-import','mmaf-review'] && $submenu['mmaf'][0][0]==='Pregled' && end($slugs)==='mmaf-health' && !in_array('mmaf-import',$slugs,true),'the menu leads with the ranking path and keeps every page reachable');
+        admin_assert(isset($_registered_pages['toplevel_page_mmaf'],$_registered_pages['mma-future_page_mmaf-health'],$_registered_pages['mma-future_page_mmaf-calendar'],$_registered_pages['mma-future_page_mmaf-import']),'existing page hooks, including alert links to Health, stay registered');
+    }finally{[$menu,$submenu,$_registered_pages,$admin_page_hooks]=$savedMenu;}
     admin_assert(($job['summary']['requested_total']??0)===2 && ($job['summary']['excluded'][0]['reason']??'')==='fighter_not_found','explicit missing IDs remain visible with their exclusion reason');
     do_action('rest_api_init');$count=(int)$wpdb->get_var("SELECT COUNT(*) FROM {$o['jobs']}");
     $subscriber=wp_insert_user(['user_login'=>'admin-contracts-'.wp_generate_uuid4(),'user_pass'=>'local-fixture-only','role'=>'subscriber']);

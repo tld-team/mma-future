@@ -52,6 +52,9 @@ try {
     }
     bulk_check(!(int)$fighters->find($ids[2])['is_public'] && !(int)$fighters->find($ids[3])['is_public'] && !(int)$fighters->find($opponent['fighter_id'])['is_public'],'blocked candidates and linked opponents retain their private status');
     bulk_check(Processor::pending()===$pending && (int)$wpdb->get_var("SELECT COUNT(*) FROM {$tables['ranking_runs']}")===$runsBefore+1 && !empty($operation['summary']['ranking_run_id']) && (new RankingRunRepository())->get_active_ranking_run_id()===$active,'one finished scope creates one inactive draft and leaves the active ranking unchanged');
+    ob_start();MMAF\DataEngine\Admin\OperationsPage::progress($operation,MMAF\DataEngine\Services\Operations\Jobs::items((int)$operation['id']));$finished=ob_get_clean();
+    $draftRun=(int)$operation['summary']['ranking_run_id'];$liveRun=(int)((new RankingRunRepository())->active()['id']??0);
+    bulk_check($liveRun>=$draftRun ? !str_contains($finished,'Sledeći korak: aktiviraj ranking') : (str_contains($finished,'Sledeći korak: aktiviraj ranking') && str_contains($finished,'mmaf_run='.$draftRun)),'a finished operation points to activating its own calculation, and only while it is newer than the live ranking');
     $repeat=$service->process_bulk_action('approve_and_prepare',$ids,1);fixture_confirm_job($repeat['operation_id']);fixture_drive_job($repeat['operation_id']);$counts=Jobs::items($repeat['operation_id'])['counts'];
     bulk_check(($counts['noop']??0)===2 && ($counts['review']??0)===2 && (int)$wpdb->get_var("SELECT COUNT(*) FROM {$tables['ranking_runs']}")===$runsBefore+1,'repeated mixed approval is a no-op for prepared candidates and creates no additional draft');
     $fighters->update($ids[2],['date_of_birth'=>'2000-01-01']);

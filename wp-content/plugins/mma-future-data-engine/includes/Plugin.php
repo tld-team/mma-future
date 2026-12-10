@@ -77,6 +77,7 @@ final class Plugin {
 			add_action( 'admin_post_mmaf_coverage_gaps_export', array( \MMAF\DataEngine\Admin\SystemCheckPage::class, 'handle_coverage_export' ) );
 			add_action( 'admin_enqueue_scripts', array( \MMAF\DataEngine\Admin\FightersPage::class, 'enqueue_assets' ) );
 			add_action( 'admin_enqueue_scripts', array( \MMAF\DataEngine\Admin\RankingsPage::class, 'enqueue_assets' ) );
+			add_action( 'admin_enqueue_scripts', array( \MMAF\DataEngine\Admin\RankingFlow::class, 'enqueue_assets' ) );
 		}
 
 		if ( defined( 'WP_CLI' ) && WP_CLI ) {
