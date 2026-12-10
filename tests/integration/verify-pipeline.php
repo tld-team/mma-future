@@ -211,6 +211,14 @@ try {
  $wpdb->query($wpdb->prepare("DELETE FROM {$t['bout_participants']} WHERE fighter_id=%d AND participant_role LIKE 'loss_fixture_%%'",$candidate['fighter_id']));
  (new FighterRepository())->update($candidate['fighter_id'],['tracking_mode'=>'paused']);
  check(!in_array($candidate['fighter_id'],array_column($stale->items(),'fighter_id'),true),'a fighter the rules paused is not refreshed');
+ // A paused fighter with new evidence is prepared so the return can be judged; one with nothing new is not.
+ $pausedTarget=ProfileStore::career_profile($store->for_fighter($candidate['fighter_id'])['profile'],$candidate['fighter_id']);
+ $wpdb->update($t['fighters'],['tracking_last_checked_at'=>'2999-01-01 00:00:00','tracking_last_checked_bout_id'=>2000000000],['id'=>$candidate['fighter_id']]);
+ try{(new CareerHistory())->verify_target($pausedTarget);throw new RuntimeException('Paused target accepted');}catch(\MMAF\DataEngine\Services\RegularImport\ImportException $e){check($e->reason==='identity','a paused fighter with nothing new stays outside the career scope');}
+ $wpdb->update($t['fighters'],['tracking_last_checked_at'=>'2000-01-01 00:00:00','tracking_last_checked_bout_id'=>0],['id'=>$candidate['fighter_id']]);
+ check((int)(new CareerHistory())->verify_target($pausedTarget)['id']===$candidate['fighter_id'],'a paused fighter due for a recheck is accepted as a career target');
+ $recheck=(new Processor())->prepare($candidate['fighter_id'],1,0);
+ check(!empty($recheck['excluded']) || isset($recheck['coverage']),'preparing a paused fighter due for a recheck does not stop on its scope');
  echo 'METRICS '.wp_json_encode(['stats_parity'=>true,'ranking_parity'=>true,'counts'=>['fighters'=>$new['fighters_total'],'bouts'=>$new['countable_bouts']],'legacy_stats'=>['seconds'=>$old_time,'peak_bytes'=>$old_peak],'batched_stats'=>['seconds'=>$new_time,'peak_bytes'=>$new_peak],'network_requests'=>0,'active_rankings_unchanged'=>true])."\n";
 } finally {Transaction::rollback();WriteGuard::$worker=false;wp_cache_flush();}
 check(!$store->for_fighter($fixture[1]['id']),'fixture snapshots and jobs roll back with canonical data');
