@@ -95,20 +95,20 @@ Vreme skidanja ostaje isto. Sajt prihvata isto vreme sa drugačijim sadržajem s
 
 ### Pravila pre ručnog rada
 
-Pre nego što se od admina traži DoB ili odluka, proveravaju se sva pravila koja mogu da isključe borca.
+Pre nego što se od admina traži DoB, proveravaju se sva pravila koja mogu da isključe borca.
 
 - **Rekord još nije potvrđen.** Proveravaju se porazi i više od 30 borbi po rekordu koji je Tapology naveo. Takvo isključenje je privremeno (pauza).
 - **Poslednja borba nije potvrđena.** Neaktivnost se računa po najnovijoj borbi poznatoj sajtu ili sačuvanom profilu.
 - **Fali samo DoB.** U ovom pregledu na Fighters listi su samo borci kojima bi DoB otvorio put do liste. Poređani su po poenima.
-- **Drugi sportovi.** Pregled na Fighters listi ili strana borca nudi „Zadrži" ili „Ukloni". Odluka se pamti: zadržan se više ne pita, a uklonjen se više ne skida i ne vraća u pregled. Dok čeka odluku, borac nije na listi. Borac koga isključuje neko drugo pravilo nikad ne dolazi do admina.
+- **Drugi sportovi se ne gledaju.** Mečevi u boksu, kickboxingu, muay thaiju i drugim sportovima ne traže odluku admina i ne koče borca; računa se samo profesionalni MMA rekord. Stari pregled se jednom sam zatvara posle deploy-a (v2.28.0): ko je čekao odluku nastavlja normalno, a ko je uklonjen samo zbog drugih sportova vraća se u praćenje, osim ako ga isključuje neko drugo pravilo.
 
 Primena na postojeće borce, svaki put prvo izveštaj pa potvrda:
 
 ```bash
 wp mmaf fighter ranking_disposition --all          # izveštaj za sve borce, ništa ne menja
 wp mmaf fighter ranking_disposition --apply --all
-wp mmaf fighter other-sports-scan                  # izveštaj
-wp mmaf fighter other-sports-scan --apply
+wp mmaf fighter other-sports-release               # šta je ostalo od starog pregleda drugih sportova
+wp mmaf fighter other-sports-release --apply       # završi odmah (inače ga radnik završi sam)
 ```
 
 Poseban scraper red `build-ranking-refresh-queue` (osvežavanje na 20–30 dana) od v2.1 nije potreban.

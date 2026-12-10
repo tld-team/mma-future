@@ -188,12 +188,15 @@ Every rule that can exclude a fighter is checked before anybody is asked for dat
 
 ### Bouts in other sports
 
-The client decides about fighters with completed bouts in boxing, kickboxing, muay thai, grappling, wrestling, bare knuckle and other non-MMA sports (amateur and modified-rules MMA are MMA). `OtherSports` keeps one review item per fighter (`other_sports_review:fighter:<id>`), opened when a stored profile shows such bouts. The fighter is asked about only when nothing else excludes them; while the review is open they are not on the ranking (`other_sports_review_required`, provisional). Fighters → *Drugi sportovi* or the fighter page:
+Bouts in boxing, kickboxing, muay thai, grappling, wrestling, bare knuckle and other non-MMA sports never hold a fighter back and never need an admin decision (since 2.28.0). Only the professional MMA record counts: the career aggregate, the scored bouts, the last professional fight and the "professional appearance" that permits a basic profile all take professional MMA rows only. Every other ranking rule (age, UFC, bout count, loss limit, activity, career evidence) applies as for anyone else.
 
-- **Zadrži** — normal candidate from now on; never asked again, even after another bout in another sport.
-- **Ukloni** — opponent-only (`ineligible_other_sports`), never scraped or put in review again.
+The former review (`other_sports_review:fighter:<id>` in `review_items`, 2.25–2.27) is released once by the operations worker after deploy (`OtherSports::release_step`, progress in the `mmaf_other_sports_release_v1` option). It waits while an import or a frozen calculation is running.
 
-Existing profiles: `wp mmaf fighter other-sports-scan` (report) and `--apply`.
+- An open review is closed as `other_sports_ignored`.
+- A fighter removed only for other sports (opponent-only, `ineligible_other_sports`) returns to normal tracking (`pro_mma_record_only`, `pending_review`) and goes through preparation like any candidate. If another rule excludes them, they get that rule's own exclusion and reason instead.
+- A fighter whose tracking changed since the removal is left as it is.
+
+`wp mmaf fighter other-sports-release` reports what is left; `--apply` finishes it at once.
 
 An unknown method on a recent loss does not block the result. A fighter with no recent fight may rank when the source positively confirms the empty period and supplies a last professional fight date for the 24-month activity rule. `sample_size` continues to mean recent W/L scoring rows and may therefore be zero.
 

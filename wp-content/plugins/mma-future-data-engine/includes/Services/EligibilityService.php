@@ -154,15 +154,6 @@ final class EligibilityService {
 			array( 'in_ufc' => $in_ufc )
 		);
 
-		// Set by the calculator from OtherSports::states() for the whole batch.
-		$this->gate(
-			$gates,
-			'other_sports_review',
-			empty( $fighter['other_sports_review_open'] ),
-			'other_sports_review_required', // OtherSports::REVIEW_REASON
-			$reasons
-		);
-
 		$career_stats=$career_scope?$career_record:$stats;
 		$wins             = (int) ($career_stats['wins']??0);
 		$losses           = (int) ($career_stats['losses']??0);

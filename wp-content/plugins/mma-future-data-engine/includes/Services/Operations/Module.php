@@ -80,6 +80,9 @@ final class Module {
             if(empty($progress['done'])){$progress=Membership::backfill((int)($progress['cursor']??0));update_option('mmaf_membership_backfill',$progress,false);}
             $activations=(array)get_option('mmaf_activation_backfill',[]);
             if(empty($activations['done'])){$activations=Activations::backfill((int)($activations['cursor']??0));update_option('mmaf_activation_backfill',$activations,false);}
+            // One-time: bouts in other sports no longer hold fighters back (only the pro MMA record counts).
+            try{$release=\MMAF\DataEngine\Services\OtherSports::release_step();if(empty($release['done'])&&empty($release['waiting'])){$result['worked']=true;}}
+            catch(\Throwable $e){$result['other_sports_release']=substr($e->getMessage(),0,255);}
             if(version_compare((string)get_option('mmaf_db_version'),'1.9.0','>=')){
                 $links=(array)get_option('mmaf_review_link_backfill',[]);
                 update_option('mmaf_review_link_backfill',ReviewLinks::backfill((int)($links['cursor']??0)),false);

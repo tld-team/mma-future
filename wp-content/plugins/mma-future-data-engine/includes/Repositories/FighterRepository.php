@@ -39,7 +39,7 @@ final class FighterRepository {
 		$order = 'newest' === ( $filters['sort'] ?? '' ) ? 'f.created_at DESC, f.id DESC' : 'f.updated_at DESC, f.created_at DESC, f.id DESC';
 		if ( 'score' === ( $filters['sort'] ?? '' ) ) {
 			// Points from the active ranking run (known points for fighters without a final score), so
-			// manual work (a date of birth, an other-sports decision) starts with the strongest fighters.
+			// manual work (such as a date of birth) starts with the strongest fighters.
 			$run = (int) ( ( new RankingRunRepository() )->get_active_ranking_run_id() ?? 0 );
 			$assessments = \MMAF\DataEngine\Services\Scoring\Schema::tables()['assessments'];
 			$order = "(SELECT MAX(COALESCE(a.total_score,CAST(JSON_UNQUOTE(JSON_EXTRACT(a.assessment_json,'$.known_points')) AS DECIMAL(12,3)))) FROM $assessments a WHERE a.ranking_run_id=$run AND a.fighter_id=f.id) IS NULL, (SELECT MAX(COALESCE(a.total_score,CAST(JSON_UNQUOTE(JSON_EXTRACT(a.assessment_json,'$.known_points')) AS DECIMAL(12,3)))) FROM $assessments a WHERE a.ranking_run_id=$run AND a.fighter_id=f.id) DESC, f.id ASC";

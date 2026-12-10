@@ -2,62 +2,37 @@
 namespace MMAF\DataEngine\Services;
 
 use MMAF\DataEngine\Migrations\Schema;
-use MMAF\DataEngine\Services\DataPipeline\ProfileStore;
+use MMAF\DataEngine\Repositories\FighterRepository;
 use MMAF\DataEngine\Services\RegularImport\{Repository, Transaction, WriteGuard};
 
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 /**
- * Fighters with bouts in another sport (boxing, kickboxing, muay thai, grappling, wrestling,
- * bare knuckle…) are the client's call: an admin keeps or removes them. One review item per
- * fighter with a stable key remembers the decision:
- *  - open:    waits for the admin; the fighter is not on the ranking meanwhile;
- *  - kept:    never asked again, even when a new bout in another sport appears;
- *  - removed: opponent-only tracking (never scraped again) and never put back in review.
- * A fighter that another rule already excludes never reaches the admin: the rule decides first
- * (RankingDispositionService::classify asks only for an otherwise-rankable fighter).
+ * Bouts in other sports (boxing, kickboxing, muay thai, grappling, wrestling, bare knuckle…)
+ * never hold a fighter back: only the professional MMA record counts, and the ranking rules
+ * (age, UFC, fight count, loss limit, activity, career evidence) decide as for anyone else.
+ *
+ * Until 2026-12 such fighters waited for an admin to keep or remove them, with one review
+ * item per fighter. Those items are history now: release() closes every open one and returns
+ * every fighter removed only for this reason to normal tracking, once, after which the regular
+ * disposition rules apply. Nothing opens a new item any more.
  */
 final class OtherSports {
 	public const ITEM_TYPE = 'other_sports_review';
-	public const REVIEW_REASON = 'other_sports_review_required';
 	public const KEPT = 'other_sports_kept';
 	public const REMOVED = 'other_sports_removed';
 	public const NONE_FOUND = 'other_sports_not_found';
+	/** Closed by the rule change: other sports are ignored and only the pro MMA record counts. */
+	public const IGNORED = 'other_sports_ignored';
 	public const RANKABILITY_STATUS = 'ineligible_other_sports';
+	/** Tracking reason and source of a fighter returned to normal tracking by release(). */
+	public const RELEASE_REASON = 'pro_mma_record_only';
+	public const RELEASE_SOURCE = 'pro_mma_record_policy';
+	public const RELEASE_OPTION = 'mmaf_other_sports_release_v1';
 
 	public static function key( int $fighter_id ): string { return 'other_sports_review:fighter:' . $fighter_id; }
 
-	/**
-	 * Completed bouts in a sport other than MMA from a stored Tapology profile. Amateur and
-	 * modified-rules MMA are MMA and do not count; cancelled and upcoming bouts do not count.
-	 */
-	public static function bouts( array $profile ): array {
-		$out = array();
-		foreach ( (array) ( $profile['fight_history'] ?? array() ) as $row ) {
-			if ( ! is_array( $row ) ) { continue; }
-			$sport = strtolower( trim( (string) ( $row['source_sport'] ?? '' ) ) );
-			$other = ( '' !== $sport && 'mma' !== $sport ) || ( '' === $sport && 'other' === ( $row['discipline'] ?? '' ) );
-			if ( ! $other || ! empty( $row['is_cancelled'] ) || ! empty( $row['is_upcoming'] ) ) { continue; }
-			if ( ! in_array( (string) ( $row['result'] ?? '' ), array( 'win', 'loss', 'draw', 'no_contest' ), true ) ) { continue; }
-			$out[] = array(
-				'sport' => '' !== $sport ? $sport : 'other',
-				'date' => (string) ( $row['fight_date'] ?? $row['event_date'] ?? '' ),
-				'event' => (string) ( $row['event_name'] ?? '' ),
-				'result' => (string) $row['result'],
-				'amateur' => ! empty( $row['is_amateur'] ) || 'amateur' === ( $row['source_division'] ?? '' ),
-				'bout_url' => (string) ( $row['bout_url'] ?? '' ),
-			);
-		}
-		return $out;
-	}
-
-	/** Bout count per sport, e.g. ['boxing'=>3,'kickboxing'=>1]. */
-	public static function sports( array $bouts ): array {
-		$out = array(); foreach ( $bouts as $bout ) { $out[ $bout['sport'] ] = ( $out[ $bout['sport'] ] ?? 0 ) + 1; }
-		arsort( $out ); return $out;
-	}
-
-	/** The fighter's review state: null (never flagged), open, kept, removed or not_found. */
+	/** The fighter's old review state: null (never flagged), open, kept, removed, not_found, ignored or closed. */
 	public static function state( int $fighter_id ): ?string {
 		return self::states( array( $fighter_id ) )[ $fighter_id ] ?? null;
 	}
@@ -70,120 +45,97 @@ final class OtherSports {
 		foreach ( array_chunk( $keys, 500 ) as $chunk ) {
 			$in = implode( ',', array_fill( 0, count( $chunk ), '%s' ) );
 			foreach ( $wpdb->get_results( $wpdb->prepare( "SELECT canonical_id,status,action_taken FROM $table WHERE item_key IN ($in)", $chunk ), ARRAY_A ) ?: array() as $row ) {
-				$out[ (int) $row['canonical_id'] ] = 'open' === $row['status'] ? 'open' : ( array( self::KEPT => 'kept', self::REMOVED => 'removed', self::NONE_FOUND => 'not_found' )[ (string) $row['action_taken'] ] ?? 'closed' );
+				$out[ (int) $row['canonical_id'] ] = 'open' === $row['status'] ? 'open' : ( array( self::KEPT => 'kept', self::REMOVED => 'removed', self::NONE_FOUND => 'not_found', self::IGNORED => 'ignored' )[ (string) $row['action_taken'] ] ?? 'closed' );
 			}
 			if ( $wpdb->last_error ) { throw new \RuntimeException( 'Cannot read other-sports reviews.' ); }
 		}
 		return $out;
 	}
 
-	public static function open( int $fighter_id ): bool { return 'open' === self::state( $fighter_id ); }
-
 	/**
-	 * Record what a stored profile shows. Opens a review for a fighter with bouts in another sport
-	 * that was never decided; refreshes the bout list of an open one; closes an open one whose
-	 * newer profile no longer shows such bouts. A decided fighter (kept/removed) is never touched.
-	 * Returns the resulting state.
+	 * One batch of the one-time release. Open items are closed; a fighter removed only because of
+	 * other sports goes back to normal tracking (or straight to the exclusion another rule gives,
+	 * with that rule's reason). A fighter whose tracking changed since the removal is left as it is.
+	 * Every handled item becomes IGNORED, so a second pass finds nothing. Without $apply it only
+	 * reports what would happen. Returns the batch counts, the next cursor and whether it is done.
 	 */
-	public static function observe( int $fighter_id, array $profile ): ?string {
-		if ( $fighter_id <= 0 || ( $profile['status'] ?? '' ) !== 'success' ) { return self::state( $fighter_id ); }
-		$state = self::state( $fighter_id );
-		if ( in_array( $state, array( 'kept', 'removed', 'closed' ), true ) ) { return $state; }
-		$bouts = self::bouts( $profile );
-		if ( ! $bouts ) {
-			if ( 'open' === $state ) { self::write( $fighter_id, $profile, 'resolved', self::NONE_FOUND, 'The newer stored profile shows no bouts in other sports.' ); return 'not_found'; }
-			return $state;
-		}
-		self::write( $fighter_id, $profile, 'open', null, self::notes( $bouts ) );
-		return 'open';
-	}
-
-	/** Admin keeps the fighter: a normal candidate from now on, never asked again. */
-	public static function keep( array $fighter_ids, int $actor ): int {
-		WriteGuard::assertAllowed(); $done = 0;
-		foreach ( array_filter( array_map( 'absint', $fighter_ids ) ) as $id ) {
-			if ( 'open' !== self::state( $id ) ) { continue; }
-			Transaction::run( static function() use ( $id, $actor ) {
-				self::write( $id, null, 'resolved', self::KEPT, 'Kept by admin: bouts in other sports are allowed for this fighter.', $actor );
-				( new AuditLogService() )->write( 'other_sports_kept', 'fighter', $id, null, array( 'decision' => self::KEPT ), 'Admin kept a fighter with bouts in other sports.', $actor );
-				\MMAF\DataEngine\Services\Operations\Readiness::invalidate( $id );
-			} );
-			++$done;
-		}
-		if ( $done ) { \MMAF\DataEngine\Services\DataPipeline\Processor::request_refresh( $actor, true ); }
-		return $done;
-	}
-
-	/** Admin removes the fighter: opponent-only (never scraped or reviewed again), out of the ranking. */
-	public static function remove( array $fighter_ids, int $actor ): int {
-		WriteGuard::assertAllowed(); $ids = array();
-		foreach ( array_filter( array_map( 'absint', $fighter_ids ) ) as $id ) { if ( 'open' === self::state( $id ) ) { $ids[] = $id; } }
-		if ( ! $ids ) { return 0; }
-		( new TrackingService() )->set_mode( $ids, TrackingService::OPPONENT_ONLY, self::REMOVED, '', 'other_sports_review', $actor );
-		foreach ( $ids as $id ) {
-			Transaction::run( static function() use ( $id, $actor ) {
-				self::write( $id, null, 'resolved', self::REMOVED, 'Removed by admin: bouts in other sports.', $actor );
-				( new AuditLogService() )->write( 'other_sports_removed', 'fighter', $id, null, array( 'decision' => self::REMOVED ), 'Admin removed a fighter with bouts in other sports.', $actor );
-				\MMAF\DataEngine\Services\Operations\Readiness::invalidate( $id );
-			} );
-		}
-		return count( $ids );
-	}
-
-	/**
-	 * One pass over every stored profile of a normally tracked fighter. Without $apply it only
-	 * counts what would open. A fighter another rule already excludes is reported, not opened
-	 * (classify never asks the admin about them).
-	 */
-	public static function scan( bool $apply = false, int $actor = 0, int $samples = 10 ): array {
+	public static function release( bool $apply, int $actor = 0, int $limit = 50, int $cursor = 0 ): array {
 		if ( $apply ) { WriteGuard::assertAllowed(); }
-		global $wpdb; $t = Schema::table_names(); $cursor = 0;
-		$counts = array( 'checked' => 0, 'with_other_sports' => 0, 'already_decided' => 0, 'excluded_by_other_rule' => 0, 'would_open' => 0, 'opened' => 0, 'sports' => array() );
-		$examples = array(); $disposition = new RankingDispositionService();
-		do {
-			$rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$t['fighters']} WHERE deleted_soft=0 AND tracking_mode='normal' AND id>%d ORDER BY id LIMIT 200", $cursor ), ARRAY_A ) ?: array();
-			$states = self::states( array_column( $rows, 'id' ) );
-			foreach ( $rows as $fighter ) {
-				$cursor = (int) $fighter['id'];
-				$stored = ( new ProfileStore() )->for_fighter( $cursor );
-				if ( ! $stored || ! is_array( $stored['profile'] ?? null ) ) { continue; }
-				++$counts['checked'];
-				$bouts = self::bouts( $stored['profile'] );
-				if ( ! $bouts ) { continue; }
-				++$counts['with_other_sports'];
-				foreach ( self::sports( $bouts ) as $sport => $n ) { $counts['sports'][ $sport ] = ( $counts['sports'][ $sport ] ?? 0 ) + 1; }
-				if ( in_array( $states[ $cursor ] ?? null, array( 'kept', 'removed', 'closed' ), true ) ) { ++$counts['already_decided']; continue; }
+		global $wpdb; $table = Schema::table_names()['review_items']; $limit = min( 500, max( 1, $limit ) );
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT id,canonical_id,status,action_taken FROM $table WHERE item_type=%s AND id>%d AND (status='open' OR action_taken=%s) ORDER BY id LIMIT %d", self::ITEM_TYPE, $cursor, self::REMOVED, $limit ), ARRAY_A ) ?: array();
+		if ( $wpdb->last_error ) { throw new \RuntimeException( 'Cannot read other-sports reviews.' ); }
+		$counts = array( 'reviews_closed' => 0, 'fighters_returned' => 0, 'fighters_excluded_by_rule' => 0, 'fighters_left_as_they_are' => 0, 'failed' => 0 );
+		$failed = array(); $examples = array(); $last = $cursor; $changed = false;
+		$fighters = new FighterRepository(); $disposition = new RankingDispositionService();
+		foreach ( $rows as $row ) {
+			$last = (int) $row['id']; $id = (int) $row['canonical_id'];
+			try {
+				if ( 'open' === $row['status'] ) {
+					if ( $apply ) {
+						Transaction::run( static function() use ( $id, $actor ) {
+							self::write( $id, null, 'resolved', self::IGNORED, null, $actor );
+							\MMAF\DataEngine\Services\Operations\Readiness::invalidate( $id );
+						} );
+						$changed = true;
+					}
+					++$counts['reviews_closed'];
+					continue;
+				}
+				$fighter = $fighters->find( $id );
+				$still_removed = $fighter && empty( $fighter['deleted_soft'] ) && TrackingService::OPPONENT_ONLY === TrackingService::mode( $fighter )
+					&& self::ITEM_TYPE === (string) ( $fighter['tracking_source'] ?? '' ) && self::REMOVED === (string) ( $fighter['tracking_reason'] ?? '' );
+				if ( ! $still_removed ) {
+					if ( $apply ) { self::write( $id, null, 'resolved', self::IGNORED, null, $actor ); }
+					++$counts['fighters_left_as_they_are'];
+					continue;
+				}
 				$decision = $disposition->classify( $fighter );
-				if ( in_array( $decision['outcome'], array( RankingDispositionService::PERMANENT, RankingDispositionService::TEMPORARY ), true ) ) { ++$counts['excluded_by_other_rule']; }
-				else {
-					++$counts['would_open'];
-					if ( count( $examples ) < $samples ) { $examples[] = array( 'fighter_id' => $cursor, 'display_name' => $fighter['display_name'], 'sports' => self::sports( $bouts ), 'disposition' => $decision['outcome'], 'reasons' => $decision['reasons'] ); }
+				$outcome = (string) $decision['outcome'];
+				$excluded = in_array( $outcome, array( RankingDispositionService::PERMANENT, RankingDispositionService::TEMPORARY ), true );
+				$count = $excluded ? 'fighters_excluded_by_rule' : 'fighters_returned';
+				$example = array( 'fighter_id' => $id, 'display_name' => $fighter['display_name'], 'outcome' => $outcome, 'reasons' => $decision['reasons'] );
+				if ( ! $apply ) { ++$counts[ $count ]; if ( count( $examples ) < 10 ) { $examples[] = $example; } continue; }
+				// A permanent exclusion (UFC, age, fight count) keeps opponent-only tracking under the
+				// rule's own reason; anything else returns to normal and the rules apply from there.
+				if ( RankingDispositionService::PERMANENT !== $outcome ) {
+					( new TrackingService() )->set_mode( array( $id ), TrackingService::NORMAL, self::RELEASE_REASON, '', self::RELEASE_SOURCE, $actor );
 				}
-				// Every fighter with such bouts gets the item: classify asks only once nothing else excludes them.
-				if ( $apply && 'open' === self::observe( $cursor, $stored['profile'] + array( 'scraped_at' => $stored['source_fetched_at'] ?? null ) ) && 'open' !== ( $states[ $cursor ] ?? null ) ) {
-					++$counts['opened']; \MMAF\DataEngine\Services\Operations\Readiness::invalidate( $cursor );
-				}
+				if ( $excluded ) { $disposition->apply( $id, $actor, null, false ); }
+				Transaction::run( static function() use ( $id, $actor, $outcome ) {
+					self::write( $id, null, 'resolved', self::IGNORED, null, $actor );
+					( new AuditLogService() )->write( 'other_sports_released', 'fighter', $id, array( 'decision' => self::REMOVED ), array( 'decision' => self::IGNORED, 'disposition' => $outcome ), 'Bouts in other sports no longer exclude a fighter: only the professional MMA record counts.', $actor );
+					\MMAF\DataEngine\Services\Operations\Readiness::invalidate( $id );
+				} );
+				$changed = true;
+				++$counts[ $count ]; if ( count( $examples ) < 10 ) { $examples[] = $example; }
+			} catch ( \Throwable $e ) {
+				++$counts['failed']; $failed[] = array( 'fighter_id' => $id, 'error' => substr( $e->getMessage(), 0, 200 ) );
 			}
-		} while ( count( $rows ) === 200 );
-		arsort( $counts['sports'] );
-		if ( $apply && $counts['opened'] ) { \MMAF\DataEngine\Services\DataPipeline\Processor::request_refresh( $actor, true ); }
-		return array( 'dry_run' => ! $apply, 'counts' => $counts, 'examples' => $examples );
+		}
+		if ( $apply && $changed ) { \MMAF\DataEngine\Services\DataPipeline\Processor::request_refresh( $actor, true ); }
+		return array( 'dry_run' => ! $apply, 'done' => count( $rows ) < $limit, 'cursor' => $last, 'counts' => $counts, 'failed' => $failed, 'examples' => $examples );
 	}
 
-	private static function notes( array $bouts ): string {
-		$lines = array();
-		foreach ( self::sports( $bouts ) as $sport => $n ) { $lines[] = $sport . ': ' . $n; }
-		$list = array();
-		foreach ( array_slice( $bouts, 0, 20 ) as $bout ) { $list[] = trim( $bout['date'] . ' ' . $bout['sport'] . ( $bout['amateur'] ? ' (amateur)' : '' ) . ' ' . $bout['result'] . ' — ' . $bout['event'] ); }
-		return wp_json_encode( array( 'sports' => self::sports( $bouts ), 'bouts' => array_slice( $bouts, 0, 50 ), 'summary' => implode( ', ', $lines ) . "\n" . implode( "\n", $list ) ), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
-	}
-
-	/** Bouts recorded with the open review, for the admin screens. */
-	public static function details( int $fighter_id ): array {
-		global $wpdb; $table = Schema::table_names()['review_items'];
-		$notes = (string) $wpdb->get_var( $wpdb->prepare( "SELECT notes FROM $table WHERE item_key=%s", self::key( $fighter_id ) ) );
-		$data = json_decode( $notes, true );
-		return is_array( $data ) ? $data : array();
+	/**
+	 * Called by the operations worker on every tick until the release is done. It waits while an
+	 * import or a frozen calculation holds the data, so neither sees a fighter change under it.
+	 * A failed fighter is reported in the option and skipped; its item stays for a manual look.
+	 */
+	public static function release_step( int $limit = 25 ): array {
+		$state = (array) get_option( self::RELEASE_OPTION, array() );
+		if ( ! empty( $state['done'] ) ) { return $state; }
+		try { WriteGuard::assertAllowed(); }
+		catch ( \MMAF\DataEngine\Services\RegularImport\ImportException $e ) { return $state + array( 'waiting' => $e->getMessage() ); }
+		$result = self::release( true, 0, $limit, (int) ( $state['cursor'] ?? 0 ) );
+		$counts = (array) ( $state['counts'] ?? array() );
+		foreach ( $result['counts'] as $key => $value ) { $counts[ $key ] = (int) ( $counts[ $key ] ?? 0 ) + (int) $value; }
+		$state = array(
+			'done' => $result['done'], 'cursor' => $result['cursor'], 'counts' => $counts,
+			'failed' => array_slice( array_merge( (array) ( $state['failed'] ?? array() ), $result['failed'] ), 0, 100 ),
+			'started_at' => $state['started_at'] ?? gmdate( 'c' ), 'updated_at' => gmdate( 'c' ), 'completed_at' => $result['done'] ? gmdate( 'c' ) : null,
+		);
+		update_option( self::RELEASE_OPTION, $state, false );
+		return $state;
 	}
 
 	private static function write( int $fighter_id, ?array $profile, string $status, ?string $action, ?string $notes, int $actor = 0 ): void {

@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
  * disposition.  The decision only uses accepted professional-MMA evidence.
  */
 final class RankingDispositionService {
-	public const RULE_VERSION = 'ranking-disposition-v4';
+	public const RULE_VERSION = 'ranking-disposition-v5';
 	public const PERMANENT = 'permanent_exclusion';
 	public const TEMPORARY = 'temporary_exclusion';
 	public const CANDIDATE = 'candidate';
@@ -93,8 +93,7 @@ final class RankingDispositionService {
 		$unresolved = array();
 		if ( ! $age_resolved ) { $unresolved[] = 'age_unresolved'; }
 		if ( empty( $activity['verified'] ) || empty( $activity['date'] ) ) { $unresolved[] = 'last_professional_fight_unconfirmed'; }
-		// Bouts in other sports are the admin's call, asked only once nothing else excludes the fighter.
-		if ( ! $unresolved && $id && OtherSports::open( $id ) ) { $unresolved[] = OtherSports::REVIEW_REASON; }
+		// Bouts in other sports never hold a fighter back: only the professional MMA record counts.
 		return $this->result( $unresolved ? self::UNRESOLVED : self::CANDIDATE, $unresolved, $reference_date, $formula, $record, $evidence );
 	}
 
@@ -272,7 +271,8 @@ final class RankingDispositionService {
 	private function verified_professional_appearance( array $profile ): bool {
 		if ( ( $profile['history_scope'] ?? '' ) !== 'professional_mma' || empty( $profile['history_scope_verified'] ) ) { return false; }
 		foreach ( (array) ( $profile['fight_history'] ?? array() ) as $fight ) {
-			if ( ! empty( $fight['is_professional'] ) && in_array( (string) ( $fight['result'] ?? '' ), array( 'win','loss','draw','no_contest' ), true ) ) { return true; }
+			// A professional boxing or kickboxing bout is not a professional MMA appearance.
+			if ( ! empty( $fight['is_professional'] ) && 'mma' === (string) ( $fight['discipline'] ?? '' ) && in_array( (string) ( $fight['result'] ?? '' ), array( 'win','loss','draw','no_contest' ), true ) ) { return true; }
 		}
 		return false;
 	}
