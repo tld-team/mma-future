@@ -108,6 +108,12 @@ final class Processor {
         return \MMAF\DataEngine\Services\TrackingService::NORMAL===\MMAF\DataEngine\Services\TrackingService::mode($fighter)
             && !in_array((string)($fighter['status']??''),['hidden','merged','retired','deleted_soft'],true);
     }
+    /** Scope for writing a stored career: the regular scope, or a paused fighter whose new evidence is due for a recheck. */
+    public static function career_scope(array $fighter): bool {
+        if(self::preparation_scope($fighter)){return true;}
+        return \MMAF\DataEngine\Services\TrackingService::PAUSED===\MMAF\DataEngine\Services\TrackingService::mode($fighter)
+            && (new \MMAF\DataEngine\Services\TrackingService())->recheck_due((int)($fighter['id']??0));
+    }
     public static function enqueue(int $id,int $actor=0,int $job=0): void {
         global $wpdb; $t=Canonical::table_names(); $queue=Schema::tables()['queue'];
         $fighter=$wpdb->get_row($wpdb->prepare("SELECT * FROM {$t['fighters']} WHERE id=%d",$id),ARRAY_A);
