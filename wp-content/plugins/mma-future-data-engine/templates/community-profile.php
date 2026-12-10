@@ -125,7 +125,7 @@ get_header();
 				);
 				foreach ( $mmafc_groups as $mmafc_group ) : $mmafc_more = $mmafc_group['items']; if ( $mmafc_more ) : $mmafc_last = $mmafc_group['start'] + count( $mmafc_more ) - 1; ?>
 					<details class="mmafc-more<?php echo $mmafc_group['extended'] ? ' mmafc-more--extended' : ''; ?>">
-						<summary class="mmafc-more__toggle"><?php echo esc_html( 'Places ' . $mmafc_group['start'] . '–' . $mmafc_last . ( $mmafc_group['extended'] ? ' · extended list, not counted in the fan ranking' : '' ) ); ?></summary>
+						<summary class="mmafc-more__toggle"><?php echo esc_html( $mmafc_group['extended'] ? 'Extended list: places ' . $mmafc_group['start'] . '–' . $mmafc_last . ', not counted in the fan ranking' : 'Places ' . $mmafc_group['start'] . '–' . $mmafc_last ); ?></summary>
 						<ol class="mmafc-rows mmafc-rows--compact<?php echo $mmafc_group['extended'] ? ' mmafc-rows--extended' : ''; ?>" start="<?php echo (int) $mmafc_group['start']; ?>">
 							<?php foreach ( $mmafc_more as $mmafc_pick ) : $mmafc_name = '' !== $mmafc_pick['display_name'] ? $mmafc_pick['display_name'] : 'Fighter no longer listed'; ?>
 								<li class="mmafc-row<?php echo $mmafc_pick['eligible'] ? '' : ' mmafc-row--muted'; ?>">
