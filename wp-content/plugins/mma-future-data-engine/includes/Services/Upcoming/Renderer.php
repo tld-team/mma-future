@@ -59,7 +59,6 @@ final class Renderer {
 		?>
 		<section id="<?php echo esc_attr( $id ); ?>" class="mmaf-calendar" data-endpoint="<?php echo esc_url( rest_url( 'mma-future/v1/calendar' ) ); ?>" data-day-endpoint="<?php echo esc_url( rest_url( 'mma-future/v1/calendar/day' ) ); ?>" data-month="<?php echo esc_attr( $month ); ?>" data-selected="<?php echo esc_attr( $selected ); ?>" data-timezone="<?php echo esc_attr( $timezone ); ?>" data-page-size="<?php echo esc_attr( (string) self::PAGE_SIZE ); ?>">
 			<header class="mmaf-calendar__intro">
-				<p class="mmaf-calendar__eyebrow">Upcoming events</p>
 				<h2><?php echo esc_html( $title ); ?></h2>
 				<?php if ( $intro ) : ?><p><?php echo esc_html( $intro ); ?></p><?php endif; ?>
 			</header>

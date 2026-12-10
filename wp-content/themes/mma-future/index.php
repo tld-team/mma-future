@@ -376,7 +376,7 @@ $sort_labels = [
 						<?php esc_html_e('Try changing filters or clearing your search.', 'mma-future'); ?>
 					</p>
 					<a href="<?php echo esc_url($blog_base_url); ?>"
-						class="inline-flex items-center gap-2 h-10 px-6 rounded-xl bg-[var(--brand)] text-white text-sm font-semibold ring-1 ring-black/10 shadow-sm hover:bg-[var(--brand-hover)] hover:shadow-md hover:-translate-y-0.5 transition-all duration-200"><?php esc_html_e('Reset Filters', 'mma-future'); ?></a>
+						class="inline-flex items-center gap-2 h-10 px-6 rounded-xl bg-[var(--brand)] text-white text-sm font-semibold ring-1 ring-black/10 shadow-sm hover:bg-[var(--brand-hover)] hover:shadow-md transition-all duration-200"><?php esc_html_e('Reset Filters', 'mma-future'); ?></a>
 				</div>
 
 			<?php endif; ?>

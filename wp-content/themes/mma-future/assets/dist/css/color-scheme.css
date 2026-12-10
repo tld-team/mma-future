@@ -541,8 +541,9 @@
 :where(:root[data-theme="dark"]) body.single-post #primary a.text-slate-900:hover { color:var(--mmaf-link)!important; }
 :where(:root[data-theme="dark"]) body.blog main [aria-label="Category filter"] + .pointer-events-none { background:linear-gradient(to left,var(--mmaf-canvas),transparent)!important; }
 :where(:root[data-theme="dark"]) .about-hero__subtitle { color:var(--mmaf-secondary)!important; }
-:where(:root[data-theme="dark"]) .about-hero__chip, :where(:root[data-theme="dark"]) .about-hero .about-hero__btn { background:var(--mmaf-surface)!important; border-color:var(--mmaf-field-border)!important; color:var(--mmaf-link)!important; }
-:where(:root[data-theme="dark"]) .about-hero__chip:hover, :where(:root[data-theme="dark"]) .about-hero .about-hero__btn:hover { background:var(--mmaf-hover)!important; }
+:where(:root[data-theme="dark"]) .about-hero .about-hero__btn { background:var(--mmaf-surface)!important; border-color:var(--mmaf-field-border)!important; color:var(--mmaf-link)!important; }
+:where(:root[data-theme="dark"]) .about-hero .about-hero__btn:hover { background:var(--mmaf-hover)!important; }
+:where(:root[data-theme="dark"]) .about-hero__chip { color:var(--mmaf-muted)!important; }
 :where(:root[data-theme="dark"]) .highlights-section article .w-12.h-12 { background-color:var(--mmaf-raised)!important; color:var(--mmaf-link)!important; }
 :where(:root[data-theme="dark"]) .highlights-section article .w-12.h-12 svg { color:var(--mmaf-link)!important; }
 /* Uploaded monochrome icons retain their source; a small light tile keeps them legible. */
@@ -598,8 +599,9 @@
   :where(:root:not([data-theme])) body.blog main [aria-label="Category filter"] + .pointer-events-none { background:linear-gradient(to left,var(--mmaf-canvas),transparent)!important; }
 
   :where(:root:not([data-theme])) .about-hero__subtitle { color:var(--mmaf-secondary)!important; }
-  :where(:root:not([data-theme])) .about-hero__chip, :where(:root:not([data-theme])) .about-hero .about-hero__btn { background:var(--mmaf-surface)!important; border-color:var(--mmaf-field-border)!important; color:var(--mmaf-link)!important; }
-  :where(:root:not([data-theme])) .about-hero__chip:hover, :where(:root:not([data-theme])) .about-hero .about-hero__btn:hover { background:var(--mmaf-hover)!important; }
+  :where(:root:not([data-theme])) .about-hero .about-hero__btn { background:var(--mmaf-surface)!important; border-color:var(--mmaf-field-border)!important; color:var(--mmaf-link)!important; }
+  :where(:root:not([data-theme])) .about-hero .about-hero__btn:hover { background:var(--mmaf-hover)!important; }
+  :where(:root:not([data-theme])) .about-hero__chip { color:var(--mmaf-muted)!important; }
   :where(:root:not([data-theme])) .highlights-section article .w-12.h-12 { background-color:var(--mmaf-raised)!important; color:var(--mmaf-link)!important; }
   :where(:root:not([data-theme])) .highlights-section article .w-12.h-12 svg { color:var(--mmaf-link)!important; }
   /* Uploaded monochrome icons retain their source; a small light tile keeps them legible. */

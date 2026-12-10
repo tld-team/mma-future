@@ -28,7 +28,7 @@
 }
 .mmaf-calendar * { box-sizing: border-box; }
 .mmaf-calendar__intro { max-width: 760px; margin-bottom: 1.25rem; }
-.mmaf-calendar__eyebrow, .mmaf-calendar__day-heading > p, .mmaf-calendar__promotion {
+.mmaf-calendar__day-heading > p, .mmaf-calendar__promotion {
   display: block;
   margin: 0 0 .35rem;
   color: var(--cal-link);

@@ -11,7 +11,6 @@ $archive_url = get_post_type_archive_link( 'mmaf_fighter' );
 	<div class="mmaf-container">
 		<header class="mmaf-directory__header">
 			<div>
-				<p class="mmaf-directory__eyebrow">The MMA Future roster</p>
 				<h1>Fighter profiles</h1>
 				<p class="mmaf-directory__intro">Get to know the fighters. Explore their records, recent fights and career details.</p>
 			</div>

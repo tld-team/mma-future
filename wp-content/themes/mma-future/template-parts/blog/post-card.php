@@ -14,11 +14,11 @@ $read_time       = max( 1, (int) ceil( $word_count / 200 ) );
 ?>
 
 <article id="post-<?php the_ID(); ?>" <?php post_class( 'group' ); ?>>
-	<a href="<?php the_permalink(); ?>" class="flex flex-col h-full bg-white rounded-xl ring-1 ring-black/10 shadow-sm overflow-hidden hover:shadow-md hover:ring-black/15 hover:-translate-y-0.5 transition-all duration-200">
+	<a href="<?php the_permalink(); ?>" class="flex flex-col h-full bg-white rounded-xl ring-1 ring-black/10 shadow-sm overflow-hidden hover:shadow-md hover:ring-black/15 transition-all duration-200">
 		<div class="relative aspect-video overflow-hidden bg-slate-100">
 			<?php if ( has_post_thumbnail() ) : ?>
 				<?php the_post_thumbnail( 'medium_large', [
-					'class'   => 'w-full h-full object-cover transition-transform duration-300 group-hover:scale-105',
+					'class'   => 'w-full h-full object-cover transition-transform duration-300',
 					'loading' => 'lazy',
 				] ); ?>
 			<?php else : ?>
