@@ -83,7 +83,7 @@ function mmaf_opponent_name( array $opponent, string $class ): void {
 }
 
 function mmaf_opponent_image( array $opponent ): void {
-	if ( ! empty( $opponent['image']['url'] ) ) { echo '<img class="w-full h-full object-cover" src="' . esc_url( $opponent['image']['url'] ) . '" alt="" loading="lazy">'; }
+	if ( ! empty( $opponent['image']['url'] ) ) { echo '<img class="w-full h-full object-cover mmaf-fighter-photo" src="' . esc_url( $opponent['image']['url'] ) . '" alt="" loading="lazy">'; }
 	else { echo '<span class="mmaf-neutral-avatar mmaf-avatar--placeholder w-full h-full" aria-hidden="true"><i class="fas fa-user"></i></span>'; }
 }
 

@@ -1753,3 +1753,9 @@ body :is(input:not([type="checkbox"],[type="radio"],[type="range"],[type="submit
 .hero-cta-secondary:hover, .pg__btn:hover { transform: none; }
 .social-link:hover i { transform: none; }
 .about-hero__chips { gap: .25rem 1.75rem; }
+
+/* Fighter photos fill their frame. style.css sets img{height:auto} outside Tailwind's layers, which beats .h-full,
+   so wide photos sat as a strip at the top of square frames and tall ones were cut at the bottom.
+   Tapology photos are mostly full-body portraits: anchor the crop near the top so the face stays in frame. */
+img.h-full { height: 100%; }
+.mmaf-fighter-photo { object-fit: cover; object-position: 50% 20%; }
