@@ -4,7 +4,19 @@ if ( ! is_array( $rankings_link ) || empty( $rankings_link['url'] ) || empty( $r
     $rankings_link = array( 'url' => mmaf_rankings_url(), 'title' => 'See the full rankings' );
 }
 $rankings_link_class = 'group inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-white ring-1 ring-black/10 shadow-sm text-slate-700 font-semibold text-sm transition-all duration-200 hover:bg-slate-50 hover:ring-black/15 hover:shadow-md hover:text-[#0B3AA4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)]/35 focus-visible:ring-offset-2 visited:text-slate-700 no-underline';
-$top_movers = array_map( static fn( $m ) => $m + array( 'direction' => $m['rank_change'] > 0 ? 'up' : 'down', 'change' => $m['rank_change'], 'name' => $m['display_name'], 'url' => $m['permalink'] ), $movers['items'] ?? array() );
+// Top movers: the biggest rises and the biggest falls, each in its own group.
+$mover_groups = array();
+foreach ( array( 'risers' => 'Biggest rises', 'fallers' => 'Biggest falls' ) as $mover_key => $mover_label ) {
+    if ( ! empty( $movers[ $mover_key ] ) ) { $mover_groups[] = array( 'label' => $mover_label, 'items' => $movers[ $mover_key ] ); }
+}
+$movers_days = (int) ( $movers['window_days'] ?? 7 );
+if ( 'full' === ( $movers['window_coverage'] ?? '' ) ) {
+    $movers_period = sprintf( 'Rises and falls over the last %d days.', $movers_days );
+} elseif ( 'partial' === ( $movers['window_coverage'] ?? '' ) ) {
+    $movers_period = sprintf( 'Rises and falls since the ranking update of %s.', mmaf_display_date( $movers['previous_activated_at'] ?? null ) );
+} else {
+    $movers_period = sprintf( 'No ranking update in the last %d days. Showing the latest one: %s → %s.', $movers_days, mmaf_display_date( $movers['previous_activated_at'] ?? null ), mmaf_display_date( $movers['current_activated_at'] ?? null ) );
+}
 $top_five = array_map( static function( $r ) {
     $scoring_stats=$r['scoring_assessment']['career_stats']??$r['scoring_assessment']['period_record']??$r['scoring_assessment']['period_stats']??null;
     $finish_rate=is_array($scoring_stats) && array_key_exists('finish_rate',$scoring_stats)?$scoring_stats['finish_rate']:($r['stats']['finish_rate']??null);
@@ -22,51 +34,40 @@ $top_five = array_map( static function( $r ) {
 <?php mmaf_presentation_link( $rankings_link, $rankings_link_class ); ?>
             </div>
 
-<?php if ( in_array( $movers['status'] ?? '', array( 'available', 'unchanged' ), true ) ) : ?><p class="text-xs text-slate-500 mb-6">Biggest rises and falls among currently listed fighters. Ranking updates: <?php echo esc_html( mmaf_display_date( $movers['previous_activated_at'] ) ); ?> → <?php echo esc_html( mmaf_display_date( $movers['current_activated_at'] ) ); ?></p><?php endif; ?>
-<?php if ( ! $top_movers ) : ?><p class="text-sm text-slate-500"><?php echo esc_html( $movers['message'] ); ?></p><?php endif; ?>
-            <!-- Top Movers Cards -->
+<?php if ( in_array( $movers['status'] ?? '', array( 'available', 'unchanged' ), true ) ) : ?><p class="text-xs text-slate-500 mb-6"><?php echo esc_html( $movers_period ); ?> New entries are not counted as movement.</p><?php endif; ?>
+<?php if ( ! $mover_groups ) : ?><p class="text-sm text-slate-500"><?php echo esc_html( $movers['message'] ?? '' ); ?></p><?php endif; ?>
+<?php foreach ( $mover_groups as $group_index => $group ) : ?>
+            <h3 class="text-sm font-semibold text-slate-700 mb-3<?php echo $group_index ? ' mt-8' : ''; ?>"><?php echo esc_html( $group['label'] ); ?></h3>
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-                <?php foreach ($top_movers as $mover): ?>
+                <?php foreach ( $group['items'] as $mover ) : ?>
                     <?php
+                    $change = (int) $mover['rank_change'];
                     // Semantic colors: Green #16A34A for gains, Red #DC2626 for losses
-                    $is_positive = $mover['direction'] === 'up';
-                    $icon_bg_style = $is_positive
-                        ? 'background-color: rgba(22, 163, 74, 0.12);'
-                        : 'background-color: rgba(220, 38, 38, 0.10);';
-                    $icon_color = $is_positive ? '#16A34A' : '#DC2626';
-                    $delta_text_classes = $is_positive 
-                        ? 'text-[#16A34A]' 
-                        : 'text-[#DC2626]';
-                    $sign = $mover['change'] > 0 ? '+' : '';
+                    $delta_text_classes = $change > 0 ? 'text-[#16A34A]' : 'text-[#DC2626]';
+                    $sign = $change > 0 ? '+' : '';
+                    $places = 1 === abs( $change ) ? 'place' : 'places';
+                    // The change counts only fighters listed in both rankings. When fighters joined or left the list in
+                    // between, the visible positions moved by a different amount, so only the current one is shown.
+                    $positions_match = (int) $mover['previous_rank'] - (int) $mover['current_rank'] === $change;
                     ?>
                     <article class="bg-white rounded-xl ring-1 ring-black/10 shadow-sm p-5 transition-all duration-200 ease-out hover:shadow-md">
-                        <a href="<?php echo esc_url($mover['url']); ?>" 
+                        <a href="<?php echo esc_url( $mover['permalink'] ); ?>"
                            class="block no-underline group visited:text-slate-700">
-                            <div class="flex items-start gap-4">
-                                <!-- Icon -->
-                                <div class="flex-shrink-0 w-10 h-10 rounded-lg flex items-center justify-center" style="<?php echo esc_attr($icon_bg_style); ?>">
-                                    <?php if ($is_positive): ?>
-                                        <svg class="w-5 h-5" style="color: <?php echo esc_attr($icon_color); ?>;" fill="none" stroke="currentColor"
-                                            viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 19L19 5m0 0H9m10 0v10"/>
-                                        </svg>
-                                    <?php else: ?>
-                                        <svg class="w-5 h-5" style="color: <?php echo esc_attr($icon_color); ?>;" fill="none" stroke="currentColor"
-                                            viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 5L5 19m0 0h10M5 19V9"/>
-                                        </svg>
-                                    <?php endif; ?>
+                            <div class="flex items-center gap-4">
+                                <!-- Fighter photo -->
+                                <div class="shrink-0 rounded-lg ring-1 ring-black/10 overflow-hidden" style="width: 48px; height: 48px; min-width: 48px; min-height: 48px;">
+                                    <?php mmaf_opponent_image( array( 'image' => $mover['image'] ?? null ) ); ?>
                                 </div>
 
                                 <!-- Content -->
                                 <div class="flex-grow min-w-0">
-                                    <h3 class="text-base md:text-lg font-semibold text-slate-900 mb-1.5 truncate group-hover:text-[var(--brand)] transition-colors duration-200">
-                                        <?php echo esc_html($mover['name']); ?>
-                                    </h3>
-                                    
+                                    <h4 class="text-base md:text-lg font-semibold text-slate-900 mb-1.5 truncate group-hover:text-[var(--brand)] transition-colors duration-200">
+                                        <?php echo esc_html( $mover['display_name'] ); ?>
+                                    </h4>
+
                                     <!-- Delta as plain text -->
-                                    <span class="text-sm font-medium <?php echo esc_attr($delta_text_classes); ?>">
-                                        <?php echo esc_html($sign . $mover['change']); ?> places · #<?php echo (int) $mover['previous_rank']; ?> → #<?php echo (int) $mover['current_rank']; ?>
+                                    <span class="text-sm font-medium <?php echo esc_attr( $delta_text_classes ); ?>">
+                                        <?php echo esc_html( $sign . $change . ' ' . $places ); ?> · <?php if ( $positions_match ) : ?>#<?php echo (int) $mover['previous_rank']; ?> → #<?php echo (int) $mover['current_rank']; ?><?php else : ?>now #<?php echo (int) $mover['current_rank']; ?><?php endif; ?>
                                     </span>
                                 </div>
                             </div>
@@ -74,6 +75,7 @@ $top_five = array_map( static function( $r ) {
                     </article>
                 <?php endforeach; ?>
             </div>
+<?php endforeach; ?>
             <?php if ( ! empty( $movers['new_entries'] ) ) : ?><p class="text-xs text-slate-500 mt-6">New entries: <?php foreach ( $movers['new_entries'] as $index => $entry ) : ?><?php if ( $index ) { echo ' · '; } ?><a class="underline underline-offset-2" href="<?php echo esc_url( $entry['permalink'] ); ?>"><?php echo esc_html( $entry['display_name'] ); ?></a> <span class="font-semibold">New · #<?php echo (int) $entry['current_rank']; ?></span><?php endforeach; ?></p><?php endif; ?>
         </div>
 
