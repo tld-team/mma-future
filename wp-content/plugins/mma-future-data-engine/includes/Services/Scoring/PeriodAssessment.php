@@ -81,7 +81,9 @@ final class PeriodAssessment {
             }
             if(count(array_unique($possible))!==1){$reasons[]=$possible?'period_identity_conflict':'missing_bout_in_period';continue;}
             $bid=$possible[0];$canonical=$by_id[$bid]??[];
-            if(!in_array($row['opponent_source_id']??'', $opponents[$bid]??[],true) || ($canonical['event_date']??null)!==$date){$reasons[]='period_identity_conflict';continue;}
+            // A row naming an opponent without a source profile is identified by its source bout ID alone.
+            $opponent_known=\MMAF\DataEngine\Services\RegularImport\CareerHistory::unlinked_opponent($row) || in_array($row['opponent_source_id']??'', $opponents[$bid]??[],true);
+            if(!$opponent_known || ($canonical['event_date']??null)!==$date){$reasons[]='period_identity_conflict';continue;}
             if(!self::accepted($canonical) || $canonical['result_for_fighter']!==$row['result']){$reasons[]='period_result_conflict';continue;}
             $matched[$bid]=true;
         }

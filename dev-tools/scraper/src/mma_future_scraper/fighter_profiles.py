@@ -1097,7 +1097,10 @@ def snapshot_complete_profile_page(page: Any, timeout_ms: int) -> dict[str, Any]
 # stored capture (same observation time) only from a higher revision; see profile_reread.py.
 #   2: hidden other-sport cards, modified-rules MMA, final results in "vs." events, cards that link
 #      extra fighters, rows without a pro/amateur marker proven by the labelled record (Dec 2026).
-PARSER_REVISION = 2
+#   3: the event label Tapology prints for a bout whose event has no page ("League: ..." or the
+#      bout detail's "Event: ... Billing:"), so the row keeps its bout with a profile-only event;
+#      the name of an opponent shown without a profile link (Dec 2026).
+PARSER_REVISION = 3
 
 
 def _prove_professional_rows_by_record(snapshot: dict[str, Any], record_summary: dict[str, Any], fight_history: list[dict[str, Any]]) -> bool:
@@ -2334,6 +2337,53 @@ def _parse_body_fight_segment(segment: str) -> dict[str, Any] | None:
     return {key: value for key, value in item.items() if value is not None and value != []}
 
 
+_LEAGUE_LABEL = re.compile(r"\s(?P<date>\d{4} [A-Z][a-z]{2} \d{1,2})\s+League:\s+(?P<rest>.+)$")
+_DETAIL_EVENT_LABEL = re.compile(r"\bEvent:\s+(?P<label>.+?)\s+Billing:")
+
+
+_UNLINKED_OPPONENT = re.compile(
+    r"^(?:W|L|D|NC)\s+(?:(?:KO|TKO|KO/TKO|SUB|DEC|DQ|NC|DRAW)\s+)?(?P<name>[^\d\s].*?)"
+    r"\s+(?:\d+-\d+(?:-\d+)?|N/A)\s+(?:\d+-\d+(?:-\d+)?|N/A)(?:\s|$)"
+)
+
+
+def _unlinked_opponent_name(raw_text: str) -> str | None:
+    """An opponent Tapology names without a profile link, read only where the two
+    before-fight records close the name (``W SUB Joseph Young 0-0 N/A Win ...``)."""
+    match = _UNLINKED_OPPONENT.match(raw_text)
+    return normalize_space(match["name"]) if match else None
+
+
+def _shown_before(label: str, text: str) -> bool:
+    return bool(re.search(r"(?:^|\s)" + re.escape(label) + r"(?=\s)", text))
+
+
+def _unlinked_event_label(raw_text: str, card_text: str | None = None) -> str | None:
+    """The event label Tapology prints, as text only, for a bout whose event has no page.
+
+    Two layouts, each naming the event twice so a stray word cannot be read as an event:
+    ``... Win Philippines Regional Win 2015 Aug 1 League: Philippines Regional Philippines`` (the
+    longest start of the text after "League:" that the row also shows before its date) and the
+    expanded bout detail ``... Aruba Regional ... 2015 May 2 ... Event: Aruba Regional Billing: ...``.
+    ``raw_text`` is the row's own text; ``card_text`` the whole card, which also holds the detail.
+    """
+    match = _LEAGUE_LABEL.search(raw_text)
+    if match:
+        shown = raw_text[: match.start()]
+        words = match["rest"].split()
+        for size in range(len(words), 0, -1):
+            label = " ".join(words[:size])
+            if _shown_before(label, shown) and not re.fullmatch(r"Win|Loss|Draw|No Contest|NC", label):
+                return label
+    match = _DETAIL_EVENT_LABEL.search(card_text or raw_text)
+    if match:
+        label = normalize_space(match["label"])
+        # The detail must name the event this row itself shows.
+        if label and _shown_before(label, raw_text.split(" add_circle ")[0]):
+            return label
+    return None
+
+
 def _record_ineligible_evidence(raw_text: str) -> str | None:
     """Tapology's own labels for MMA bouts left out of the professional MMA record."""
     if re.search(r"\brecord ineligible mma\b", raw_text, re.I):
@@ -2366,6 +2416,7 @@ def _parse_fight_history_row(row: dict[str, Any], raw_text: str, source_url: str
     # COMBAT SPORTS RECORD / VIEW MODE) and truncates at trailing headings
     # (AMATEUR BOUTS) so we never inherit is_amateur=True from a section that
     # does not belong to this fight.
+    card_text = raw_text
     raw_text = scope_fight_row_text(raw_text)
     warnings: list[str] = []
     without_result = re.sub(r"^(W|L|D|NC|C)\b\s*", "", raw_text, count=1)
@@ -2387,6 +2438,8 @@ def _parse_fight_history_row(row: dict[str, Any], raw_text: str, source_url: str
     bout_url = absolute_url(source_url, bout_link.get("href")) if bout_link else None
     promotion_label = normalize_space(promotion_link.get("text")) if promotion_link else None
     profile_only_event_label = promotion_label if promotion_label and promotion_label.lower() in raw_text.lower() else None
+    if not event_link and not profile_only_event_label:
+        profile_only_event_label = _unlinked_event_label(raw_text, card_text)
     item = {
         "fight_date": parse_date_to_iso(_date_raw(raw_text)),
         "event_name": (
@@ -2404,7 +2457,11 @@ def _parse_fight_history_row(row: dict[str, Any], raw_text: str, source_url: str
         "bout_url": bout_url,
         "source_bout_id": source_bout_id_from_url(bout_url) or (f"tapology_bout_{row['data_bout_id']}" if str(row.get("data_bout_id") or "").isdigit() else None),
         "source_identity_evidence": "profile_dom_bout_id" if row.get("data_bout_id") else None,
-        "opponent_name": normalize_space(opponent_link.get("text")) if opponent_link else None,
+        "opponent_name": (
+            normalize_space(opponent_link.get("text"))
+            if opponent_link
+            else (None if any("/fightcenter/fighters/" in (link.get("href") or "") for link in links) else _unlinked_opponent_name(raw_text))
+        ),
         "opponent_url": absolute_url(source_url, opponent_link.get("href")) if opponent_link else None,
         "opponent_source_id": source_fighter_id_from_url(opponent_link.get("href")) if opponent_link else None,
         "result": row.get("data_status") if row.get("data_status") in {"win", "loss", "draw", "no_contest"} else _extract_history_result(raw_text),

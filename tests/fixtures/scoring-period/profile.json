@@ -233,7 +233,7 @@
     }
   ],
   "parser_version": "profile_dom_v4",
-  "parser_revision": 2,
+  "parser_revision": 3,
   "history_scope": "professional_mma",
   "history_scope_verified": true,
   "history_exhausted": false,
