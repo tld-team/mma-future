@@ -232,6 +232,78 @@ def test_profile_dom_bout_preserves_event_label_when_event_link_is_absent():
     assert row["event_identity_evidence"] == "profile_dom_event_label_without_source_id"
 
 
+def _unlinked_row_snapshot(row):
+    return {
+        "url": "https://www.tapology.com/fightcenter/fighters/100-jane-doe",
+        "title": "Jane Doe | Tapology",
+        "headings": ["Jane Doe"],
+        "body_text": "Jane Doe Pro MMA Record: 1-0-0",
+        "lines": ["Jane Doe", "Pro MMA Record: 1-0-0"],
+        "history_exhausted": True,
+        "history_loading_evidence": {
+            "canonical_card_dom": True, "first_page_verified": True, "load_complete": True,
+            "navigation_exhausted": True, "hidden_cards": 0, "pagination_present": False, "filters_present": False,
+        },
+        "rows": [dict({"data_bout_id": "237523", "data_sport": "mma", "data_division": None, "data_status": "win"}, **row)],
+    }
+
+
+def _first_history_row(row):
+    snapshot = _unlinked_row_snapshot(row)
+    return parse_profile_snapshot(snapshot, snapshot["url"])["fight_history"][0]
+
+
+def test_league_label_keeps_a_bout_whose_event_has_no_page():
+    row = _first_history_row({
+        "raw_text": "W TKO Jordan Lobida 3-0 0-0 Win Philippines Regional Win 2015 Aug 1 League: Philippines Regional Philippines 5'4\" height",
+        "links": [
+            {"text": "Jordan Lobida", "href": "https://www.tapology.com/fightcenter/fighters/81084-jordan-lobida"},
+            {"text": "2015 Aug 1", "href": "javascript:void(0)"},
+        ],
+    })
+    assert row["event_name"] == "Philippines Regional"
+    assert row["event_identity_evidence"] == "profile_dom_event_label_without_source_id"
+    assert row["source_identity_evidence"] == "profile_dom_bout_id"
+    assert row["source_bout_id"] == "tapology_bout_237523"
+    assert row.get("source_event_id") is None and row.get("event_url") is None
+    assert row["opponent_source_id"] == "tapology_fighter_81084"
+
+
+def test_bout_detail_event_label_names_the_event_this_row_shows():
+    row = _first_history_row({
+        "raw_text": "W TKO Carlos Torres 3-0 0-1 Elbows · 3:00 · R1 Aruba Regional Elbows 3:00 · R1 2015 May 2 add_circle Event: Aruba Regional Billing: Main Card",
+        "links": [{"text": "Carlos Torres", "href": "https://www.tapology.com/fightcenter/fighters/128072-carlos-torres"}],
+    })
+    assert row["event_name"] == "Aruba Regional"
+    assert row["event_identity_evidence"] == "profile_dom_event_label_without_source_id"
+
+
+def test_unlinked_opponent_and_event_are_read_from_the_row_text():
+    row = _first_history_row({
+        "raw_text": "W SUB Joseph Young 0-0 N/A Win Cage Fighting Xtreme Win 2008 Jun 28 League: Cage Fighting Xtreme Michigan",
+        "links": [{"text": "2008 Jun 28", "href": "javascript:void(0)"}],
+    })
+    assert row["opponent_name"] == "Joseph Young"
+    assert row.get("opponent_url") is None and row.get("opponent_source_id") is None
+    assert row["event_name"] == "Cage Fighting Xtreme"
+    assert row["event_identity_evidence"] == "profile_dom_event_label_without_source_id"
+
+
+def test_event_label_is_not_guessed_without_a_repeated_label():
+    row = _first_history_row({
+        "raw_text": "L TKO Elias Garcia 13-3 5-0 Punches · 1:31 · R1 Mexico Regional 2018 Mar 15 add_circle Event: Other Show Billing: Main Card",
+        "links": [{"text": "Elias Garcia", "href": "https://www.tapology.com/fightcenter/fighters/5-elias-garcia"}],
+        "data_status": "loss",
+    })
+    assert row.get("event_name") is None
+    assert row.get("event_identity_evidence") is None
+    flagged = _first_history_row({
+        "raw_text": "W TKO Abdelwahab Elsayed Record Ineligible MMA Ineligible MMA Win Iran Regional Win warning 2022 Jul 22",
+        "links": [{"text": "2022 Jul 22", "href": "javascript:void(0)"}],
+    })
+    assert flagged.get("opponent_name") is None
+
+
 def test_event_profile_output_lowen_tynanes_style_profile():
     snapshot = {
         "title": "Lowen Tynanes | Tapology",

@@ -163,23 +163,42 @@ final class CareerHistory {
 		$source_id = $row['source_bout_id'] ?? '';
 		$source = $source_id ? ( new BoutSourceRepository() )->find_by_source( 'tapology', $source_id ) : null;
 		$existing = $source && $source['bout_id'] ? ( new BoutRepository() )->find( (int) $source['bout_id'] ) : null;
-		$opponent_identity = TapologyFighterUrl::parse( (string) ( $row['opponent_url'] ?? '' ) );
-		if ( ! $opponent_identity ) { return array( 'category' => 'review', 'reason' => 'Opponent source identity is not confirmed.' ); }
-		$opponent_key = $opponent_identity['source_fighter_id'] ?: 'tapology_fighter_url_' . substr( $opponent_identity['source_url_hash'], 0, 24 );
-		if ( ( ! empty( $row['opponent_source_id'] ) && $row['opponent_source_id'] !== $opponent_key ) || $opponent_key === $profile['source_fighter_id'] ) { return array( 'category' => 'review', 'reason' => 'Opponent source identity is not confirmed.' ); }
-		$opp_repo = new FighterSourceRepository();
-		$opp_source = $opp_repo->find_by_source( 'tapology', $opponent_identity['source_fighter_id'] );
-		$url_sources = $opp_repo->find_by_identity_hash( 'tapology', $opponent_identity['source_url_hash'] );
-		$url_fighters = array_unique( array_map( 'intval', array_column( $url_sources, 'fighter_id' ) ) );
-		if ( count( $url_fighters ) > 1 || ( $opp_source && $url_fighters && ! in_array( (int) $opp_source['fighter_id'], $url_fighters, true ) ) ) { throw new \InvalidArgumentException( 'Opponent source ID and exact source URL identify different fighters.' ); }
-		if ( ! $opp_source && $url_sources ) { $opp_source = $url_sources[0]; }
-		$opponent = $opp_source && $opp_source['fighter_id'] ? ( new FighterRepository() )->find( (int) $opp_source['fighter_id'] ) : null;
-		if ( $opponent && ! empty( $opponent['deleted_soft'] ) ) { throw new \InvalidArgumentException( 'Opponent identity is soft-deleted.' ); }
 		$valid_source_bout = $source_id && preg_match( '/^tapology_bout_([0-9]+)$/D', $source_id, $bout_number );
 		$dom_bout_identity = $valid_source_bout && 'profile_dom_bout_id' === ( $row['source_identity_evidence'] ?? '' );
 		$event_source_id = $row['source_event_id'] ?? '';
 		$profile_only_event = $dom_bout_identity && empty( $event_source_id ) && empty( $row['event_url'] ) && ! empty( $row['event_name'] ) && 'profile_dom_event_label_without_source_id' === ( $row['event_identity_evidence'] ?? '' );
-		if ( ! $profile_only_event && ( ! preg_match( '/^tapology_event_([0-9]+)$/D', $event_source_id, $event_number ) || ! preg_match( '~^https://(?:www\.)?tapology\.com/fightcenter/events/' . $event_number[1] . '(?:-|/|$)~', (string) ( $row['event_url'] ?? '' ) ) ) ) { return array( 'category' => 'review', 'reason' => $row['bout_detail_limitation'] ?? 'Event source identity is not confirmed.' ); }
+		$event_confirmed = $profile_only_event || ( preg_match( '/^tapology_event_([0-9]+)$/D', $event_source_id, $event_number ) && preg_match( '~^https://(?:www\.)?tapology\.com/fightcenter/events/' . $event_number[1] . '(?:-|/|$)~', (string) ( $row['event_url'] ?? '' ) ) );
+		$opponent_identity = TapologyFighterUrl::parse( (string) ( $row['opponent_url'] ?? '' ) );
+		$unlinked_opponent = ! $opponent_identity && self::unlinked_opponent( $row ) && $dom_bout_identity && self::proves_career_rows( $profile );
+		// Tapology leaves some MMA bouts out of the official record; one without a source identity changes nothing that counts.
+		$proven_record_ineligible = array_key_exists( 'record_eligible', $row ) && false === $row['record_eligible'] && in_array( $row['record_eligibility_evidence'] ?? '', array( 'source_profile_record_ineligible_mma', 'source_profile_modified_rules_mma' ), true );
+		if ( $proven_record_ineligible && ! $existing && ( ! $event_confirmed || ( ! $opponent_identity && ! $unlinked_opponent ) ) ) { return array( 'category' => 'excluded', 'reason' => 'Record-ineligible MMA bout without a source event or opponent identity.' ); }
+		if ( ! $opponent_identity && ! $unlinked_opponent ) { return array( 'category' => 'review', 'reason' => 'Opponent source identity is not confirmed.' ); }
+		$opponent_key = '';
+		$opponent = null;
+		if ( $unlinked_opponent ) {
+			// The opponent has no source profile: the confirmed source bout ID is the identity, and its other participant is the opponent.
+			$row['opponent_record_raw'] = null;
+			$row['record_evidence'] = (array) ( $row['record_evidence'] ?? array() );
+			$row['record_evidence']['opponent'] = array( 'status' => 'unknown', 'reason' => 'opponent_without_source_profile', 'record' => null, 'evidence' => null );
+			if ( $existing ) {
+				$others = array_values( array_filter( ( new BoutParticipantRepository() )->list_by_bout( (int) $existing['id'] ), static fn( $p ) => (int) $p['fighter_id'] !== $id ) );
+				$opponent = 1 === count( $others ) ? ( new FighterRepository() )->find( (int) $others[0]['fighter_id'] ) : null;
+				if ( ! $opponent ) { throw new \InvalidArgumentException( 'Bout identity conflicts with its canonical participants/event.' ); }
+			}
+		} else {
+			$opponent_key = $opponent_identity['source_fighter_id'] ?: 'tapology_fighter_url_' . substr( $opponent_identity['source_url_hash'], 0, 24 );
+			if ( ( ! empty( $row['opponent_source_id'] ) && $row['opponent_source_id'] !== $opponent_key ) || $opponent_key === $profile['source_fighter_id'] ) { return array( 'category' => 'review', 'reason' => 'Opponent source identity is not confirmed.' ); }
+			$opp_repo = new FighterSourceRepository();
+			$opp_source = $opp_repo->find_by_source( 'tapology', $opponent_identity['source_fighter_id'] );
+			$url_sources = $opp_repo->find_by_identity_hash( 'tapology', $opponent_identity['source_url_hash'] );
+			$url_fighters = array_unique( array_map( 'intval', array_column( $url_sources, 'fighter_id' ) ) );
+			if ( count( $url_fighters ) > 1 || ( $opp_source && $url_fighters && ! in_array( (int) $opp_source['fighter_id'], $url_fighters, true ) ) ) { throw new \InvalidArgumentException( 'Opponent source ID and exact source URL identify different fighters.' ); }
+			if ( ! $opp_source && $url_sources ) { $opp_source = $url_sources[0]; }
+			$opponent = $opp_source && $opp_source['fighter_id'] ? ( new FighterRepository() )->find( (int) $opp_source['fighter_id'] ) : null;
+		}
+		if ( $opponent && ! empty( $opponent['deleted_soft'] ) ) { throw new \InvalidArgumentException( 'Opponent identity is soft-deleted.' ); }
+		if ( ! $event_confirmed ) { return array( 'category' => 'review', 'reason' => $row['bout_detail_limitation'] ?? 'Event source identity is not confirmed.' ); }
 		$event_source = $profile_only_event ? null : ( new EventSourceRepository() )->find_by_source( 'tapology', $event_source_id );
 		$event = $event_source && $event_source['event_id'] ? ( new EventRepository() )->find( (int) $event_source['event_id'] ) : null;
 		if ( $profile_only_event && $existing ) { $event = ( new EventRepository() )->find( (int) $existing['event_id'] ); }
@@ -255,9 +274,10 @@ final class CareerHistory {
 			$name = Sanitizer::text_or_null( $row['opponent_name'] ?? '' ); if ( ! $name ) { throw new \InvalidArgumentException( 'A confirmed opponent name is required.' ); }
 			$opponent_id = ( new FighterRepository() )->insert( array( 'display_name' => $name, 'normalized_name' => Sanitizer::normalize_name( $name ), 'weight_class' => 'unknown', 'status' => 'provisional', 'rankability_status' => 'pending_review', 'is_public' => 0, 'is_rankable' => 0 ) );
 			if ( ! $opponent_id ) { throw new \RuntimeException( 'Could not save historical opponent.' ); }
-			Repository::check( ( new FighterSourceRepository() )->upsert_for_fighter( $opponent_id, array( 'source_type' => 'tapology', 'source_fighter_id' => $opponent_identity['source_fighter_id'], 'source_url' => $opponent_identity['canonical_url'], 'confidence' => 100, 'is_verified' => 0, 'is_primary' => 1 ) ) );
+			// An opponent without a source profile stays a name on this one bout: no source identity, no review.
+			if ( ! $unlinked_opponent ) { Repository::check( ( new FighterSourceRepository() )->upsert_for_fighter( $opponent_id, array( 'source_type' => 'tapology', 'source_fighter_id' => $opponent_identity['source_fighter_id'], 'source_url' => $opponent_identity['canonical_url'], 'confidence' => 100, 'is_verified' => 0, 'is_primary' => 1 ) ) );
+			Review::upsert( (int) ( $profile['_job_id'] ?? 0 ), 'career_opponent', $opponent_key, array( 'fighter_id' => $opponent_id, 'source_url' => $opponent_identity['canonical_url'] ), $actor ); }
 			$opponent = ( new FighterRepository() )->find( $opponent_id );
-			Review::upsert( (int) ( $profile['_job_id'] ?? 0 ), 'career_opponent', $opponent_key, array( 'fighter_id' => $opponent_id, 'source_url' => $opponent_identity['canonical_url'] ), $actor );
 		}
 		if ( ! $event ) { throw new \RuntimeException( 'Historical event was not resolved for apply.' ); }
 		$result_type = in_array( $result, array( 'win', 'loss' ), true ) ? 'win_loss' : ( 'draw' === $result ? 'draw' : 'no_contest' );
@@ -297,8 +317,17 @@ final class CareerHistory {
 			if ( ! $known ) { Repository::check( $wpdb->insert( $t['bout_sources'], array( 'bout_id' => $bout_id, 'event_source_id' => ( new BoutSourceRepository() )->find_event_source_id( (int) $event['id'], 'tapology' ), 'source_type' => 'tapology', 'source_bout_id' => $source_id, 'source_url' => esc_url_raw( $row['bout_url'] ?? '' ), 'identity_hash' => hash( 'sha256', 'tapology|' . $source_id ), 'content_hash' => hash( 'sha256', wp_json_encode( $row ) ), 'raw_payload' => wp_json_encode( $row ), 'created_at' => gmdate( 'Y-m-d H:i:s' ) ) ) ); }
 		}
 		foreach ( $payload as $field => $value ) { ( new FieldProvenanceService() )->upsert_source( 'bout', $bout_id, $field, $value, 'tapology_career_history', $source_id, $actor ); }
-		( new AuditLogService() )->write( 'career_bout_imported', 'bout', $bout_id, $existing, $payload, 'Confirmed career history result', $actor );
+		( new AuditLogService() )->write( 'career_bout_imported', 'bout', $bout_id, $existing, $payload, $unlinked_opponent ? 'Confirmed career history result; the opponent has no source profile' : 'Confirmed career history result', $actor );
 		return array( 'category' => (!empty($record_merge['conflicts'])||!empty($method_conflict))?'conflict':($existing ? 'updated' : 'created'), 'reason'=>!empty($record_merge['conflicts'])?'Conflicting pre-fight record evidence.':(!empty($method_conflict)?'Conflicting confirmed method evidence.':null), 'bout_id' => $bout_id );
+	}
+	/** A profile row that names its opponent without any source link. */
+	public static function unlinked_opponent( array $row ): bool {
+		return '' === trim( (string) ( $row['opponent_url'] ?? '' ) ) && '' === (string) ( $row['opponent_source_id'] ?? '' ) && null !== Sanitizer::text_or_null( $row['opponent_name'] ?? '' );
+	}
+	/** The profile's own rows add up to its stated professional MMA record, each row in scope. */
+	private static function proves_career_rows( array $profile ): bool {
+		$evidence = $profile['career_history_evidence'] ?? null;
+		return is_array( $evidence ) && true === ( $evidence['complete'] ?? false ) && true === ( $evidence['aggregate_matches'] ?? false ) && true === ( $evidence['row_scope_verified'] ?? false );
 	}
 	private function retire_profile_history_placeholder( int $event_id, int $actor ): void {
 		global $wpdb; $tables = CanonicalSchema::table_names(); $events = new EventRepository();
