@@ -32,7 +32,11 @@ final class Processor {
             });
             \WP_CLI::add_command('mmaf data-process refresh-queue',static function($args,$assoc) {
                 // Save as data/latest/source_enrichment_queue.json in the scraper data folder; prepare_fighters.py merges it.
-                $export=(new StaleCandidates())->export(max(0,(int)($assoc['limit']??0)));
+                // --min-net-wins=N (default 3) limits fighters without a stored profile; --min-net-wins=off lists them all.
+                $min=$assoc['min-net-wins']??StaleCandidates::MIN_NET_WINS;
+                if(in_array(strtolower((string)$min),['off','none'],true)){$min=null;}
+                elseif(!is_numeric($min) || (string)(int)$min!==trim((string)$min)){\WP_CLI::error('--min-net-wins takes a whole number or "off".');}
+                $export=(new StaleCandidates())->export(max(0,(int)($assoc['limit']??0)),$min===null?null:(int)$min);
                 \WP_CLI::line(wp_json_encode($export,JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE));
             });
             \WP_CLI::add_command('mmaf data-process status',static function(){ \WP_CLI::line(wp_json_encode(self::status())); });

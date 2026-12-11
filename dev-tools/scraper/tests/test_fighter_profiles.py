@@ -1886,7 +1886,8 @@ def test_build_fighter_profile_queue_merges_local_sources_and_marks_existing(tmp
 
 
 @pytest.mark.parametrize("unchanged_profiles_exist", [False, True])
-def test_build_fighter_profile_queue_strict_daily_retains_missing_cumulative_profiles(tmp_path, unchanged_profiles_exist):
+def test_build_fighter_profile_queue_strict_daily_queues_only_this_cycles_fighters(tmp_path, unchanged_profiles_exist):
+    """Never-scraped fighters of older events are not re-added: the backlog comes from the site's queue."""
     latest_dir = tmp_path / "latest"
     latest_dir.mkdir()
     results_path = latest_dir / "results.json"
@@ -1957,15 +1958,9 @@ def test_build_fighter_profile_queue_strict_daily_retains_missing_cumulative_pro
 
     assert queue["queue_mode"] == "strict-daily"
     assert report["queue_mode"] == "strict-daily"
-    assert queue["unique_profile_urls"] == (2 if unchanged_profiles_exist else 4)
-    assert queue["mode_filtered_count"] == (2 if unchanged_profiles_exist else 0)
-    expected = {
-        "tapology_fighter_101",
-        "tapology_fighter_102",
-    }
-    if not unchanged_profiles_exist:
-        expected.update({"tapology_fighter_201", "tapology_fighter_202"})
-    assert {item["source_fighter_id"] for item in queue["queue"]} == expected
+    assert queue["unique_profile_urls"] == 2
+    assert queue["mode_filtered_count"] == 2
+    assert {item["source_fighter_id"] for item in queue["queue"]} == {"tapology_fighter_101", "tapology_fighter_102"}
     assert all(item["fetch_scope"] == "professional_mma_career" for item in queue["queue"])
 
 

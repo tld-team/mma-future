@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
  * disposition.  The decision only uses accepted professional-MMA evidence.
  */
 final class RankingDispositionService {
-	public const RULE_VERSION = 'ranking-disposition-v5';
+	public const RULE_VERSION = 'ranking-disposition-v6';
 	public const PERMANENT = 'permanent_exclusion';
 	public const TEMPORARY = 'temporary_exclusion';
 	public const CANDIDATE = 'candidate';
@@ -307,20 +307,24 @@ final class RankingDispositionService {
 		$known = ( new \MMAF\DataEngine\Services\Scoring\CareerRecords() )->known_for_fighters( array( $id ) )[ $id ] ?? null;
 		$site = ( new \MMAF\DataEngine\Repositories\FighterStatsRepository() )->records_for_fighters( array( $id ) )[ $id ] ?? null;
 		$site_total = $site ? (int) $site['wins'] + (int) $site['losses'] + (int) $site['draws'] + (int) $site['nc'] : 0;
+		// Without a stored profile the source has still stated a record: the one labelled on the
+		// fighter's latest bout. That record plus the bout's result is the record now; no scrape needed.
+		$bout = ( ! $known && ! ( new ProfileStore() )->for_fighter( $id ) ) ? ( ( new \MMAF\DataEngine\Services\Scoring\BoutRecords() )->latest_for_fighters( array( $id ) )[ $id ] ?? null ) : null;
 		// The results the site holds are a lower bound of the career, so they can only prove "too many".
-		$fights = max( (int) ( $known['record']['pro_fights_count'] ?? 0 ), $site_total );
+		$fights = max( (int) ( $known['record']['pro_fights_count'] ?? 0 ), (int) ( $bout['pro_fights_count'] ?? 0 ), $site_total );
 		if ( $fights > (int) $config['max_pro_fights_count'] ) {
 			$temporary[] = 'pro_fights_over_' . (int) $config['max_pro_fights_count'] . '_unconfirmed';
-			$evidence['pro_fights'] = array( 'count' => $fights, 'source_record' => $known['record'] ?? null, 'site_results' => $site_total );
+			$evidence['pro_fights'] = array( 'count' => $fights, 'source_record' => $known['record'] ?? null, 'bout_record' => $bout, 'site_results' => $site_total );
 		}
-		// Wins and losses come only from the record the source stated: a partial site career could
+		// Wins and losses come only from a record the source stated: a partial site career could
 		// show fewer wins than the fighter has and exclude them wrongly.
-		if ( $known ) {
-			$wins = (int) $known['record']['wins']; $losses = (int) $known['record']['losses'];
-			$allowed = $this->loss_limit( $wins, (array) ( $config['loss_limit_by_wins'] ?? array() ) );
-			if ( null !== $allowed && $losses > $allowed ) {
+		$stated = $known ? array( 'wins' => (int) $known['record']['wins'], 'losses' => (int) $known['record']['losses'], 'source' => $known['source'], 'observed_at' => $known['observed_at'] )
+			: ( $bout ? array( 'wins' => $bout['wins'], 'losses' => $bout['losses'], 'source' => $bout['source'], 'observed_at' => $bout['event_date'], 'bout_id' => $bout['bout_id'] ) : null );
+		if ( $stated ) {
+			$allowed = $this->loss_limit( $stated['wins'], (array) ( $config['loss_limit_by_wins'] ?? array() ) );
+			if ( null !== $allowed && $stated['losses'] > $allowed ) {
 				$temporary[] = 'loss_limit';
-				$evidence['record'] = array( 'wins' => $wins, 'losses' => $losses, 'allowed_losses' => $allowed, 'source' => $known['source'], 'observed_at' => $known['observed_at'] );
+				$evidence['record'] = array( 'wins' => $stated['wins'], 'losses' => $stated['losses'], 'allowed_losses' => $allowed ) + array_diff_key( $stated, array_flip( array( 'wins', 'losses' ) ) );
 			}
 		}
 		$last = $this->latest_known_fight_date( $id );
@@ -328,7 +332,7 @@ final class RankingDispositionService {
 			$temporary[] = 'inactive_' . (int) $config['inactivity_months'] . '_months';
 			$evidence['last_fight'] = array( 'verified' => false, 'date' => $last, 'source' => 'latest_known_fight' );
 		}
-		if ( $temporary ) { $evidence['record_source'] = $known['source'] ?? 'unverified_source_record'; }
+		if ( $temporary ) { $evidence['record_source'] = $known['source'] ?? ( $bout['source'] ?? 'unverified_source_record' ); }
 		return $temporary;
 	}
 	/**

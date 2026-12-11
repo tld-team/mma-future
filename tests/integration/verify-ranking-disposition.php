@@ -22,6 +22,24 @@ function disposition_profile( array $fighter, int $wins, int $losses ): void {
 	( new ProfileStore() )->put( $profile, 'tapology_fighter_profiles_v0_1' );
 }
 
+/** One bout on its own event; $prefight is the record labelled on the bout, proven unless said otherwise. */
+function disposition_bout( array $fighter, string $date, string $result, ?array $prefight, bool $proven = true ): int {
+	global $wpdb; $t = Schema::table_names(); $now = gmdate( 'Y-m-d H:i:s' );
+	$wpdb->insert( $t['events'], array( 'event_name' => 'Disposition bout-record event ' . $fighter['fighter_id'] . ' ' . $date, 'event_date' => $date, 'status' => 'valid', 'created_at' => $now ) );
+	$event = (int) $wpdb->insert_id;
+	$wpdb->insert( $t['bouts'], array( 'event_id' => $event, 'status' => 'valid', 'created_at' => $now ) );
+	$bout = (int) $wpdb->insert_id;
+	$row = array( 'bout_id' => $bout, 'fighter_id' => $fighter['fighter_id'], 'participant_role' => 'fighter_a', 'result_for_fighter' => $result, 'created_at' => $now );
+	if ( $prefight ) {
+		list( $wins, $losses ) = $prefight;
+		$row += array( 'prefight_wins' => $wins, 'prefight_losses' => $losses, 'prefight_draws' => 0, 'prefight_nc' => 0, 'prefight_record_raw' => "$wins-$losses-0" );
+		if ( $proven ) { $row['record_evidence_json'] = wp_json_encode( array( 'contract_version' => 1, 'fighter' => array( 'status' => 'known', 'evidence' => 'labelled_record_at_fight', 'record' => array( 'wins' => $wins, 'losses' => $losses, 'draws' => 0, 'nc' => 0 ) ) ) ); }
+	}
+	$wpdb->insert( $t['bout_participants'], $row );
+	if ( $wpdb->last_error ) { throw new RuntimeException( 'Cannot store the bout fixture: ' . $wpdb->last_error ); }
+	return $bout;
+}
+
 set_exception_handler( static function( Throwable $error ): void { fwrite( STDERR, $error->getMessage() . "\n" ); exit( 1 ); } );
 MigrationRunner::run();
 wp_set_current_user( 1 );
@@ -137,6 +155,39 @@ try {
 	( new ProfileStore() )->put( fixture_profile( $idle, array( fixture_fight( 948880018, $basic_opponent, 'win', array( 'fight_date' => '2024-01-06' ) ) ), array( 'wins' => 3, 'losses' => 0, 'draws' => 0, 'no_contests' => 0 ), $unverified ), 'tapology_fighter_profiles_v0_1' );
 	$idle_decision = $service->classify( $repo->find( $idle['fighter_id'] ), $reference );
 	disposition_expect( RankingDispositionService::TEMPORARY === $idle_decision['outcome'] && in_array( 'inactive_24_months', $idle_decision['reasons'], true ) && 'latest_known_fight' === ( $idle_decision['evidence']['last_fight']['source'] ?? null ), 'the latest known fight proves inactivity without a confirmed record' );
+
+	// Without a stored profile the record labelled on the latest bout, plus its result, is evidence for a pause.
+	$bout_losses = fixture_fighter( 948880040, 'Disposition Bout Record Losses' );
+	$bout_losses_bout = disposition_bout( $bout_losses, '2026-06-01', 'loss', array( 8, 4 ) );
+	$bout_losses_decision = $service->classify( $repo->find( $bout_losses['fighter_id'] ), $reference );
+	disposition_expect( RankingDispositionService::TEMPORARY === $bout_losses_decision['outcome'] && in_array( 'loss_limit', $bout_losses_decision['reasons'], true ) && 'bout_recorded_record' === ( $bout_losses_decision['evidence']['record_source'] ?? null ) && 5 === ( $bout_losses_decision['evidence']['record']['losses'] ?? null ) && $bout_losses_bout === ( $bout_losses_decision['evidence']['record']['bout_id'] ?? null ), '8–4 before a loss is 8–5: over the loss limit without a profile' );
+	disposition_expect( 'ranking-disposition-v6' === $bout_losses_decision['rule_version'], 'the decision carries the new rule version' );
+	$service->apply( $bout_losses['fighter_id'], 1, $reference, false );
+	$stored = $repo->find( $bout_losses['fighter_id'] );
+	disposition_expect( 'paused' === $stored['tracking_mode'] && 'ineligible_loss_limit' === $stored['rankability_status'] && $bout_losses_bout === (int) $stored['tracking_last_checked_bout_id'], 'the bout-record exclusion is a pause with the latest bout as its baseline' );
+	disposition_expect( ! ( new TrackingService() )->recheck_due( $bout_losses['fighter_id'] ), 'without a new bout the pause is not rechecked' );
+	disposition_bout( $bout_losses, '2026-07-01', 'win', array( 10, 3 ) );
+	disposition_expect( ( new TrackingService() )->recheck_due( $bout_losses['fighter_id'] ), 'a new bout makes the paused fighter due for a recheck, as before' );
+	disposition_expect( ! in_array( 'loss_limit', $service->classify( $repo->find( $bout_losses['fighter_id'] ), $reference )['reasons'], true ), 'the new bout\'s record decides again (10–3 before a win passes)' );
+
+	$bout_many = fixture_fighter( 948880042, 'Disposition Bout Record Many Bouts' );
+	disposition_bout( $bout_many, '2026-06-01', 'win', array( 30, 0 ) );
+	$bout_many_decision = $service->classify( $repo->find( $bout_many['fighter_id'] ), $reference );
+	disposition_expect( RankingDispositionService::TEMPORARY === $bout_many_decision['outcome'] && in_array( 'pro_fights_over_30_unconfirmed', $bout_many_decision['reasons'], true ) && 31 === ( $bout_many_decision['evidence']['pro_fights']['count'] ?? null ), '30–0 before a win is 31 bouts: excluded without a profile' );
+
+	$bout_stale = fixture_fighter( 948880043, 'Disposition Bout Record Stale' );
+	disposition_bout( $bout_stale, '2026-06-01', 'loss', array( 4, 1 ) );
+	disposition_bout( $bout_stale, '2026-07-01', 'win', null );
+	disposition_expect( ! in_array( 'loss_limit', $service->classify( $repo->find( $bout_stale['fighter_id'] ), $reference )['reasons'], true ), 'an older bout\'s record is never used when the latest bout has none' );
+
+	$bout_unproven = fixture_fighter( 948880044, 'Disposition Bout Record Unproven' );
+	disposition_bout( $bout_unproven, '2026-06-01', 'loss', array( 8, 11 ), false );
+	disposition_expect( ! in_array( 'loss_limit', $service->classify( $repo->find( $bout_unproven['fighter_id'] ), $reference )['reasons'], true ), 'a bout record without a proven label never excludes' );
+
+	$bout_profiled = fixture_fighter( 948880045, 'Disposition Bout Record With Profile', array( 'date_of_birth' => null, 'birth_year' => null ) );
+	( new ProfileStore() )->put( fixture_profile( $bout_profiled, array(), array( 'wins' => 3, 'losses' => 6, 'draws' => 0, 'no_contests' => 0 ), array( 'career_record_evidence' => array( 'scope' => 'all_combat_sports', 'verified' => false ) ) ), 'tapology_fighter_profiles_v0_1' );
+	disposition_bout( $bout_profiled, '2026-06-01', 'loss', array( 8, 4 ) );
+	disposition_expect( ! in_array( 'loss_limit', $service->classify( $repo->find( $bout_profiled['fighter_id'] ), $reference )['reasons'], true ), 'a fighter with a stored profile is judged on the profile, not on a bout record' );
 
 	// Bouts in other sports never hold a fighter back: only the professional MMA record counts.
 	$boxing_profile = static function( array $fighter, int $source, string $scraped_at ) use ( $basic_opponent ): array {

@@ -173,12 +173,44 @@ try {
  // Owed profiles: only rule-passing fighters whose stored profile cannot cover what the site knows.
  $stale=new \MMAF\DataEngine\Services\DataPipeline\StaleCandidates();
  $owedFor=static fn()=>array_column($stale->items(),null,'fighter_id');
+ $owedAll=static fn()=>array_column($stale->items(0,null),null,'fighter_id');
  $wpdb->update($p['profiles'],['source_fetched_at'=>'2026-05-01 00:00:00'],['source_type'=>'tapology','source_fighter_id'=>$candidate['source_fighter_id']]);
  $owed=$owedFor();$owedItem=$owed[$candidate['fighter_id']]??null;
  check($owedItem && in_array($owedItem['stale_reason'],['new_fight_after_profile','career_evidence_missing'],true) && in_array($owedItem['ranking_tier'],[1,3],true) && $owedItem['priority']>=1000,'a candidate whose profile predates a known fight is owed a profile');
- $foeItem=$owed[$foe['fighter_id']]??null;
+ $foeItem=$owedAll()[$foe['fighter_id']]??null;
  check($foeItem && $foeItem['stale_reason']==='profile_missing' && $foeItem['source_url']===$foe['source_url'] && $foeItem['age_known'],'a rule-passing fighter the site holds no profile for is owed one, from the source link');
- $owedExport=$stale->export();check(array_sum($owedExport['tiers'])===count($owedExport['items']) && count($owedExport['tiers'])===4 && $owedExport['purpose']==='owed_ranking_profiles','the export counts every owed profile by tier');
+ // Without a stored profile: net wins from the record labelled on the latest bout, default at least 3.
+ check(!isset($owed[$foe['fighter_id']]) && $foeItem['net_wins']===-1 && $foeItem['record_source']==='site_results','below the net-wins threshold a fighter without a profile is not owed one by default');
+ $foeRow=(int)$wpdb->get_var($wpdb->prepare("SELECT id FROM {$t['bout_participants']} WHERE fighter_id=%d LIMIT 1",$foe['fighter_id']));
+ $labelBout=static function(int $row,int $wins,int $losses,bool $proven=true) use($wpdb,$t){
+  $proof=$proven?wp_json_encode(['contract_version'=>1,'fighter'=>['status'=>'known','evidence'=>'labelled_record_at_fight','record'=>['wins'=>$wins,'losses'=>$losses,'draws'=>0,'nc'=>0]]]):null;
+  $wpdb->update($t['bout_participants'],['prefight_wins'=>$wins,'prefight_losses'=>$losses,'prefight_draws'=>0,'prefight_nc'=>0,'prefight_record_raw'=>"$wins-$losses-0",'record_evidence_json'=>$proof],['id'=>$row]);
+ };
+ $labelBout($foeRow,5,1);$foeLabelled=$owedFor()[$foe['fighter_id']]??null;
+ check($foeLabelled && $foeLabelled['net_wins']===3 && $foeLabelled['record']==='5-2-0-0' && $foeLabelled['record_source']==='bout_recorded_record','the record labelled on the latest bout plus its result gives the net wins (5-1 before a loss is 5-2, net 3)');
+ check(!isset(array_column($stale->items(0,4),null,'fighter_id')[$foe['fighter_id']]),'a higher threshold leaves the fighter out');
+ $labelBout($foeRow,5,1,false);check(!isset($owedFor()[$foe['fighter_id']]),'an unproven bout record is not used for the threshold');
+ $labelBout($foeRow,5,2);check(!isset($owedAll()[$foe['fighter_id']]),'over the loss limit by the bout-recorded record (5-3) no profile is owed, whatever the threshold');
+ $labelBout($foeRow,28,2);check(!isset($owedAll()[$foe['fighter_id']]),'over 30 fights by the bout-recorded record no profile is owed');
+ // Order: inside the same tier, age and score, more net wins first.
+ $netFixture=static function(int $source,string $name,int $wins,int $losses) use($wpdb,$t,$labelBout):array{
+  $fighter=fixture_fighter($source,$name);$opponent=fixture_fighter($source+1,$name.' opponent');$now=gmdate('Y-m-d H:i:s');
+  $wpdb->insert($t['events'],['event_name'=>$name.' event','event_date'=>'2026-10-05','status'=>'valid','created_at'=>$now]);$event=(int)$wpdb->insert_id;
+  $wpdb->insert($t['bouts'],['event_id'=>$event,'status'=>'valid','created_at'=>$now]);$bout=(int)$wpdb->insert_id;
+  $wpdb->insert($t['bout_participants'],['bout_id'=>$bout,'fighter_id'=>$fighter['fighter_id'],'opponent_fighter_id'=>$opponent['fighter_id'],'participant_role'=>'fighter_a','result_for_fighter'=>'win','created_at'=>$now]);$row=(int)$wpdb->insert_id;
+  $wpdb->insert($t['bout_participants'],['bout_id'=>$bout,'fighter_id'=>$opponent['fighter_id'],'opponent_fighter_id'=>$fighter['fighter_id'],'participant_role'=>'fighter_b','result_for_fighter'=>'loss','created_at'=>$now]);
+  if($wpdb->last_error){throw new RuntimeException('Cannot store the net-wins fixture: '.$wpdb->last_error);}
+  $labelBout($row,$wins,$losses);
+  return [$fighter,$opponent];
+ };
+ [$netLow,$netLowFoe]=$netFixture(949660201,'Owed net three',2,0);
+ [$netHigh]=$netFixture(949660211,'Owed net six',5,0);
+ $netOrder=array_column($stale->items(),'fighter_id');$netItems=array_column($stale->items(),null,'fighter_id');
+ check(($netItems[$netHigh['fighter_id']]['net_wins']??null)===6 && ($netItems[$netLow['fighter_id']]['net_wins']??null)===3 && $netItems[$netHigh['fighter_id']]['ranking_tier']===$netItems[$netLow['fighter_id']]['ranking_tier'],'two fighters without a profile are owed with their bout-recorded net wins');
+ check(array_search($netHigh['fighter_id'],$netOrder,true)<array_search($netLow['fighter_id'],$netOrder,true),'more net wins come first');
+ check(!isset($netItems[$netLowFoe['fighter_id']]) && isset($owedAll()[$netLowFoe['fighter_id']]),'an 0-1 fighter passes the rules but stays below the threshold');
+ $wpdb->update($t['bout_participants'],['prefight_wins'=>null,'prefight_losses'=>null,'prefight_draws'=>null,'prefight_nc'=>null,'prefight_record_raw'=>null,'record_evidence_json'=>null],['id'=>$foeRow]);
+ $owedExport=$stale->export();check(array_sum($owedExport['tiers'])===count($owedExport['items']) && count($owedExport['tiers'])===4 && $owedExport['purpose']==='owed_ranking_profiles' && $owedExport['min_net_wins']===3,'the export counts every owed profile by tier and states its net-wins threshold');
  $wpdb->update($p['profiles'],['source_fetched_at'=>gmdate('Y-m-d H:i:s')],['source_type'=>'tapology','source_fighter_id'=>$candidate['source_fighter_id']]);
  $fresh=$owedFor()[$candidate['fighter_id']]??null;
  check(!$fresh || $fresh['stale_reason']==='career_evidence_missing','a profile fetched after the last known fight is owed only for missing career evidence');
@@ -200,8 +232,8 @@ try {
  $wpdb->update($t['fighters'],['date_of_birth'=>null,'birth_year'=>null],['id'=>$candidate['fighter_id']]);
  $noAge=$owedFor()[$candidate['fighter_id']]??null;
  check($noAge && !$noAge['age_known'],'a fighter without a date of birth is owed a profile, the source of a date of birth');
- $order=array_column($stale->items(),'fighter_id');
- check(array_search($foe['fighter_id'],$order,true)<array_search($candidate['fighter_id'],$order,true) || (int)($owedFor()[$foe['fighter_id']]['ranking_tier']??9)!==(int)$noAge['ranking_tier'],'inside a tier, fighters with a known age come first');
+ $order=array_column($stale->items(0,null),'fighter_id');
+ check(array_search($foe['fighter_id'],$order,true)<array_search($candidate['fighter_id'],$order,true) || (int)($owedAll()[$foe['fighter_id']]['ranking_tier']??9)!==(int)$noAge['ranking_tier'],'inside a tier, fighters with a known age come first');
  $wpdb->update($t['fighters'],['date_of_birth'=>'1980-01-01'],['id'=>$candidate['fighter_id']]);
  check(!isset($owedFor()[$candidate['fighter_id']]),'a fighter over the age limit is not scraped');
  $wpdb->update($t['fighters'],['date_of_birth'=>'2000-01-01'],['id'=>$candidate['fighter_id']]);
