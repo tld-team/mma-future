@@ -34,8 +34,13 @@ try{
  check(array_column(array_slice($m['items'],0,2),'fighter_id')===[(int)$ids[0],(int)$ids[1]],'equal movement resolves by better current rank');
  $wpdb->query($wpdb->prepare("DELETE FROM {$t['ranking_snapshots']} WHERE ranking_run_id=%d",$b));snapshots($b,[3,4,1,2,5]);$m=$service->movers();check($m['status']==='unchanged'&&$m['items']===[],'identical rankings have an explicit unchanged state');
  $wpdb->query($wpdb->prepare("DELETE FROM {$t['ranking_snapshots']} WHERE ranking_run_id IN (%d,%d)",$a,$b));snapshots($a,[1,2,3,4,5]);snapshots($b,[2,3,4,5,6,1]);$m=$service->movers();
- check($m['status']==='available'&&array_column($m['items'],'rank_change')===[-1,-1,-1],'a board with only declines still shows movers');
+ check($m['status']==='unchanged'&&$m['items']===[],'a newcomer at the top does not turn every fighter below it into a mover');
  check($m['new_entries'][0]['current_rank']===1 && $m['new_entries'][0]['rank_change']===null,'newcomers retain their current rank without fabricated movement');
+ $wpdb->query($wpdb->prepare("DELETE FROM {$t['ranking_snapshots']} WHERE ranking_run_id IN (%d,%d)",$a,$b));snapshots($a,[1,2,3,4,5,6]);snapshots($b,[1=>1,2=>2,3=>3,4=>4,5=>5]);$m=$service->movers();
+ check($m['status']==='unchanged'&&$m['items']===[],'a fighter leaving the top does not turn every fighter below it into a mover');
+ $wpdb->query($wpdb->prepare("DELETE FROM {$t['ranking_snapshots']} WHERE ranking_run_id IN (%d,%d)",$a,$b));snapshots($a,[1,2,3,4,5]);snapshots($b,[3,4,5,6,2,1]);$m=$service->movers();
+ check(array_column($m['items'],'rank_change')===[4,-1,-1]&&$m['items'][0]['fighter_id']===(int)$ids[4],'movement counts the fighters overtaken, not the places taken by newcomers');
+ check($m['items'][0]['previous_rank']===5&&$m['items'][0]['current_rank']===2&&$m['items'][1]['current_rank']===3,'mover positions stay the visible list positions');
  $wpdb->query($wpdb->prepare("DELETE FROM {$t['ranking_snapshots']} WHERE ranking_run_id IN (%d,%d)",$a,$b));snapshots($a,[5,4,3,2,1]);snapshots($b,[1,2,3,4,5,6]);
  $wpdb->update($t['fighters'],['in_ufc'=>1],['id'=>$ids[2]]);$m=$service->movers();
  check($m['status']==='available'&&array_column($m['items'],'rank_change')===[3,-3,1],'a UFC signing does not disable movement for the remaining fighters');

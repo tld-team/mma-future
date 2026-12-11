@@ -22,7 +22,7 @@ $top_five = array_map( static function( $r ) {
 <?php mmaf_presentation_link( $rankings_link, $rankings_link_class ); ?>
             </div>
 
-<?php if ( in_array( $movers['status'] ?? '', array( 'available', 'unchanged' ), true ) ) : ?><p class="text-xs text-slate-500 mb-6">Biggest rises and falls among currently listed fighters. Ranking updates: <?php echo esc_html( mmaf_display_date( $movers['previous_activated_at'] ) ); ?> → <?php echo esc_html( mmaf_display_date( $movers['current_activated_at'] ) ); ?></p><?php endif; ?>
+<?php if ( in_array( $movers['status'] ?? '', array( 'available', 'unchanged' ), true ) ) : ?><p class="text-xs text-slate-500 mb-6">Biggest rises and falls among fighters listed in both ranking updates, so new entries do not count as movement. Ranking updates: <?php echo esc_html( mmaf_display_date( $movers['previous_activated_at'] ) ); ?> → <?php echo esc_html( mmaf_display_date( $movers['current_activated_at'] ) ); ?></p><?php endif; ?>
 <?php if ( ! $top_movers ) : ?><p class="text-sm text-slate-500"><?php echo esc_html( $movers['message'] ); ?></p><?php endif; ?>
             <!-- Top Movers Cards -->
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -38,6 +38,10 @@ $top_five = array_map( static function( $r ) {
                         ? 'text-[#16A34A]' 
                         : 'text-[#DC2626]';
                     $sign = $mover['change'] > 0 ? '+' : '';
+                    $places = 1 === abs( (int) $mover['change'] ) ? 'place' : 'places';
+                    // The change counts only fighters listed in both updates. When fighters joined or left the list in
+                    // between, the visible positions moved by a different amount, so only the current one is shown.
+                    $positions_match = (int) $mover['previous_rank'] - (int) $mover['current_rank'] === (int) $mover['change'];
                     ?>
                     <article class="bg-white rounded-xl ring-1 ring-black/10 shadow-sm p-5 transition-all duration-200 ease-out hover:shadow-md">
                         <a href="<?php echo esc_url($mover['url']); ?>" 
@@ -66,7 +70,7 @@ $top_five = array_map( static function( $r ) {
                                     
                                     <!-- Delta as plain text -->
                                     <span class="text-sm font-medium <?php echo esc_attr($delta_text_classes); ?>">
-                                        <?php echo esc_html($sign . $mover['change']); ?> places · #<?php echo (int) $mover['previous_rank']; ?> → #<?php echo (int) $mover['current_rank']; ?>
+                                        <?php echo esc_html( $sign . $mover['change'] . ' ' . $places ); ?> · <?php if ( $positions_match ) : ?>#<?php echo (int) $mover['previous_rank']; ?> → #<?php echo (int) $mover['current_rank']; ?><?php else : ?>now #<?php echo (int) $mover['current_rank']; ?><?php endif; ?>
                                     </span>
                                 </div>
                             </div>

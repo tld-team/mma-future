@@ -17,6 +17,7 @@ function overview_render($show,$link=null): array {
     $movers=['status'=>'available','previous_activated_at'=>'2026-10-12','current_activated_at'=>'2026-10-14','items'=>[
         ['display_name'=>'Rising fixture','rank_change'=>4,'previous_rank'=>5,'current_rank'=>1,'permalink'=>'/rising/'],
         ['display_name'=>'Falling fixture','rank_change'=>-4,'previous_rank'=>1,'current_rank'=>5,'permalink'=>'/falling/'],
+        ['display_name'=>'Shifted fixture','rank_change'=>1,'previous_rank'=>8,'current_rank'=>9,'permalink'=>'/shifted/'],
     ]];
     $data=['items'=>[]];$prefix='fixture';ob_start();
     require get_template_directory().'/template-parts/integration/home-rankings.php';
@@ -29,5 +30,6 @@ overview_check($xpath->query('//h2[text()="The leaders"]/following-sibling::a[@h
 overview_check($xpath->query('//a[@href="https://example.test/all-rankings/"]')->length===2,'each ranking section has its own CTA');
 overview_check(str_contains($html,'+4 places · #5 → #1') && str_contains($html,'-4 places · #1 → #5'),'both movement directions display their signed change and positions');
 overview_check($xpath->query('//a[@href="/falling/"]//div[contains(@style,"220, 38, 38")]')->length===1,'a decline uses the loss treatment');
+overview_check(str_contains($html,'+1 place · now #9') && !str_contains($html,'#8'),'a change that newcomers offset shows only the current position, with a singular place');
 [$html,$xpath]=overview_render(true,['url'=>'https://example.test/custom-rankings/','title'=>'Explore rankings','target'=>'_blank']);
 overview_check($xpath->query('//a[@href="https://example.test/custom-rankings/" and @target="_blank" and @rel="noopener noreferrer"]')->length===2,'both CTAs preserve the configured editorial link and safe target');
