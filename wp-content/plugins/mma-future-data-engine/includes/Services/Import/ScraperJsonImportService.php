@@ -272,7 +272,7 @@ final class ScraperJsonImportService {
 				}
 
 				$source = $this->event_sources->find_by_source( self::SOURCE, $source_event_id );
-				if ( $source && ! empty( $source['identity_hash'] ) && $source['identity_hash'] !== $identity_hash ) {
+				if ( $source && ! empty( $source['identity_hash'] ) && $source['identity_hash'] !== $identity_hash && ! SourceIdentity::same_event( ! empty( $source['event_id'] ) ? $this->events->find( (int) $source['event_id'] ) : null, $event ) ) {
 					$this->summary['events_needs_review_conflict']++;
 					$this->log_item( $run_id, 'event', $source_event_id, $identity_hash, $content_hash, (int) $source['event_id'], 'conflict', 'conflict', array( 'Existing source mapping identity_hash differs; canonical event was not overwritten.' ) );
 					continue;
@@ -370,7 +370,7 @@ final class ScraperJsonImportService {
 					}
 
 					$source = $this->bout_sources->find_by_source( self::SOURCE, $source_bout_id );
-					if ( $source && ! empty( $source['identity_hash'] ) && $source['identity_hash'] !== $identity_hash ) {
+					if ( $source && ! empty( $source['identity_hash'] ) && $source['identity_hash'] !== $identity_hash && ! SourceIdentity::same_bout( ! empty( $source['bout_id'] ) ? $this->bouts->find( (int) $source['bout_id'] ) : null, $event_id, array( $fighter_a_id, $fighter_b_id ) ) ) {
 						$this->summary['bouts_needs_review_conflict']++;
 						$this->summary['needs_review_count']++;
 						$this->log_item( $run_id, 'bout', $source_bout_id, $identity_hash, $content_hash, (int) ( $source['bout_id'] ?? 0 ) ?: null, 'needs_review', 'source_identity_conflict', array_merge( $warnings, array( 'Existing source mapping identity_hash differs; canonical bout participants were not overwritten.' ) ) );

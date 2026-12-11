@@ -112,7 +112,11 @@ final class BoutImportPreviewService {
 				$action       = (string) $matched_source['content_hash'] === $content_hash ? 'no_change_candidate' : 'update_candidate';
 				$reason       = 'Exact source bout mapping exists.';
 
-				if ( ! empty( $matched_source['identity_hash'] ) && $matched_source['identity_hash'] !== $identity_hash ) {
+				$preview_fighters = array();
+				foreach ( array( 'fighter_a', 'fighter_b' ) as $side ) {
+					$preview_fighters[] = (int) ( $fighter_previews[ $this->fighter_ref_key( (array) ( $bout[ $side ] ?? array() ) ) ]['matched_fighter_id'] ?? 0 );
+				}
+				if ( ! empty( $matched_source['identity_hash'] ) && $matched_source['identity_hash'] !== $identity_hash && ! SourceIdentity::same_bout( $matched_bout, (int) ( $event_preview['matched_event_id'] ?? 0 ), $preview_fighters ) ) {
 					$action     = 'review_source_identity_conflict';
 					$reason     = 'Exact source bout mapping has a different identity; the canonical bout will not be changed automatically.';
 					$warnings[] = 'source_bout_id ' . $source_bout_id . ' is mapped but incoming identity_hash differs; review is required before changing the canonical bout.';
