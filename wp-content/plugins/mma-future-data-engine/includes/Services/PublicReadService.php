@@ -12,6 +12,8 @@ use MMAF\DataEngine\Services\Scoring\ScoringFights;
 
 /** One public contract for templates and REST. No administrator visibility bypass. */
 final class PublicReadService extends AbstractRestController {
+	/** Top movers compare the active ranking with the one in force this many days ago. */
+	public const MOVERS_WINDOW_DAYS=7;
 	private RestReadRepository $read;
 	private PublicReadRepository $public;
 	public function __construct() { $this->read=new RestReadRepository(); $this->public=new PublicReadRepository(); }
@@ -111,24 +113,48 @@ final class PublicReadService extends AbstractRestController {
         $message=$supported && FormulaRegistry::uses_known_points($active['formula_version']??null)?'Provisional sum of known components; no final score or main ranking position yet.':($supported?'Provisional points from known accepted fights; no main ranking position.':'The active methodology has no provisional ranking view.');
         return array_merge($this->dates($active),['view'=>'provisional','board'=>$board,'formula_version'=>$active['formula_version']??null,'active_ranking_run_id'=>$active?(int)$active['id']:null,'page'=>$options['page'],'per_page'=>$options['per_page'],'total'=>$result['total'],'total_pages'=>(int)ceil($result['total']/$options['per_page']),'items'=>$items,'available_boards'=>$supported?array_keys(self::board_labels()):[],'message'=>$message]);
     }
+	/**
+	 * The biggest rises and falls over the last MOVERS_WINDOW_DAYS days: the active ranking against
+	 * the one in force at the end of the day that many days ago (UTC), so the baseline is stable
+	 * within a day. When that ranking is not comparable or the history is shorter, the oldest
+	 * comparable update inside the window is used ('partial'); without any update in the window the
+	 * latest update is shown instead ('none'). 'items' keeps the largest movements of either kind.
+	 */
 	public function movers( string $board='overall', int $limit=3, array $options=[] ) {
 		$board=self::board($board); if(!isset(self::board_labels()[$board])) { return new \WP_Error('mmaf_invalid_board','Unknown ranking board.',array('status'=>400)); }
 		$current=$this->read->active_ranking_run(); $previous=$current?$this->public->previous_activation((int)$current['id'],$board):null;
-		$response=array('board'=>$board,'active_ranking_run_id'=>$current?(int)$current['id']:null,'previous_ranking_run_id'=>$previous?(int)$previous['id']:null,'current_activated_at'=>$this->dates($current)['ranking_activated_at'],'previous_activated_at'=>$this->utc($previous['activated_at'] ?? null),'current_calculated_at'=>$this->utc($current['calculated_at'] ?? null),'previous_calculated_at'=>$this->utc($previous['calculated_at'] ?? null),'status'=>'unavailable','message'=>'Comparison unavailable.','items'=>array(),'new_fighter_ids'=>array(),'new_entries'=>array());
+		$response=array('board'=>$board,'active_ranking_run_id'=>$current?(int)$current['id']:null,'previous_ranking_run_id'=>$previous?(int)$previous['id']:null,'current_activated_at'=>$this->dates($current)['ranking_activated_at'],'previous_activated_at'=>$this->utc($previous['activated_at'] ?? null),'current_calculated_at'=>$this->utc($current['calculated_at'] ?? null),'previous_calculated_at'=>$this->utc($previous['calculated_at'] ?? null),'window_days'=>self::MOVERS_WINDOW_DAYS,'window_coverage'=>null,'compared_from'=>null,'status'=>'unavailable','message'=>'Comparison unavailable.','items'=>array(),'risers'=>array(),'fallers'=>array(),'new_fighter_ids'=>array(),'new_entries'=>array());
         if($current && $previous && ($current['formula_version']!==$previous['formula_version'] || ($current['data_scope_version']??'legacy_partial_v1')!==($previous['data_scope_version']??'legacy_partial_v1'))){$response['reason']='methodology_changed';$response['message']='Ranking methodology changed. Movers will be available after two comparable activations.';return $response;}
-		if(!$current || !$previous || $current['formula_version']!==$previous['formula_version'] || $this->json_value($current['formula_config_snapshot'])!==$this->json_value($previous['formula_config_snapshot']) || ($current['data_scope_version'] ?? 'legacy_partial_v1')!==($previous['data_scope_version'] ?? 'legacy_partial_v1') || !in_array($board,$this->public->boards((int)$previous['id']),true)) { return $response; }
-		$rows=$this->public->movers((int)$current['id'],(int)$previous['id'],$board,$limit); $this->prime(array_column($rows,'wp_post_id'));
-		foreach($rows as $r) {
-
-			if(0===(int)$r['rank_change'] || count($response['items'])>=max(1,min(10,$limit))) { continue; }
-			$p=$this->profile_data($r['wp_post_id']); $response['items'][]=array('fighter_id'=>(int)$r['fighter_id'],'display_name'=>$r['display_name'],'current_rank'=>(int)$r['current_rank'],'previous_rank'=>(int)$r['previous_rank'],'rank_change'=>(int)$r['rank_change'],'direction'=>(int)$r['rank_change']>0?'up':'down','permalink'=>$p['permalink'],'image'=>$p['image']);
+		if(!$current || !$previous || !$this->comparable_run($current,$previous,$board)) { return $response; }
+		$cutoff=gmdate('Y-m-d 23:59:59',time()-self::MOVERS_WINDOW_DAYS*86400);
+		$history=$this->public->movement_baselines((int)$current['id'],$board,$cutoff); $baseline=$previous;
+		foreach($history['candidates'] as $candidate) {
+			$run=(int)$candidate['ranking_run_id']===(int)$previous['id']?$previous:(new \MMAF\DataEngine\Repositories\RankingRunRepository())->find((int)$candidate['ranking_run_id']);
+			if($run && $this->comparable_run($current,$run,$board)) { $run['activated_at']=$candidate['activated_at']; $baseline=$run; break; }
 		}
+		$updated_in_window=null!==$history['current_activated_at'] && $history['current_activated_at']>$cutoff;
+		$response['window_coverage']=!$updated_in_window?'none':($baseline['activated_at']<=$cutoff?'full':'partial');
+		$response['compared_from']=$this->utc('full'===$response['window_coverage']?$cutoff:$baseline['activated_at']);
+		$response['previous_ranking_run_id']=(int)$baseline['id']; $response['previous_activated_at']=$this->utc($baseline['activated_at']); $response['previous_calculated_at']=$this->utc($baseline['calculated_at'] ?? null);
+		$limit=max(1,min(10,$limit));
+		$rows=$this->public->movers((int)$current['id'],(int)$baseline['id'],$board,$limit); $this->prime(array_column($rows,'wp_post_id'));
+		foreach($rows as $r) {
+			$change=(int)$r['rank_change']; if(0===$change) { continue; }
+			$p=$this->profile_data($r['wp_post_id']); $item=array('fighter_id'=>(int)$r['fighter_id'],'display_name'=>$r['display_name'],'current_rank'=>(int)$r['current_rank'],'previous_rank'=>(int)$r['previous_rank'],'rank_change'=>$change,'direction'=>$change>0?'up':'down','permalink'=>$p['permalink'],'image'=>$p['image']);
+			if(count($response['items'])<$limit) { $response['items'][]=$item; }
+			$side=$change>0?'risers':'fallers'; if(count($response[$side])<$limit) { $response[$side][]=$item; }
+		}
+        $previous=$baseline;
         $new=$this->public->new_entries((int)$current['id'],(int)$previous['id'],$board,$options);$this->prime(array_column($new['rows'],'wp_post_id'));
         foreach($new['rows'] as $r){$response['new_fighter_ids'][]=(int)$r['fighter_id'];$p=$this->profile_data($r['wp_post_id']);$response['new_entries'][]=['fighter_id'=>(int)$r['fighter_id'],'display_name'=>$r['display_name'],'current_rank'=>(int)$r['current_rank'],'previous_rank'=>null,'rank_change'=>null,'label'=>'New','permalink'=>$p['permalink']];}
         if(isset($options['new_page']) || isset($options['new_per_page'])){$response['new_total']=$new['total'];$response['new_page']=max(1,(int)($options['new_page']??1));$response['new_per_page']=min(100,max(1,(int)($options['new_per_page']??25)));$response['new_total_pages']=(int)ceil($new['total']/$response['new_per_page']);}
 		$response['status']=$response['items']?'available':'unchanged'; $response['message']=$response['items']?null:'No rank changes between these ranking updates.'; return $response;
 	}
 
+	/** Two runs rank the same thing: same formula, rules and career scope, and both have the board. */
+	private function comparable_run( array $current, array $other, string $board ): bool {
+		return $current['formula_version']===$other['formula_version'] && $this->json_value($current['formula_config_snapshot'])===$this->json_value($other['formula_config_snapshot']) && ($current['data_scope_version'] ?? 'legacy_partial_v1')===($other['data_scope_version'] ?? 'legacy_partial_v1') && in_array($board,$this->public->boards((int)$other['id']),true);
+	}
     public function fighter_cards(array $posts): array {
         $rows=$this->public->cards($posts);$this->prime(array_column($rows,'wp_post_id'));$out=[];$active=$this->read->active_ranking_run();$scoring=(new \MMAF\DataEngine\Services\Scoring\PublicAssessments())->for_fighters(array_column($rows,'id'),$active);$dates=$this->dates($active);
         $rankMap=$active?$this->public->rank_map((int)$active['id'],'overall'):[];

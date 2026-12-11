@@ -96,6 +96,20 @@ final class PublicReadRepository {
         if($run){$run['activated_at']=$row['activated_at'];}return $run;
     }
     /**
+     * Activations a movement window can start from, oldest first: the one in force at $cutoff
+     * (UTC), then every later one before the current activation. Re-activations of the active
+     * run are not comparison points. 'current_activated_at' is null without a ledger entry.
+     */
+    public function movement_baselines(int $active_id,string $board,string $cutoff): array {
+        global $wpdb;$ledger=\MMAF\DataEngine\Services\Operations\Schema::tables()['activations'];
+        $current=$wpdb->get_row($wpdb->prepare("SELECT activated_at,audit_id FROM $ledger WHERE ranking_run_id=%d AND board_key=%s ORDER BY activated_at DESC,audit_id DESC LIMIT 1",$active_id,$board),ARRAY_A);
+        if(!$current){return ['current_activated_at'=>null,'candidates'=>[]];}
+        $before=$wpdb->prepare("board_key=%s AND ranking_run_id<>%d AND (activated_at<%s OR (activated_at=%s AND audit_id<%d))",$board,$active_id,$current['activated_at'],$current['activated_at'],$current['audit_id']);
+        $in_force=$wpdb->get_results($wpdb->prepare("SELECT ranking_run_id,activated_at FROM $ledger WHERE $before AND activated_at<=%s ORDER BY activated_at DESC,audit_id DESC LIMIT 1",$cutoff),ARRAY_A)?:[];
+        $later=$wpdb->get_results($wpdb->prepare("SELECT ranking_run_id,activated_at FROM $ledger WHERE $before AND activated_at>%s ORDER BY activated_at,audit_id LIMIT 50",$cutoff),ARRAY_A)?:[];
+        return ['current_activated_at'=>$current['activated_at'],'candidates'=>array_merge($in_force,$later)];
+    }
+    /**
      * Movement is the number of places gained or lost among fighters listed in both updates.
      * The visible ranks also shift when fighters join or leave the list: 300 newcomers above a
      * fighter push them 300 places down without a single fighter overtaking them, and every
@@ -107,7 +121,8 @@ final class PublicReadRepository {
         $current_rows=$this->public_ranked_snapshot($current,$board);
         $previous_rows=$this->public_ranked_snapshot($previous,$board);
         $shared="SELECT c.fighter_id,c.rank_position current_rank,p.rank_position previous_rank,c.display_name,c.wp_post_id,CAST(ROW_NUMBER() OVER (ORDER BY p.rank_position,c.fighter_id) AS SIGNED)-CAST(ROW_NUMBER() OVER (ORDER BY c.rank_position,c.fighter_id) AS SIGNED) rank_change FROM ($current_rows) c JOIN ($previous_rows) p ON p.fighter_id=c.fighter_id";
-        $rows=$wpdb->get_results($wpdb->prepare("SELECT m.fighter_id,m.current_rank,m.previous_rank,m.rank_change,m.display_name,m.wp_post_id FROM ($shared) m WHERE m.rank_change<>0 ORDER BY ABS(m.rank_change) DESC,m.current_rank,m.fighter_id LIMIT %d",min(10,max(1,$limit))),ARRAY_A);
+        // The $limit largest rises and the $limit largest falls, largest movement first.
+        $rows=$wpdb->get_results($wpdb->prepare("SELECT x.fighter_id,x.current_rank,x.previous_rank,x.rank_change,x.display_name,x.wp_post_id FROM (SELECT m.*,ROW_NUMBER() OVER (PARTITION BY (m.rank_change>0) ORDER BY ABS(m.rank_change) DESC,m.current_rank,m.fighter_id) side_position FROM ($shared) m WHERE m.rank_change<>0) x WHERE x.side_position<=%d ORDER BY ABS(x.rank_change) DESC,x.current_rank,x.fighter_id",min(10,max(1,$limit))),ARRAY_A);
         if($wpdb->last_error){throw new \RuntimeException('Cannot read ranking movement.');}
         return $rows?:[];
     }
