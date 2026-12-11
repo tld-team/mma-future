@@ -18,6 +18,16 @@ use MMAF\DataEngine\Migrations\Schema as Canonical;
  * without a date of birth is listed too, after those with one: the career and gender evidence are
  * owed either way, and a date of birth comes with them when Tapology lists one.
  *
+ * A fighter the site holds no profile for (profile_missing) is listed only when their net wins
+ * (wins minus losses) reach a threshold, default 3: the top half of the ranking holds almost no one
+ * below it, and every profile fetch is slow attended work. The record is the one the source labelled
+ * on their latest bout plus its result (BoutRecords); it also re-checks the loss limit and the
+ * 30-fight cap. Without a labelled record the results the site holds stand in. The list is ordered
+ * by net wins inside the same tier, age and score.
+ *
+ * This export is the only source of backlog profile fetches: the scraper adds a never-scraped
+ * fighter on its own only when they fought on an event of the current cycle.
+ *
  * Exported as mmaf_source_enrichment_v1; the operator's prepare_fighters.py appends it after the
  * regular event-driven queue from data/latest/source_enrichment_queue.json.
  */
@@ -26,8 +36,10 @@ final class StaleCandidates {
     /** Scraper parser revision from which a fully loaded, still disagreeing career is final (profile_reread.py). */
     public const SETTLED_PARSER_REVISION=2;
     public const TIERS=[0=>'ranked',1=>'awaiting_approval',2=>'approved_unranked',3=>'other'];
+    /** Default net-wins threshold for fighters without a stored profile; null lists them all. */
+    public const MIN_NET_WINS=3;
 
-    public function items(int $limit=0): array {
+    public function items(int $limit=0,?int $min_net_wins=self::MIN_NET_WINS): array {
         global $wpdb;$t=Canonical::table_names();$profiles=Schema::tables()['profiles'];
         $period=\MMAF\DataEngine\Services\Formula\FormulaV17::PERIOD_START;
         $readiness=\MMAF\DataEngine\Services\Operations\Schema::tables()['readiness'];
@@ -59,6 +71,7 @@ final class StaleCandidates {
                       COALESCE(MAX(CAST(JSON_EXTRACT(cr.record_json,'$.losses') AS UNSIGNED)),SUM(bp.result_for_fighter='loss')) l,
                       COALESCE(MAX(CAST(JSON_EXTRACT(cr.record_json,'$.draws') AS UNSIGNED)),SUM(bp.result_for_fighter='draw')) d,
                       COALESCE(MAX(CAST(JSON_EXTRACT(cr.record_json,'$.nc') AS UNSIGNED)),SUM(bp.result_for_fighter='no_contest')) nc,
+                      MAX(cr.record_json IS NOT NULL) record_stated,
                       CASE WHEN EXISTS (SELECT 1 FROM {$t['ranking_current']} rc WHERE rc.fighter_id=f.id) THEN 0
                            WHEN NOT (f.is_public=1 AND f.is_rankable=1) AND EXISTS (SELECT 1 FROM $readiness r WHERE r.fighter_id=f.id AND r.preparation_state IN ('ready','preparing')) THEN 1
                            WHEN f.is_public=1 AND f.is_rankable=1 THEN 2
@@ -90,6 +103,24 @@ final class StaleCandidates {
             if(!isset($unique[$row['id']]) || ($unique[$row['id']]['snapshot_id']===null && $row['snapshot_id']!==null)){$unique[$row['id']]=$row;}
         }
         $rows=array_values($unique);
+        // Without a stored profile or a stated record, the record labelled on the latest bout decides.
+        $limits_by_wins=$limits;
+        $allowed=static function(int $wins) use($limits_by_wins):int{foreach($limits_by_wins as $minimum=>$losses){if($wins>=(int)$minimum){return (int)$losses;}}return 1000;};
+        $bout_records=(new \MMAF\DataEngine\Services\Scoring\BoutRecords())->latest_for_fighters(array_map('intval',array_column(array_filter($rows,static fn($row)=>$row['snapshot_id']===null && empty($row['record_stated'])),'id')));
+        $kept=[];
+        foreach($rows as $row){
+            $row['net_source']=!empty($row['record_stated'])?'source_record':'site_results';
+            $bout=$row['snapshot_id']===null && empty($row['record_stated'])?($bout_records[(int)$row['id']]??null):null;
+            if($bout){
+                if($bout['pro_fights_count']>$max_fights || $bout['losses']>$allowed($bout['wins'])){continue;}
+                foreach(['w'=>'wins','l'=>'losses','d'=>'draws','nc'=>'nc'] as $column=>$key){$row[$column]=$bout[$key];}
+                $row['net_source']='bout_recorded_record';
+            }
+            $row['net']=(int)$row['w']-(int)$row['l'];
+            if($row['snapshot_id']===null && null!==$min_net_wins && $row['net']<$min_net_wins){continue;}
+            $kept[]=$row;
+        }
+        $rows=$kept;
         // What the stored profile proves; payloads are read only for rule-passing fighters.
         //  complete: versioned whole-career evidence. settled: the whole history loaded and was read by
         //  a parser revision that reads records correctly, yet the record and fight list still
@@ -121,22 +152,23 @@ final class StaleCandidates {
             $owed[]=$row;
         }
         // Inside a tier a fighter with a known age comes first: only they can enter the ranking at once.
-        usort($owed,static fn($a,$b)=>[(int)$a['tier'],-(int)$a['client_priority'],-(int)$a['age_known'],$a['score']===null?1:0,-(float)$a['score'],(int)$a['l']-(int)$a['w'],$b['last_fight_date'],(int)$a['id']]
-            <=>[(int)$b['tier'],-(int)$b['client_priority'],-(int)$b['age_known'],$b['score']===null?1:0,-(float)$b['score'],(int)$b['l']-(int)$b['w'],$a['last_fight_date'],(int)$b['id']]);
+        // Then the score, then net wins: without a profile there is no score, so net wins decide.
+        usort($owed,static fn($a,$b)=>[(int)$a['tier'],-(int)$a['client_priority'],-(int)$a['age_known'],$a['score']===null?1:0,-(float)$a['score'],-$a['net'],$b['last_fight_date'],(int)$a['id']]
+            <=>[(int)$b['tier'],-(int)$b['client_priority'],-(int)$b['age_known'],$b['score']===null?1:0,-(float)$b['score'],-$b['net'],$a['last_fight_date'],(int)$b['id']]);
         if($limit>0){$owed=array_slice($owed,0,$limit);}
         $items=[];$count=count($owed);
         foreach($owed as $position=>$row){
             // prepare_fighters.py keeps enrichment items at priority >= 1000 and keeps the list order.
-            $items[]=['source_fighter_id'=>$row['source_fighter_id'],'source_url'=>$row['source_url'],'display_name'=>$row['display_name'],'fighter_id'=>(int)$row['id'],'action'=>'refresh_source_evidence','fetch_scope'=>'professional_mma_career','force_refresh'=>true,'stale_reason'=>$row['reason'],'priority'=>1000+$count-$position,'ranking_tier'=>(int)$row['tier'],'client_priority'=>(bool)$row['client_priority'],'score'=>$row['score']===null?null:(float)$row['score'],'record'=>$row['w'].'-'.$row['l'].'-'.$row['d'].'-'.$row['nc'],'profile_fetched_at'=>$row['source_fetched_at'],'last_fight_date'=>$row['last_fight_date'],'age_known'=>(bool)$row['age_known']];
+            $items[]=['source_fighter_id'=>$row['source_fighter_id'],'source_url'=>$row['source_url'],'display_name'=>$row['display_name'],'fighter_id'=>(int)$row['id'],'action'=>'refresh_source_evidence','fetch_scope'=>'professional_mma_career','force_refresh'=>true,'stale_reason'=>$row['reason'],'priority'=>1000+$count-$position,'ranking_tier'=>(int)$row['tier'],'client_priority'=>(bool)$row['client_priority'],'score'=>$row['score']===null?null:(float)$row['score'],'record'=>$row['w'].'-'.$row['l'].'-'.$row['d'].'-'.$row['nc'],'net_wins'=>$row['net'],'record_source'=>$row['net_source'],'profile_fetched_at'=>$row['source_fetched_at'],'last_fight_date'=>$row['last_fight_date'],'age_known'=>(bool)$row['age_known']];
         }
         return $items;
     }
 
-    public function export(int $limit=0): array {
-        $items=$this->items($limit);
+    public function export(int $limit=0,?int $min_net_wins=self::MIN_NET_WINS): array {
+        $items=$this->items($limit,$min_net_wins);
         $tiers=array_fill_keys(self::TIERS,0);$reasons=[];
         foreach($items as $item){++$tiers[self::TIERS[$item['ranking_tier']]];$reasons[$item['stale_reason']]=($reasons[$item['stale_reason']]??0)+1;}
         // min_age_days: prepare_fighters.py skips profiles it fetched locally within this many days (not imported yet).
-        return ['schema_version'=>'mmaf_source_enrichment_v1','contract_version'=>1,'generated_at'=>gmdate('c'),'purpose'=>'owed_ranking_profiles','min_age_days'=>20,'tiers'=>$tiers,'reasons'=>$reasons,'items'=>$items];
+        return ['schema_version'=>'mmaf_source_enrichment_v1','contract_version'=>1,'generated_at'=>gmdate('c'),'purpose'=>'owed_ranking_profiles','min_age_days'=>20,'min_net_wins'=>$min_net_wins,'tiers'=>$tiers,'reasons'=>$reasons,'items'=>$items];
     }
 }

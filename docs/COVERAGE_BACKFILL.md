@@ -56,9 +56,17 @@ Od Formule v2.1 provera karijere ne zastareva: ako borac nije imao novu borbu, n
 1. **prolaze pravila** po podacima koje sajt ima: normalno praćen, nije UFC, nije preko 34 godine kad su godine poznate, najviše 30 borbi, u granici poraza za broj pobeda, bar jedna pobeda ili poraz, borba od početka perioda (9. 5. 2026);
 2. **i** sajt nema sačuvan profil (`profile_missing`, link iz izvora borca), **ili** sačuvani profil nema dokaz cele karijere (stari parser, `career_evidence_missing`), **ili** sajt zna za borbu noviju od profila (`new_fight_after_profile`).
 
+Za borca **bez sačuvanog profila** (`profile_missing`) važi još i prag **neto pobeda** (pobede − porazi), podrazumevano **≥ 3**. Na rankingu #60 gornja polovina liste (mesta 1–768) ima samo 22 borca sa neto 1–2 i nijednog sa ≤ 0, a svako skidanje profila je ~18 s nadgledanog rada. Rekord je onaj koji Tapology navodi na borčevoj **poslednjoj borbi** (`prefight_*`) plus ishod te borbe; isti rekord još jednom proverava granicu poraza i 30 borbi. Uzima se samo rekord sa poslednje borbe i samo ako je dokazan (`record_evidence_json`); rekord sa starije borbe je zastareo. Bez takvog rekorda važe rezultati koje sajt ima (`record_source: site_results`). Stavka nosi `net_wins` i `record_source`, a dokument `min_net_wins`.
+
+```bash
+wp mmaf data-process refresh-queue > source_enrichment_queue.json                    # prag 3
+wp mmaf data-process refresh-queue --min-net-wins=5 > source_enrichment_queue.json   # stroži prag
+wp mmaf data-process refresh-queue --min-net-wins=off > source_enrichment_queue.json # bez praga
+```
+
 Profil čija je cela istorija učitana, a Tapology-jev zbir (W-L-D-NC) se ne slaže sa njegovim spiskom borbi, ne ulazi: ista stranica daje isti odgovor, to rešava čovek (ili nova borba). Profil čija istorija nije do kraja učitana ulazi ponovo.
 
-Borci bez DoB-a ulaze, ali posle onih sa poznatim godinama: dokaz karijere i pol im trebaju svakako, a DoB stiže uz profil kad ga Tapology ima (inače ostaje ručni unos, pregled **Fali samo DoB**). Redosled: rangirani, čekaju odobrenje, odobreni, ostali; unutar grupe prvo imena sa klijentove kontrolne liste (samo redosled), pa poznate godine, pa poeni iz aktivnog obračuna.
+Borci bez DoB-a ulaze, ali posle onih sa poznatim godinama: dokaz karijere i pol im trebaju svakako, a DoB stiže uz profil kad ga Tapology ima (inače ostaje ručni unos, pregled **Fali samo DoB**). Redosled: rangirani, čekaju odobrenje, odobreni, ostali; unutar grupe prvo imena sa klijentove kontrolne liste (samo redosled), pa poznate godine, pa poeni iz aktivnog obračuna, pa neto pobede (više prvo). Borci bez profila nemaju poene, pa njih redom određuju neto pobede.
 
 Pre skidanja pravila otpisuju sve što ionako ne može na listu. Rekord iz profila pročitanog pre dokaza o rekordu (stari parser) važi za isključenje (porazi, više od 30 borbi): borac se privremeno pauzira i vraća se na proveru kad dobije novu borbu. Provera iz decembra 2026: od 73 takve presude, 71 je ostala ista posle novog profila.
 
@@ -66,9 +74,12 @@ Borci čija je poslednja borba pre početka perioda ne ulaze (odluka iz novembra
 
 ### Rutina uz redovni run
 
+Ovaj red je **jedini izvor zaostalih profila**. Scraper (`build-fighter-profile-queue --queue-mode strict-daily`) sam dodaje nikad skinutog borca samo ako se borio na događaju iz ovog ciklusa (`changes.json`). Borci sa starijih (npr. dopunjenih) događaja ne ulaze sami; pre ove promene ~1.300 takvih boraca iz 185 dopunjenih događaja vraćalo se u red u svakom ciklusu.
+
 1. Posle skidanja događaja: System Check → *Red za osvežavanje* → sačuvaj kao `app/public/dev-tools/scraper/data/latest/source_enrichment_queue.json`.
-2. `prepare_fighters.py`: prvo novi borci iz događaja, pa ovaj spisak. Profili koje je scraper lokalno skinuo u poslednjih 20 dana (još neuvezeni) se preskaču. `--enrichment-limit N` ograničava koliko ulazi u jedan run.
-3. `run-fighters.command`, paket, import. Import sam ponovo priprema borce; ručno ostaju draft, odobravanje i aktivacija.
+2. Odluke o praćenju: `wp mmaf fighter tracking-export --output=…/data/latest/tracking_decisions.json` (vidi `docs/FIGHTER_TRACKING_WORKFLOW.md`). Tako redovni red preskače i borce sa događaja iz ovog ciklusa koje su pravila već pauzirala ili isključila (`opponent_only`, `paused` bez nove borbe).
+3. `prepare_fighters.py`: prvo novi borci iz događaja, pa ovaj spisak. Profili koje je scraper lokalno skinuo u poslednjih 20 dana (još neuvezeni) se preskaču. `--enrichment-limit N` ograničava koliko ulazi u jedan run.
+4. `run-fighters.command`, paket, import. Import sam ponovo priprema borce; ručno ostaju draft, odobravanje i aktivacija.
 
 ### Ponovno čitanje sačuvanih profila (jednokratno, bez skidanja)
 
@@ -98,6 +109,7 @@ Vreme skidanja ostaje isto. Sajt prihvata isto vreme sa drugačijim sadržajem s
 Pre nego što se od admina traži DoB, proveravaju se sva pravila koja mogu da isključe borca.
 
 - **Rekord još nije potvrđen.** Proveravaju se porazi i više od 30 borbi po rekordu koji je Tapology naveo. Takvo isključenje je privremeno (pauza).
+- **Nema sačuvanog profila.** Koristi se rekord koji Tapology navodi na poslednjoj borbi, plus ishod te borbe. Tako se borac preko granice poraza ili preko 30 borbi pauzira bez skidanja profila. Kao i dosad, vraća se na proveru kad dobije novu borbu, a tada odlučuje rekord sa te borbe (pravilo `ranking-disposition-v6`).
 - **Poslednja borba nije potvrđena.** Neaktivnost se računa po najnovijoj borbi poznatoj sajtu ili sačuvanom profilu.
 - **Fali samo DoB.** U ovom pregledu na Fighters listi su samo borci kojima bi DoB otvorio put do liste. Poređani su po poenima.
 - **Drugi sportovi se ne gledaju.** Mečevi u boksu, kickboxingu, muay thaiju i drugim sportovima ne traže odluku admina i ne koče borca; računa se samo profesionalni MMA rekord. Stari pregled se jednom sam zatvara posle deploy-a (v2.28.0): ko je čekao odluku nastavlja normalno, a ko je uklonjen samo zbog drugih sportova vraća se u praćenje, osim ako ga isključuje neko drugo pravilo.
@@ -112,6 +124,32 @@ wp mmaf fighter other-sports-release --apply       # završi odmah (inače ga ra
 ```
 
 Poseban scraper red `build-ranking-refresh-queue` (osvežavanje na 20–30 dana) od v2.1 nije potreban.
+
+### `prepare_fighters.py` i odluke o praćenju (lokalni wrapper)
+
+`output/safe-scrape/prepare_fighters.py` je van repozitorijuma. Scraperov `build_fighter_profile_queue` već prima `tracking_decisions_path`, ali ga wrapper još ne prosleđuje. Predlog izmene (ručno, u lokalnom fajlu):
+
+```diff
+     parser.add_argument(
+         "--enrichment-limit",
+         ...
+     )
++    parser.add_argument(
++        "--tracking-decisions",
++        type=Path,
++        default=None,
++        help="Izvoz `wp mmaf fighter tracking-export`; default: data/latest/tracking_decisions.json ako postoji.",
++    )
+     args = parser.parse_args(argv)
+ ...
++    tracking = args.tracking_decisions or (LATEST_DIR / "tracking_decisions.json")
+     queue, report, _ = build_fighter_profile_queue(
+         include_run_history=True, queue_mode="strict-daily", latest_changes_path=scope_path,
++        tracking_decisions_path=tracking if tracking.exists() else None,
+     )
+```
+
+Ručno pokretanje: `python prepare_fighters.py --tracking-decisions /putanja/tracking_decisions.json`. Ako dokument ne postoji, red se pravi kao i dosad, samo bez filtera praćenja.
 
 ## Lista boraca
 

@@ -496,7 +496,7 @@ Then:
 Queue modes:
 
 - `default`: keep the standard queue artifact and refresh entries where `should_refresh=true`.
-- `strict-daily`: include only refreshable fighters seen in events listed by the latest `changes.json`.
+- `strict-daily`: include only refreshable fighters seen in events listed by the latest `changes.json`. A never-scraped fighter from an older event is not added; the backlog of owed profiles comes only from the site's refresh queue (`wp mmaf data-process refresh-queue`, see `docs/COVERAGE_BACKFILL.md`).
 - `recovery`: focus on failed profiles or profiles with retry-oriented stale reasons.
 - `full-maintenance`: keep the broad TTL-driven maintenance queue.
 

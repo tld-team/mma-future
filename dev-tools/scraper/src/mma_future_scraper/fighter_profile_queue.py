@@ -615,11 +615,11 @@ def _entry_in_queue_mode(item: dict[str, Any], *, queue_mode: str, changed_event
     if queue_mode == "strict-daily":
         if item.get("should_refresh") is False:
             return False
-        # A previous event batch may already be cached while its participants
-        # have never had profiles fetched. Do not lose them when changes.json
-        # advances to a newer batch. Tracking exclusions are applied upstream.
-        if item.get("stale_reason") == "never_scraped" and SOURCE_LATEST_RESULTS in item.get("seen_in", []):
-            return True
+        # Only fighters of this cycle's events (changes.json), never-scraped ones included.
+        # A never-scraped fighter from an older batch is not re-added here: most of them can
+        # no longer enter the ranking. The backlog of profiles the ranking still owes comes
+        # only from the site's refresh queue (`wp mmaf data-process refresh-queue`), which
+        # applies the ranking rules and the net-wins threshold before any fetch.
         seen_ids = set(item.get("seen_event_internal_ids") or []) | set(item.get("seen_event_source_ids") or [])
         return bool(seen_ids & changed_event_ids)
     if queue_mode == "recovery":
