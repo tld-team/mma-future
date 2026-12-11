@@ -139,8 +139,8 @@ function mmaf_fighter_context() {
 }
 function mmaf_fighter_image( $context, $class = 'mmaf-avatar' ) {
 	$image = $context['profile']['image'] ?? null; $hero = $context['editorial']['hero_image'] ?? null;
-	if ( $hero ) { echo mmaf_site_image( $hero, 'large', array( 'class' => $class ) ); }
-	elseif ( ! empty( $image['url'] ) ) { echo '<img class="' . esc_attr( $class ) . '" src="' . esc_url( $image['url'] ) . '" alt="' . esc_attr( $image['alt'] ?: $context['fighter']['display_name'] ) . '">'; }
+	if ( $hero ) { echo mmaf_site_image( $hero, 'large', array( 'class' => $class . ' mmaf-fighter-photo' ) ); }
+	elseif ( ! empty( $image['url'] ) ) { echo '<img class="' . esc_attr( $class . ' mmaf-fighter-photo' ) . '" src="' . esc_url( $image['url'] ) . '" alt="' . esc_attr( $image['alt'] ?: $context['fighter']['display_name'] ) . '">'; }
 	else { echo '<span class="' . esc_attr( $class ) . ' mmaf-avatar--placeholder" aria-hidden="true"><i class="fas fa-user"></i></span>'; }
 }
 function mmaf_render_fights( $history ) {
