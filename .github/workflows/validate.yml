@@ -162,6 +162,7 @@ jobs:
           php -d memory_limit=256M tests/integration/verify-pipeline.php
           php -d memory_limit=256M tests/integration/verify-import-career-evidence.php
           php -d memory_limit=256M tests/integration/verify-import-pipeline.php
+          php -d memory_limit=256M tests/integration/verify-source-identity.php
           php -d memory_limit=256M tests/integration/verify-gender-correction.php
           php -d memory_limit=256M tests/integration/verify-priorities.php
           php -d memory_limit=256M tests/integration/verify-operations.php

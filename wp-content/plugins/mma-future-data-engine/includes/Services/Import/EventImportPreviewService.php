@@ -85,7 +85,7 @@ final class EventImportPreviewService {
 			$action        = (string) $matched_source['content_hash'] === $content_hash ? 'no_change_candidate' : 'update_candidate';
 			$reason        = 'Exact source event mapping exists.';
 
-			if ( ! empty( $matched_source['identity_hash'] ) && $matched_source['identity_hash'] !== $identity_hash ) {
+			if ( ! empty( $matched_source['identity_hash'] ) && $matched_source['identity_hash'] !== $identity_hash && ! SourceIdentity::same_event( $matched_event, $event ) ) {
 				$action = 'blocked_event_conflict';
 				$reason = 'Existing source identity differs; this event and its bouts require review.';
 				$conflicts[] = 'source_event_id ' . $source_event_id . ' is mapped but incoming identity_hash differs.';

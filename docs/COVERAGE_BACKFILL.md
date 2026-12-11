@@ -31,6 +31,17 @@ Direktno preko CLI-ja: `run --results-only --force-recheck-event-file <spisak>` 
 
 Ako web preuzimanje spiska istekne, isto daje `wp mmaf operations coverage-gaps --format=urls` (odnosno `--format=known`).
 
+### Karton događaja koji sajt zna iz karijere (od v2.28.1)
+
+Događaj i borbu koje je sajt upisao iz karijere borca kasnije dopunjuje karton istog događaja. Import ih smatra istim zapisom:
+
+- **Događaj:** isti Tapology ID i isti datum. Naziv i adresa mogu da se razlikuju, jer Tapology kasnije dopiše podnaslov.
+- **Borba:** isti Tapology ID, isti događaj i ista dva borca.
+
+Tada se ostale borbe sa kartona upisuju normalno. Ako se razlikuje datum ili učesnik borbe, karton ostaje na pregledu kao pravi sukob.
+
+Do v2.28.0 je ovo bio sukob identiteta, pa je ceo karton ostajao neupisan. Uvoz #19 tako nije upisao 149 od 185 dopunjenih događaja i 741 borbu. Izveštaj uvoza sada posebno prikazuje „Not written to the site", odvojeno od napomena za pregled.
+
 ## Dopuna, korak 2: ceo period kroz listing (temeljno)
 
 Ciljani spisak ne može da nađe događaj u kojem nijedan naš borac sa profilom nije učestvovao. Za to se jednom prođe listing do početka perioda, a događaji koje sajt već ima se preskaču:

@@ -397,6 +397,14 @@ final class Engine {
         if($existing==='created'||($existing==='updated'&&$category==='unchanged')){return;}
         $this->repo->putItem($job,'actual_'.$kind,$key,$key,$category,$row);
     }
+    /** Events and bouts held back from the site, as opposed to written items that only carry a review note. */
+    public function withheld(int $job): array {
+        global $wpdb;
+        $rows=$wpdb->get_results($wpdb->prepare("SELECT kind,COUNT(*) AS total FROM {$this->repo->tables['items']} WHERE job_id=%d AND kind IN ('actual_event','actual_bout') AND category='review' AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(payload_json,'$.action')),'') NOT IN ('update','no_change') GROUP BY kind",$job),ARRAY_A);
+        $out=['event'=>0,'bout'=>0];
+        foreach((array)$rows as $row){$out[substr((string)$row['kind'],7)]=(int)$row['total'];}
+        return $out;
+    }
     public function actualCounts(int $job): array {
         $counts=$this->repo->planCounts($job);$actual=[];
         foreach($counts as $kind=>$value){if(strpos($kind,'actual_')===0){$actual[substr($kind,7)]=$value;}}

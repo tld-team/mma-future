@@ -102,6 +102,8 @@
             const sum=key=>['fighter','event','bout','profile','stored_career_profile','career_profile','career_bout'].reduce((n,k)=>n+Number(counts?.[k]?.[key]||0),0);
             html+='<div class="mmaf-metrics">'+[['created','New records'],['updated','Updated records'],['unchanged','Unchanged'],['review','Need review']].map(([key,label])=>'<div class="mmaf-metric"><strong>'+sum(key).toLocaleString()+'</strong><span>'+t(label)+'</span></div>').join('')+'</div>'+countsTable(counts);
         }
+        const withheld=job.withheld||{};
+        if(!ready&&(Number(withheld.event||0)||Number(withheld.bout||0)))html+='<div class="mmaf-note warning"><strong>'+t('Not written to the site')+': '+Number(withheld.event||0).toLocaleString()+' '+t('events')+' · '+Number(withheld.bout||0).toLocaleString()+' '+t('bouts')+'</strong><br>'+t('These results are missing from fighter records until their review items are resolved.')+'</div>';
         html+=readinessHtml(job.readiness);
         if(Object.keys(job.profile_changes||{}).length){const c=job.profile_changes;html+='<p>'+t('New stored snapshots')+': '+Number(c.snapshot_new||0).toLocaleString()+' · '+t('Changed stored snapshots')+': '+Number(c.snapshot_changed||0).toLocaleString()+' · '+t('Profiles with applied facts')+': '+Number(c.facts_profiles||0).toLocaleString()+' · '+t('Applied fact fields')+': '+Number(c.facts_fields||0).toLocaleString()+'</p>';}
         if(ready)html+='<div class="mmaf-note">'+t('Starting creates a private database backup, stores source profiles, imports safe changes and approved careers, rebuilds stats and verifies the result. A ranking draft is then queued for separate activation. Items requiring review are kept for your attention.')+'</div>';
