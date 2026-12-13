@@ -32,7 +32,7 @@ final class Processor {
             });
             \WP_CLI::add_command('mmaf data-process refresh-queue',static function($args,$assoc) {
                 // Save as data/latest/source_enrichment_queue.json in the scraper data folder; prepare_fighters.py merges it.
-                // --min-net-wins=N (default 3) limits fighters without a stored profile; --min-net-wins=off lists them all.
+                // --min-net-wins=N (default 3) limits every owed fighter not on the ranking; --min-net-wins=off lists them all.
                 $min=$assoc['min-net-wins']??StaleCandidates::MIN_NET_WINS;
                 if(in_array(strtolower((string)$min),['off','none'],true)){$min=null;}
                 elseif(!is_numeric($min) || (string)(int)$min!==trim((string)$min)){\WP_CLI::error('--min-net-wins takes a whole number or "off".');}

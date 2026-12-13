@@ -219,11 +219,12 @@ final class ReviewPage {
     }
 
 	private static function tabs(): array {
-		global $wpdb;$tables=Schema::table_names();$open=self::table_exists($tables['ufc_signing_candidates'])?(int)$wpdb->get_var("SELECT COUNT(*) FROM {$tables['ufc_signing_candidates']} WHERE status IN ('pending','deferred')"):0;
+		// Open UFC candidates: relevant for the ranking / all (most of the rest are namesakes of private fighters).
+		$tables=Schema::table_names();$open=self::table_exists($tables['ufc_signing_candidates'])?(new UfcSigningService())->open_counts():['relevant'=>0,'total'=>0];
 		return array(
 			'overview'       => __( 'Overview', 'mma-future-data-engine' ),
 			'tracking'       => __( 'Tracking & Returns', 'mma-future-data-engine' ),
-			'ufc_signings'   => sprintf(__( 'UFC Signings (%d)', 'mma-future-data-engine' ),$open),
+			'ufc_signings'   => sprintf(__( 'UFC Signings (%1$d / %2$d)', 'mma-future-data-engine' ),$open['relevant'],$open['total']),
 			'likely_matches' => __( 'Likely Fighter Matches', 'mma-future-data-engine' ),
 			'duplicates'     => __( 'Duplicate Fighters', 'mma-future-data-engine' ),
 			'conflicts'      => __( 'Import Conflicts', 'mma-future-data-engine' ),
@@ -421,7 +422,7 @@ final class ReviewPage {
 	}
 
 	private static function render_ufc_signings(): void {
-		$service=new UfcSigningService();$filter=sanitize_key(wp_unslash($_GET['ufc_status']??'open'));$search=sanitize_text_field(wp_unslash($_GET['ufc_search']??''));$page=max(1,absint($_GET['ufc_page']??1));$extra=['roster_status'=>sanitize_key(wp_unslash($_GET['ufc_roster']??'')),'strength'=>sanitize_key(wp_unslash($_GET['ufc_strength']??'')),'scope'=>sanitize_key(wp_unslash($_GET['ufc_scope']??''))];$listing=$service->candidate_page($filter,$search,$page,$extra);$rows=$listing['rows'];$unmatched=$service->unmatched();$last=get_option('mmaf_ufc_roster_last_import',null);$state=$service->status();
+		$service=new UfcSigningService();$filter=sanitize_key(wp_unslash($_GET['ufc_status']??'open'));$search=sanitize_text_field(wp_unslash($_GET['ufc_search']??''));$page=max(1,absint($_GET['ufc_page']??1));$extra=['roster_status'=>sanitize_key(wp_unslash($_GET['ufc_roster']??'')),'strength'=>sanitize_key(wp_unslash($_GET['ufc_strength']??'')),'scope'=>isset($_GET['ufc_scope'])?(sanitize_key(wp_unslash($_GET['ufc_scope']))?:'all'):'relevant'];$listing=$service->candidate_page($filter,$search,$page,$extra);$rows=$listing['rows'];$unmatched=$service->unmatched();$last=get_option('mmaf_ufc_roster_last_import',null);$state=$service->status();
 		echo '<h2>'.esc_html__('UFC signing review','mma-future-data-engine').'</h2>';
 		if($last){echo '<p>'.esc_html(sprintf(__('Last successful import: %s (run %s, scraped %s).','mma-future-data-engine'),$last['imported_at']??'—',$last['run_id']??'—',$last['scraped_at']??'—')).'</p>';}else{echo '<p>'.esc_html__('No UFC roster document has been imported yet.','mma-future-data-engine').'</p>';}
 		echo '<p>'.esc_html(sprintf('Destination: %s · Database: %s · Matcher: %s · intl: %s',$state['site_url'],$state['database']??'—',$state['matcher_version'],$state['intl_available']?'available':'unavailable — transliteration disabled')).'</p>';
@@ -440,7 +441,7 @@ final class ReviewPage {
 		<form method="get"><input type="hidden" name="page" value="mmaf-review"><input type="hidden" name="tab" value="ufc_signings"><input type="search" name="ufc_search" value="<?php echo esc_attr($search); ?>" placeholder="Search fighter or source"><select name="ufc_status"><?php foreach(['open','pending','deferred','rejected','insufficient_evidence','confirmed','all'] as $choice): ?><option value="<?php echo esc_attr($choice); ?>" <?php selected($filter,$choice); ?>><?php echo esc_html($choice); ?></option><?php endforeach; ?></select>
 		<select name="ufc_roster"><?php foreach([''=>'Roster: svi','current'=>'Trenutni roster','former'=>'Bivši roster','log_only'=>'Samo u logu promena'] as $value=>$label): ?><option value="<?php echo esc_attr($value); ?>" <?php selected($extra['roster_status'],$value); ?>><?php echo esc_html($label); ?></option><?php endforeach; ?></select>
 		<select name="ufc_strength"><?php foreach([''=>'Poklapanje: sva','safe'=>'Ime + datum rođenja','conflict'=>'Sa konfliktom','name_only'=>'Samo ime'] as $value=>$label): ?><option value="<?php echo esc_attr($value); ?>" <?php selected($extra['strength'],$value); ?>><?php echo esc_html($label); ?></option><?php endforeach; ?></select>
-		<select name="ufc_scope"><?php foreach([''=>'Borci: svi','ranked'=>'Samo rangirani','public'=>'Samo javni'] as $value=>$label): ?><option value="<?php echo esc_attr($value); ?>" <?php selected($extra['scope'],$value); ?>><?php echo esc_html($label); ?></option><?php endforeach; ?></select>
+		<select name="ufc_scope"><?php foreach(['relevant'=>'Borci: bitni za ranking','all'=>'Borci: svi','ranked'=>'Samo rangirani','public'=>'Samo javni'] as $value=>$label): ?><option value="<?php echo esc_attr($value); ?>" <?php selected($extra['scope'],$value); ?>><?php echo esc_html($label); ?></option><?php endforeach; ?></select>
 		<?php submit_button('Filter','secondary','submit',false); ?></form>
 		<form method="post" id="mmaf-ufc-bulk" style="margin:8px 0;display:flex;gap:8px;align-items:start;flex-wrap:wrap"><?php wp_nonce_field(self::NONCE_ACTION,self::NONCE_NAME); ?><input type="hidden" name="mmaf_review_action" value="ufc_bulk">
 			<select name="ufc_bulk_decision" required><option value="">Odluka za izabrane…</option><option value="confirm">Potvrdi UFC (bez konflikta)</option><option value="reject">Različit borac</option><option value="insufficient_evidence">Isti borac — nedovoljan dokaz</option><option value="defer">Odloži proveru</option></select>

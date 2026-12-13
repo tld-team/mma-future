@@ -17,6 +17,28 @@ $fighters=[
 $index=UfcMatcher::build_index($fighters,[['fighter_id'=>3,'alias'=>'Marcus Petrovic']]);
 $same=UfcMatcher::match(['source_key'=>'one','display_name'=>'Aleksandar Jovanović','date_of_birth'=>'1995-01-02','gender'=>'male'],$index);
 expect_match(count($same)===2 && $same[0]['fighter_id']===1 && $same[0]['reason']==='name_and_date_of_birth' && $same[1]['fighter_id']===2 && count($same[1]['conflicts'])>=2,'homonyms remain separate with DOB and gender conflicts');
+expect_match(!$same[0]['conflicts'] && UfcMatcher::tier($same[0]['reason'],$same[0]['conflicts'])==='confirm','a roster DOB held by only one of two namesakes confirms that one');
+expect_match(in_array('multiple_name_matches',array_column($same[1]['conflicts'],'type'),true),'the other namesake keeps the multiple-match conflict');
+$noDob=UfcMatcher::match(['source_key'=>'one-no-dob','display_name'=>'Aleksandar Jovanović'],$index);
+expect_match(count($noDob)===2 && UfcMatcher::tier($noDob[0]['reason'],$noDob[0]['conflicts'])==='manual' && in_array('multiple_name_matches',array_column($noDob[0]['conflicts'],'type'),true),'namesakes without a roster DOB stay manual');
+$twins=UfcMatcher::build_index([
+    ['id'=>21,'display_name'=>'Ivan Ilić','date_of_birth'=>'1996-03-04','in_ufc'=>0],
+    ['id'=>22,'display_name'=>'Ivan Ilić','date_of_birth'=>'1996-03-04','in_ufc'=>0],
+],[]);
+$twinMatches=UfcMatcher::match(['source_key'=>'twins','display_name'=>'Ivan Ilic','date_of_birth'=>'1996-03-04'],$twins);
+expect_match(count($twinMatches)===2 && !array_filter($twinMatches,static fn($row)=>UfcMatcher::tier($row['reason'],$row['conflicts'])!=='manual'),'two namesakes with the same DOB stay manual');
+// Real case: the roster lists the nickname, the site the full first name, same DOB.
+$ewert=UfcMatcher::build_index([['id'=>31,'display_name'=>'Christopher Ewert','date_of_birth'=>'1993-09-06','gender'=>'male','in_ufc'=>0]],[]);
+$chris=UfcMatcher::match(['source_key'=>'chris-ewert','display_name'=>'Chris Ewert','date_of_birth'=>'1993-09-06','roster_status'=>'current'],$ewert);
+expect_match(count($chris)===1 && $chris[0]['reason']==='name_and_date_of_birth' && UfcMatcher::tier($chris[0]['reason'],$chris[0]['conflicts'])==='confirm','nickname variant (Chris / Christopher Ewert) with the same DOB is confirmed');
+$chrisNoDob=UfcMatcher::match(['source_key'=>'chris-ewert-2','display_name'=>'Chris Ewert'],$ewert);
+expect_match(count($chrisNoDob)===1 && $chrisNoDob[0]['reason']==='name_variant' && UfcMatcher::tier($chrisNoDob[0]['reason'],$chrisNoDob[0]['conflicts'])==='manual','nickname variant without a DOB stays manual');
+$chrisOther=UfcMatcher::match(['source_key'=>'chris-ewert-3','display_name'=>'Chris Ewert','date_of_birth'=>'1990-01-01'],$ewert);
+expect_match(UfcMatcher::tier($chrisOther[0]['reason'],$chrisOther[0]['conflicts'])==='reject','nickname variant born years apart is still rejected');
+$aliasIndex=UfcMatcher::build_index([['id'=>41,'display_name'=>'Mohammed Usman','date_of_birth'=>'1989-04-16','in_ufc'=>0]],[['fighter_id'=>41,'alias'=>'Mokhtar Usman']]);
+$aliasVariant=UfcMatcher::match(['source_key'=>'m-usman','display_name'=>'M. Usman','date_of_birth'=>'1989-04-16'],$aliasIndex);
+expect_match(count($aliasVariant)===1 && $aliasVariant[0]['reason']==='name_and_date_of_birth' && !$aliasVariant[0]['conflicts'],'initial variant with the same DOB is confirmed');
+expect_match(UfcMatcher::VERSION==='3','matcher version 3 re-compares stored candidates');
 $weight=UfcMatcher::match(['source_key'=>'weight','display_name'=>'Aleksandar Jovanović','weight_class'=>'Welterweight'],$index);
 expect_match(($weight[0]['signals'][0]['type']??'')==='weight_class_changed','weight class change stays an auxiliary signal');
 $initial=UfcMatcher::match(['source_key'=>'two','display_name'=>'A Jovanovic','date_of_birth'=>'1995-01-02'],$index);

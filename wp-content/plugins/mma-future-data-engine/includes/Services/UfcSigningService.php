@@ -185,12 +185,29 @@ final class UfcSigningService {
         $safe="c.match_reason IN ('".implode("','",UfcMatcher::SAFE_REASONS)."') AND c.conflicts_json IN ('[]','')";
         $strength=$filters['strength']??'';
         if($strength==='safe'){$where.=" AND $safe";}elseif($strength==='conflict'){$where.=" AND c.conflicts_json NOT IN ('[]','')";}elseif($strength==='name_only'){$where.=" AND NOT ($safe) AND c.conflicts_json IN ('[]','')";}
-        if(($filters['scope']??'')==='ranked'){$where.=' AND rc.fighter_id IS NOT NULL';}elseif(($filters['scope']??'')==='public'){$where.=' AND f.is_public=1';}
+        if(($filters['scope']??'')==='ranked'){$where.=' AND rc.fighter_id IS NOT NULL';}elseif(($filters['scope']??'')==='public'){$where.=' AND f.is_public=1';}elseif(($filters['scope']??'')==='relevant'){$where.=' AND '.$this->relevant_condition();}
         if($search!==''){$like='%'.$wpdb->esc_like($search).'%';$where.=$wpdb->prepare(' AND (f.display_name LIKE %s OR o.display_name LIKE %s OR o.source_key LIKE %s'.(ctype_digit($search)?' OR c.fighter_id=%d':'').')',...array_merge([$like,$like,$like],ctype_digit($search)?[(int)$search]:[]));}
         $from="FROM {$this->tables['ufc_signing_candidates']} c JOIN {$this->tables['ufc_roster_observations']} o ON o.id=c.observation_id JOIN {$this->tables['fighters']} f ON f.id=c.fighter_id LEFT JOIN {$this->tables['ranking_current']} rc ON rc.fighter_id=f.id";
         $total=(int)$wpdb->get_var("SELECT COUNT(DISTINCT c.id) $from WHERE $where");$offset=($page-1)*50;
         $rows=$wpdb->get_results("SELECT DISTINCT c.*,o.display_name source_name,o.source_url,o.date_of_birth source_dob,o.gender source_gender,o.weight_class source_weight_class,o.roster_status,o.observed_at,o.source_key,o.events_json,f.display_name fighter_name,f.date_of_birth fighter_dob,f.gender fighter_gender,f.weight_class fighter_weight_class,f.is_public fighter_public,f.wp_post_id,CASE WHEN rc.fighter_id IS NULL THEN 0 ELSE 1 END ranked,CASE WHEN o.events_json LIKE '%\"added\"%' THEN 1 ELSE 0 END fresh_added $from WHERE $where ORDER BY ranked DESC,f.is_public DESC,fresh_added DESC,c.updated_at DESC,c.id DESC LIMIT 50 OFFSET $offset",ARRAY_A)?:[];
         return ['rows'=>$rows,'total'=>$total,'page'=>$page,'pages'=>(int)ceil($total/50)];
+    }
+    /**
+     * A fighter whose UFC status matters for the ranking: on the current ranking, approved for it
+     * (the provisional list holds only approved fighters), or waiting for Approve & prepare (same rule
+     * as the fighter list's "awaiting approval" view). The other candidates are mostly namesakes of
+     * private fighters who cannot reach the list.
+     */
+    private function relevant_condition(): string {
+        $readiness=\MMAF\DataEngine\Services\Operations\Schema::tables()['readiness'];
+        return "(EXISTS (SELECT 1 FROM {$this->tables['ranking_current']} rr WHERE rr.fighter_id=f.id) OR f.is_rankable=1"
+            ." OR (f.is_public=0 AND f.tracking_mode='normal' AND EXISTS (SELECT 1 FROM $readiness r WHERE r.fighter_id=f.id AND r.preparation_state IN ('ready','preparing'))))";
+    }
+    /** Open (pending or deferred) candidates: those relevant for the ranking and all of them. */
+    public function open_counts(): array {
+        global $wpdb;
+        $row=$wpdb->get_row("SELECT COUNT(*) total,COALESCE(SUM(".$this->relevant_condition()."),0) relevant FROM {$this->tables['ufc_signing_candidates']} c JOIN {$this->tables['fighters']} f ON f.id=c.fighter_id WHERE c.status IN ('pending','deferred')",ARRAY_A)?:[];
+        return ['relevant'=>(int)($row['relevant']??0),'total'=>(int)($row['total']??0)];
     }
     public function unmatched_count(): int {
         global $wpdb;return (int)$wpdb->get_var("SELECT COUNT(*) FROM {$this->tables['ufc_roster_observations']} o WHERE NOT EXISTS (SELECT 1 FROM {$this->tables['ufc_signing_candidates']} c WHERE c.observation_id=o.id)");

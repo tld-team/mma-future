@@ -18,12 +18,14 @@ use MMAF\DataEngine\Migrations\Schema as Canonical;
  * without a date of birth is listed too, after those with one: the career and gender evidence are
  * owed either way, and a date of birth comes with them when Tapology lists one.
  *
- * A fighter the site holds no profile for (profile_missing) is listed only when their net wins
- * (wins minus losses) reach a threshold, default 3: the top half of the ranking holds almost no one
- * below it, and every profile fetch is slow attended work. The record is the one the source labelled
- * on their latest bout plus its result (BoutRecords); it also re-checks the loss limit and the
- * 30-fight cap. Without a labelled record the results the site holds stand in. The list is ordered
- * by net wins inside the same tier, age and score.
+ * Every owed fighter, whatever the reason, is listed only when their net wins (wins minus losses)
+ * reach a threshold, default 3: the top 500 of the ranking holds no one below it (ranking #61: nobody
+ * with net wins of 2 or fewer ranks above 625), and every profile fetch is slow attended work. A
+ * fighter on the current ranking is always listed: their place depends on the profile. Without a
+ * stored profile the record is the one the source labelled on their latest bout plus its result
+ * (BoutRecords); it also re-checks the loss limit and the 30-fight cap. Otherwise the record the
+ * source stated stands, and without one the results the site holds. The list is ordered by net wins
+ * inside the same tier, age and score.
  *
  * This export is the only source of backlog profile fetches: the scraper adds a never-scraped
  * fighter on its own only when they fought on an event of the current cycle.
@@ -36,7 +38,7 @@ final class StaleCandidates {
     /** Scraper parser revision from which a fully loaded, still disagreeing career is final (profile_reread.py). */
     public const SETTLED_PARSER_REVISION=2;
     public const TIERS=[0=>'ranked',1=>'awaiting_approval',2=>'approved_unranked',3=>'other'];
-    /** Default net-wins threshold for fighters without a stored profile; null lists them all. */
+    /** Default net-wins threshold for every owed fighter not on the ranking; null lists them all. */
     public const MIN_NET_WINS=3;
 
     public function items(int $limit=0,?int $min_net_wins=self::MIN_NET_WINS): array {
@@ -117,7 +119,8 @@ final class StaleCandidates {
                 $row['net_source']='bout_recorded_record';
             }
             $row['net']=(int)$row['w']-(int)$row['l'];
-            if($row['snapshot_id']===null && null!==$min_net_wins && $row['net']<$min_net_wins){continue;}
+            // A ranked fighter (tier 0) is always owed: the profile decides their place on the list.
+            if((int)$row['tier']!==0 && null!==$min_net_wins && $row['net']<$min_net_wins){continue;}
             $kept[]=$row;
         }
         $rows=$kept;
