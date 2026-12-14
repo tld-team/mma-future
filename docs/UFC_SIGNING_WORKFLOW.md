@@ -45,11 +45,11 @@ wp mmaf background work
 
 Sigurni slučajevi rešavaju se bez klika:
 
-- **Potvrda sa rostera**: ime (ili poznat alias/transliteracija) i tačan datum rođenja se poklapaju sa trenutnim, bivšim ili log-only zapisom, bez ikakvog konflikta. Izvor potvrde je `roster_watch_auto`.
+- **Potvrda sa rostera**: ime (ili poznat alias/transliteracija, ili njihova varijanta sa inicijalom/nadimkom, npr. „Chris Ewert" za „Christopher Ewert") i tačan datum rođenja se poklapaju sa trenutnim, bivšim ili log-only zapisom, bez ikakvog konflikta. Izvor potvrde je `roster_watch_auto`. Kada se pod istim imenom poklopi više naših boraca, a datum rođenja sa rostera ima tačno jedan od njih, taj jedan nema konflikt „više boraca sa istim imenom" i potvrđuje se; ostali ostaju za ručni pregled (ili se odbijaju po pravilu imenjaka).
 - **Potvrda iz sopstvene istorije**: sačuvani Tapology profil borca ima završenu profesionalnu MMA borbu na UFC događaju (UFC 300, UFC Fight Night, UFC on ESPN…). Road to UFC, Contender Series i Fight Pass Invitational se ne računaju. Izvor je `career_history`, a dokaz je link na taj događaj.
 - **Odbijanje imenjaka**: datumi rođenja se razlikuju dve ili više godina — to je druga osoba. Veza se pamti kao „različit borac".
 
-Sve ostalo (samo ime bez datuma rođenja, više boraca sa istim imenom, razlika u polu, razlika od jedne godine) ostaje za ručni pregled. Kandidata o kojem je administrator već odlučivao ili ga je ponovo otvorio pravila više ne diraju. Svaka automatska odluka ima zapis u istoriji odluka i ispravlja se isto kao ručna.
+Sve ostalo (samo ime bez datuma rođenja, više boraca sa istim imenom kada datum rođenja ne izdvaja jednog, razlika u polu, razlika od jedne godine) ostaje za ručni pregled. Kandidata o kojem je administrator već odlučivao ili ga je ponovo otvorio pravila više ne diraju. Svaka automatska odluka ima zapis u istoriji odluka i ispravlja se isto kao ručna.
 
 Pravila su isključena dok ih administrator prvi put ne primeni:
 
@@ -60,13 +60,15 @@ wp mmaf ufc resolve --apply         # primeni i ostavi pravila uključena
 wp mmaf background work
 ```
 
+Matcher 3 (decembar 2026) uveo je potvrdu varijante imena i izdvajanje po datumu rođenja. Sačuvani kandidati se po novom pravilu ocenjuju pri sledećem poređenju (**Ponovi poređenje** ili `wp mmaf ufc compare --apply`); kolona *Match* pokazuje verziju matchera kojom je kandidat poslednji put upoređen.
+
 Isto postoji na **Review → UFC Signings → Automatska UFC pravila** („Prikaži šta bi pravila sada uradila", pa „Primeni"). Kada su uključena, pozadinski posao ih pokreće posle svakog završenog poređenja i posle importa koji je doneo profil sa UFC borbom. Dok je import otvoren, pravila čekaju, jer import dozvoljava samo promene iz ranking-disposition pravila.
 
 Javni profil razlikuje „Signed with the UFC" (trenutni roster ili vest) i „Former UFC fighter" (bivši roster ili UFC borba u istoriji); REST polje `ufc_status` vraća `current`, `former` ili `null`.
 
 ## Administratorska potvrda
 
-1. Otvori **Review → UFC Signings**. Filteri sužavaju spisak po rosteru (trenutni/bivši/log), jačini poklapanja i rangiranim borcima; više kandidata bez konflikta može se rešiti odjednom („Primeni na izabrane").
+1. Otvori **Review → UFC Signings**. Spisak podrazumevano prikazuje samo borce **bitne za ranking** (filter *Borci: bitni za ranking*): na trenutnom rankingu, odobrene za ranking (`is_rankable`, tu su i borci sa privremene liste) ili one koji čekaju odobrenje (privatni, normalno praćeni, priprema `ready`/`preparing`, kao pregled **Čeka odobrenje** na listi boraca). Ostali otvoreni kandidati su uglavnom imenjaci privatnih boraca koji ne mogu na listu; vide se sa *Borci: svi*. Brojač na kartici pokazuje bitne / sve otvorene, npr. `UFC Signings (45 / 2020)`. Ostali filteri sužavaju spisak po rosteru (trenutni/bivši/log), jačini poklapanja, rangiranim ili javnim borcima; više kandidata bez konflikta može se rešiti odjednom („Primeni na izabrane").
 2. Uporedi MMA Future borca, roster.watch profil, datum rođenja i prikazane konflikte.
 3. Uz obrazloženje izaberi **Potvrdi UFC**, **Različit borac**, **Isti borac — nedovoljan dokaz** ili **Odloži proveru**. Za potvrdu uprkos konfliktu dodaj i nezavisan URL dokaza.
 

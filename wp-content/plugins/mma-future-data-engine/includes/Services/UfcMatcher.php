@@ -6,7 +6,8 @@ namespace MMAF\DataEngine\Services;
  * (see tier()); every other candidate still requires an administrator's decision.
  */
 final class UfcMatcher {
-    public const VERSION = '2';
+    /** 3: name and initial variants with the same DOB are name_and_date_of_birth; a DOB that singles out one namesake is not a multiple match. */
+    public const VERSION = '3';
 
     public static function normalize(string $name): string {
         $name=remove_accents(mb_strtolower(trim($name)));
@@ -77,18 +78,22 @@ final class UfcMatcher {
             }
         }
         $out=[];$multiple=count($found)>1;
+        // How many matched fighters share each date of birth: a roster DOB held by exactly one of them settles the namesakes.
+        $dobs=array_count_values(array_filter(array_map(static fn($id)=>(string)($index['fighters'][$id]['date_of_birth']??''),array_keys($found))));
         foreach($found as $id=>$reason){
             if(($index['links'][$key][$id]??'')==='different'){continue;}
             $fighter=$index['fighters'][$id];$conflicts=[];$signals=[];$fighterDob=(string)($fighter['date_of_birth']??'');
             if($sourceDob && $fighterDob){
-                if($sourceDob===$fighterDob && in_array($reason,['canonical_name','alias'],true)){$reason='name_and_date_of_birth';}
+                // A name, an alias or their initial variant (Chris / Christopher Ewert) plus the same full DOB is one person.
+                if($sourceDob===$fighterDob && in_array($reason,['canonical_name','alias','name_variant','alias_variant'],true)){$reason='name_and_date_of_birth';}
                 elseif($sourceDob!==$fighterDob){$conflicts[]=['type'=>'date_of_birth','source'=>$sourceDob,'fighter'=>$fighterDob];}
             }
             $sourceGender=(string)($source['gender']??'');$fighterGender=(string)($fighter['gender']??'');
             if($sourceGender && $fighterGender && $sourceGender!==$fighterGender){$conflicts[]=['type'=>'gender','source'=>$sourceGender,'fighter'=>$fighterGender];}
             $sourceWeight=self::normalize((string)($source['weight_class']??''));$fighterWeight=self::normalize((string)($fighter['weight_class']??''));
             if($sourceWeight && $fighterWeight){$signals[]=['type'=>$sourceWeight===$fighterWeight?'weight_class_agrees':'weight_class_changed','source'=>$source['weight_class'],'fighter'=>$fighter['weight_class']];}
-            if($multiple){$conflicts[]=['type'=>'multiple_name_matches','count'=>count($found)];}
+            $singled=$sourceDob!=='' && $sourceDob===$fighterDob && ($dobs[$sourceDob]??0)===1;
+            if($multiple && !$singled){$conflicts[]=['type'=>'multiple_name_matches','count'=>count($found)];}
             $out[]=['fighter_id'=>(int)$id,'reason'=>$reason,'conflicts'=>$conflicts,'signals'=>$signals,'fighter_hash'=>$fighter['identity_hash'],'already_confirmed'=>!empty($fighter['in_ufc'])];
         }
         return $out;

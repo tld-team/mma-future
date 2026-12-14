@@ -67,7 +67,15 @@ Od Formule v2.1 provera karijere ne zastareva: ako borac nije imao novu borbu, n
 1. **prolaze pravila** po podacima koje sajt ima: normalno praćen, nije UFC, nije preko 34 godine kad su godine poznate, najviše 30 borbi, u granici poraza za broj pobeda, bar jedna pobeda ili poraz, borba od početka perioda (9. 5. 2026);
 2. **i** sajt nema sačuvan profil (`profile_missing`, link iz izvora borca), **ili** sačuvani profil nema dokaz cele karijere (stari parser, `career_evidence_missing`), **ili** sajt zna za borbu noviju od profila (`new_fight_after_profile`).
 
-Za borca **bez sačuvanog profila** (`profile_missing`) važi još i prag **neto pobeda** (pobede − porazi), podrazumevano **≥ 3**. Na rankingu #60 gornja polovina liste (mesta 1–768) ima samo 22 borca sa neto 1–2 i nijednog sa ≤ 0, a svako skidanje profila je ~18 s nadgledanog rada. Rekord je onaj koji Tapology navodi na borčevoj **poslednjoj borbi** (`prefight_*`) plus ishod te borbe; isti rekord još jednom proverava granicu poraza i 30 borbi. Uzima se samo rekord sa poslednje borbe i samo ako je dokazan (`record_evidence_json`); rekord sa starije borbe je zastareo. Bez takvog rekorda važe rezultati koje sajt ima (`record_source: site_results`). Stavka nosi `net_wins` i `record_source`, a dokument `min_net_wins`.
+Za **svakog** borca, bez obzira na razlog (`profile_missing`, `career_evidence_missing`, `new_fight_after_profile`), važi još i prag **neto pobeda** (pobede − porazi), podrazumevano **≥ 3**. Izuzetak je borac koji je **sada na rankingu**: on uvek ostaje u redu, jer od profila zavisi njegovo mesto. Odluka od 13. 12. 2026: na rankingu #61 za top 500 treba neto ≥ 3, a nijedan borac sa neto ≤ 2 nije iznad 625. mesta; svako skidanje profila je ~18 s nadgledanog rada, a i ručni pregled takvih boraca je trošak bez koristi. Na stagingu red pada sa 2.511 na ~55 stavki.
+
+Koji rekord se broji:
+
+- rekord koji je Tapology naveo u sačuvanom profilu (`record_source: source_record`);
+- bez njega, za borca **bez sačuvanog profila**: rekord koji Tapology navodi na borčevoj **poslednjoj borbi** (`prefight_*`) plus ishod te borbe; isti rekord još jednom proverava granicu poraza i 30 borbi. Uzima se samo rekord sa poslednje borbe i samo ako je dokazan (`record_evidence_json`); rekord sa starije borbe je zastareo (`record_source: bout_recorded_record`);
+- inače rezultati koje sajt ima (`record_source: site_results`).
+
+Stavka nosi `net_wins` i `record_source`, a dokument `min_net_wins`. `--min-net-wins=off` isključuje prag za sve.
 
 ```bash
 wp mmaf data-process refresh-queue > source_enrichment_queue.json                    # prag 3
