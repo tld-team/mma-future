@@ -6,6 +6,8 @@ use MMAF\DataEngine\Services\RegularImport\{Transaction,WriteGuard,Repository};
 use MMAF\DataEngine\Services\System\SystemCheckService;
 function diagnostic_check($ok,$label){if(!$ok){throw new RuntimeException($label);}echo "PASS: $label\n";}
 MigrationRunner::run();global $wpdb;
+// Push routes exist only with push configured; switch it on so its reader routes and the two service-worker routes are checked too.
+add_filter('mmaf_push_feature_enabled','__return_true');
 Transaction::begin();WriteGuard::$worker=true;wp_set_current_user(1);
 try{
     do_action('rest_api_init');$routes=rest_get_server()->get_routes();

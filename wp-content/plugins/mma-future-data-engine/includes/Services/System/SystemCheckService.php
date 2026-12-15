@@ -3,6 +3,7 @@ namespace MMAF\DataEngine\Services\System;
 
 use MMAF\DataEngine\Migrations\Schema;
 use MMAF\DataEngine\REST\NotificationsController;
+use MMAF\DataEngine\REST\PushController;
 use MMAF\DataEngine\REST\RestServiceProvider;
 use MMAF\DataEngine\Services\Formula\FormulaV13;
 use MMAF\DataEngine\Services\Formula\FormulaV14;
@@ -836,6 +837,18 @@ final class SystemCheckService {
 	}
 
 	private function is_intentional_public_write_route( string $route, string $method, array $handler ): bool {
+		// The service worker reports taps and rotated endpoints without a session: the click carries a signature, the rotation the old endpoint.
+		$push = array(
+			'/mma-future/v1/notifications/push/clicked' => 'clicked',
+			'/mma-future/v1/notifications/push/rotate'  => 'rotate',
+		);
+		if ( isset( $push[ $route ] ) && 'POST' === strtoupper( $method ) ) {
+			$callback   = $handler['callback'] ?? null;
+			$permission = $handler['permission_callback'] ?? null;
+			return is_array( $callback ) && is_array( $permission ) && isset( $callback[0], $callback[1], $permission[0], $permission[1] )
+				&& $callback[0] instanceof PushController && $permission[0] === $callback[0]
+				&& $push[ $route ] === $callback[1] && 'public_permission' === $permission[1];
+		}
 		// The reader sign-in forms: open to signed-out visitors by design, each tied to its own handler below.
 		$public = array(
 			'/mma-future/v1/notifications/auth/register'        => 'register',
