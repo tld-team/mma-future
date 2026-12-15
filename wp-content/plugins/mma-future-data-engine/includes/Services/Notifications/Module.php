@@ -46,7 +46,9 @@ final class Module {
 		add_action( 'nsl_google_login', static function( $user_id ): void { if ( self::is_reader( (int) $user_id ) ) { update_user_meta( (int) $user_id, '_mmaf_email_verified', '1' ); } }, 10, 1 );
 		add_filter( 'wp_privacy_personal_data_exporters', array( self::class, 'exporters' ) );
 		add_filter( 'wp_privacy_personal_data_erasers', array( self::class, 'erasers' ) );
-		if ( defined( 'WP_CLI' ) && WP_CLI ) { \WP_CLI::add_command( 'mmaf notifications work', static function( array $args, array $assoc ): void { \WP_CLI::log( wp_json_encode( ( new Worker() )->run( absint( $assoc['limit'] ?? 25 ) ) ) ); } ); }
+		// The server supervisor runs this every minute and reads its one line of JSON. Push runs after email, in the same line under "push",
+		// so the supervisor needs no change; a push failure never hides the email result.
+		if ( defined( 'WP_CLI' ) && WP_CLI ) { \WP_CLI::add_command( 'mmaf notifications work', static function( array $args, array $assoc ): void { $result = ( new Worker() )->run( absint( $assoc['limit'] ?? 25 ) ); $result['push'] = \MMAF\DataEngine\Services\Push\Module::run_worker(); \WP_CLI::log( wp_json_encode( $result ) ); } ); }
 	}
 
 	public static function rewrites(): void {

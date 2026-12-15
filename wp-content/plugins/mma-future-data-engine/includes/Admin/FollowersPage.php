@@ -112,6 +112,7 @@ final class FollowersPage {
 				<?php self::sortable_header( 'follows', 'Prati', $filters, 'users' ); ?>
 				<th>Borci</th>
 				<th>Podsetnici</th>
+				<th>Push</th>
 				<th>Poslednji mejl (UTC)</th>
 			</tr></thead>
 			<tbody>
@@ -125,10 +126,11 @@ final class FollowersPage {
 					<td><a href="<?php echo esc_url( self::page_url( array( 'view' => 'fighters', 'user_id' => (int) $row['user_id'] ) ) ); ?>" title="Prikaži borce"><strong><?php echo (int) $row['follows']; ?></strong></a></td>
 					<td><?php echo esc_html( wp_html_excerpt( (string) $row['fighters'], 140, '…' ) ); ?></td>
 					<td><?php echo (int) $row['reminders']; ?></td>
+					<td><?php echo $row['push_devices'] ? esc_html( $row['push_devices'] . ( 1 === $row['push_devices'] ? ' uređaj' : ' uređaja' ) ) : '<span style="color:#787c82">—</span>'; ?></td>
 					<td><?php echo $row['last_sent'] ? esc_html( self::short_time( $row['last_sent'] ) ) : '<span style="color:#787c82">još nijedan</span>'; ?></td>
 				</tr>
 			<?php endforeach; ?>
-			<?php if ( ! $rows ) : ?><tr><td colspan="9">Nema korisnika koji prate borce<?php echo '' !== $filters['search'] ? ' za tu pretragu' : ''; ?>.</td></tr><?php endif; ?>
+			<?php if ( ! $rows ) : ?><tr><td colspan="10">Nema korisnika koji prate borce<?php echo '' !== $filters['search'] ? ' za tu pretragu' : ''; ?>.</td></tr><?php endif; ?>
 			</tbody>
 		</table>
 		<?php

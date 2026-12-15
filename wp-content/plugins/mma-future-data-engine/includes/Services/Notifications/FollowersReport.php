@@ -166,8 +166,14 @@ final class FollowersReport {
 		update_meta_cache( 'user', $ids );
 		$reminders = wp_list_pluck( $wpdb->get_results( "SELECT user_id,COUNT(*) total FROM {$this->t['reminders']} WHERE status='active' AND user_id IN ($in) GROUP BY user_id", ARRAY_A ) ?: array(), 'total', 'user_id' ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$sent      = wp_list_pluck( $wpdb->get_results( "SELECT user_id,MAX(accepted_at) last_sent FROM {$this->t['messages']} WHERE status IN ('accepted','delivered') AND user_id IN ($in) GROUP BY user_id", ARRAY_A ) ?: array(), 'last_sent', 'user_id' ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$push = array();
+		if ( \MMAF\DataEngine\Services\Push\Config::schema_ready() ) {
+			$devices = \MMAF\DataEngine\Services\Push\Schema::tables()['devices'];
+			$push = wp_list_pluck( $wpdb->get_results( "SELECT user_id,COUNT(*) total FROM {$devices} WHERE status='active' AND user_id IN ($in) GROUP BY user_id", ARRAY_A ) ?: array(), 'total', 'user_id' ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		}
 		foreach ( $rows as &$row ) {
 			$id = (int) $row['user_id'];
+			$row['push_devices'] = (int) ( $push[ $id ] ?? 0 );
 			$row['verified']  = Config::email_verified( $id );
 			$row['timezone']  = Config::timezone( $id );
 			$row['reminders'] = (int) ( $reminders[ $id ] ?? 0 );

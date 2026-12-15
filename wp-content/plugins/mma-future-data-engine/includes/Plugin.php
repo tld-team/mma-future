@@ -59,7 +59,9 @@ final class Plugin {
 		Services\DataPipeline\Processor::register();
 		Services\Upcoming\Module::register();
 		Services\Notifications\Module::register();
+		Services\Push\Module::register();
 		Admin\NotificationsPage::register();
+		Admin\PushPanel::register();
 		Admin\FollowersPage::register();
 		Services\Community\Module::register();
 		Admin\CommunityPage::register();

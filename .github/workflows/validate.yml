@@ -34,6 +34,8 @@ jobs:
           node --check wp-content/plugins/mma-future-data-engine/assets/community-comments.js
           node --check wp-content/plugins/mma-future-data-engine/assets/admin-calendar-linking.js
           node --check wp-content/plugins/mma-future-data-engine/assets/event-calendar.js
+          node --check wp-content/plugins/mma-future-data-engine/assets/push.js
+          node --check wp-content/plugins/mma-future-data-engine/assets/push-sw.js
           bash -n wp-content/plugins/mma-future-data-engine/bin/regular-import-runner.sh ops/supervisor.sh ops/monitor.sh ops/upload.sh
           python3 tests/unit/release-package.py
           python3 tests/unit/release-recovery.py
@@ -64,6 +66,8 @@ jobs:
           php tests/unit/account-passwords.php
           php tests/unit/notification-email.php
           php tests/unit/notification-rules.php
+          php tests/unit/push-encryption.php
+          php tests/unit/push-rules.php
           php wp-content/plugins/mma-future-data-engine/tests/verify-formula-v14.php
           php wp-content/plugins/mma-future-data-engine/tests/verify-formula-v15.php
           php wp-content/plugins/mma-future-data-engine/tests/verify-formula-v17.php
@@ -180,6 +184,7 @@ jobs:
           php -d memory_limit=256M tests/integration/verify-upcoming-calendar.php
           php -d memory_limit=256M tests/integration/verify-notifications.php
           php -d memory_limit=256M tests/integration/verify-notification-pages.php
+          php -d memory_limit=256M tests/integration/verify-push.php
           php -d memory_limit=256M tests/integration/verify-accounts.php
           php -d memory_limit=256M tests/integration/verify-followers-report.php
           php -d memory_limit=256M tests/integration/verify-community-schema.php
