@@ -272,3 +272,63 @@
 /* Light card: state the text and field colours so the theme's dark-mode element rules cannot bleed in. */
 :root[data-theme="light"] .mmaf-notification-card :is(h1, h2, label) { color: #0f172a; }
 :root[data-theme="light"] .mmaf-notification-card :is(input[type=email], input[name=timezone], input[name=password]) { background: #fff; color: #0f172a; border-color: #cbd5e1; }
+
+/* Push notifications on the account page: the same form language as the email settings below it. */
+.mmaf-push [data-push-when] { margin-top: 1rem; }
+.mmaf-push__on { margin: 0; font-weight: 600; }
+.mmaf-push__on span { font-weight: 400; color: #64748b; }
+.mmaf-push__prefs { margin: .75rem 0 0; padding: 0; border: 0; }
+.mmaf-push__prefs .mmaf-checkbox { margin: .5rem 0; font-weight: 500; }
+.mmaf-push__prefs legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.mmaf-push__actions { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; margin: 1rem 0 0; }
+.mmaf-notification-card .mmaf-push__quiet { min-height: 0; padding: .25rem 0; background: transparent; color: #0047a8; font-size: .9375rem; }
+.mmaf-notification-card .mmaf-push__quiet:hover { background: transparent; text-decoration: underline; }
+.mmaf-push__steps { margin: .5rem 0 0; padding-left: 1.25rem; line-height: 1.6; list-style: decimal; }
+.mmaf-push [data-mmaf-push-message]:empty { display: none; }
+.mmaf-push [data-mmaf-push-message] { margin: 1rem 0 0; color: #475569; font-size: .9rem; }
+
+/* After a follow: one quiet note at the bottom of the screen, never a modal. */
+.mmaf-push-prompt {
+  position: fixed;
+  z-index: 9990;
+  left: 50%;
+  bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+  width: min(30rem, calc(100% - 2rem));
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  padding: 1rem 1.125rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #fff;
+  color: #0f172a;
+  box-shadow: 0 12px 32px rgba(15,23,42,.14);
+  font-family: "Inter", ui-sans-serif, system-ui, sans-serif;
+  font-size: .9375rem;
+  line-height: 1.45;
+  animation: mmaf-push-in .22s ease-out;
+}
+.mmaf-push-prompt__text { margin: 0; }
+.mmaf-push-prompt__text span { color: #475569; }
+.mmaf-push-prompt__actions { display: flex; gap: .5rem; margin-top: .75rem; }
+.mmaf-push-prompt__actions[hidden] { display: none; }
+.mmaf-push-prompt button { min-height: 40px; padding: .5rem .9rem; border: 0; border-radius: 8px; font: inherit; font-weight: 600; cursor: pointer; }
+.mmaf-push-prompt__yes { background: #0047a8; color: #fff; }
+.mmaf-push-prompt__yes:hover { background: #003a8a; }
+.mmaf-push-prompt__yes[hidden] { display: none; }
+.mmaf-push-prompt__no { background: transparent; color: #475569; }
+.mmaf-push-prompt__no:hover { background: #f1f5f9; }
+.mmaf-push-prompt button:focus-visible { outline: 2px solid #0047a8; outline-offset: 2px; }
+@keyframes mmaf-push-in { from { opacity: 0; transform: translate(-50%, .5rem); } to { opacity: 1; transform: translate(-50%, 0); } }
+@media (prefers-reduced-motion: reduce) { .mmaf-push-prompt { animation: none; } }
+:root[data-theme="dark"] .mmaf-push-prompt { background: #0f172a; color: #f8fafc; border-color: #334155; box-shadow: 0 12px 32px rgba(0,0,0,.45); }
+:root[data-theme="dark"] .mmaf-push-prompt__text span, :root[data-theme="dark"] .mmaf-push-prompt__no { color: #cbd5e1; }
+:root[data-theme="dark"] .mmaf-push-prompt__no:hover { background: #1e293b; }
+:root[data-theme="dark"] .mmaf-notification-card .mmaf-push__quiet { color: #93c5fd; }
+:root[data-theme="dark"] .mmaf-push__on span, :root[data-theme="dark"] .mmaf-push [data-mmaf-push-message] { color: #94a3b8; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .mmaf-push-prompt { background: #0f172a; color: #f8fafc; border-color: #334155; box-shadow: 0 12px 32px rgba(0,0,0,.45); }
+  :root:not([data-theme]) .mmaf-push-prompt__text span, :root:not([data-theme]) .mmaf-push-prompt__no { color: #cbd5e1; }
+  :root:not([data-theme]) .mmaf-push-prompt__no:hover { background: #1e293b; }
+  :root:not([data-theme]) .mmaf-notification-card .mmaf-push__quiet { color: #93c5fd; }
+  :root:not([data-theme]) .mmaf-push__on span, :root:not([data-theme]) .mmaf-push [data-mmaf-push-message] { color: #94a3b8; }
+}

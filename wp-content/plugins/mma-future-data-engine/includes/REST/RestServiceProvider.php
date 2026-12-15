@@ -19,6 +19,7 @@ final class RestServiceProvider {
 		( new CalendarController() )->register_routes();
 		( new NotificationsController() )->register_routes();
 		( new CommunityController() )->register_routes();
+		( new PushController() )->register_routes();
 	}
 
 	public static function public_permission(): bool {

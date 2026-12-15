@@ -2,6 +2,8 @@
 
 The notification module arrived with `mma-future-data-engine` schema `1.18.0`; delivery requires schema `1.19.0`. It is disabled and paused by default. Calendar imports continue to work while the feature is disabled.
 
+Push notifications to phones and browsers are a separate channel with their own switch and pause; see [push-notifications.md](push-notifications.md).
+
 ## Required configuration
 
 Add production secrets outside Git, normally in `wp-config.php` or the managed runtime environment:

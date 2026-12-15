@@ -44,6 +44,28 @@ status_header(200);get_header();
 	<section><h2>Followed fighters</h2><?php if(!$subs):?><p>You are not following any fighters yet.</p><?php else:?><ul class="mmaf-account-list"><?php foreach($subs as $sub):?><li><a href="<?php echo esc_url($sub['profile_url']);?>"><?php echo esc_html($sub['display_name']);?></a><?php echo Module::button((int)$sub['fighter_id'],'Following');?></li><?php endforeach;?></ul><?php endif;?></section>
 	<section><h2>Known upcoming fights</h2><?php if(!$upcoming):?><p>No upcoming fights are currently known for the fighters you follow.</p><?php else:?><ul class="mmaf-account-list"><?php foreach($upcoming as $fight): $can_remind=!in_array($fight['event_status'],array('cancelled','postponed'),true)&&Reminders::in_time((string)$fight['event_date'],$fight['event_datetime_utc']?:null,Config::timezone(get_current_user_id()));?><li><span><strong><?php echo esc_html($fight['fighter_a_name'].' vs '.$fight['fighter_b_name']);?></strong><br><?php echo esc_html($fight['event_title'].' · '.$fight['event_date']);?></span><?php if($can_remind):?><button type="button" data-mmaf-reminder="<?php echo esc_attr($fight['bout_id']);?>">Remind me</button><?php else:?><span class="mmaf-muted"><?php echo in_array($fight['event_status'],array('cancelled','postponed'),true)?'Reminder unavailable until a new date is confirmed.':'Too close to the fight for a reminder.';?></span><?php endif;?></li><?php endforeach;?></ul><?php endif;?></section>
 	<section><h2>Active reminders</h2><?php if(!$rem):?><p>No active reminders.</p><?php else:?><ul class="mmaf-account-list"><?php foreach($rem as $r):?><li><span><?php echo esc_html($r['fighter_a_name'].' vs '.$r['fighter_b_name'].' · '.$r['event_date']);?></span><button type="button" data-mmaf-reminder-cancel="<?php echo esc_attr($r['bout_id']);?>">Cancel reminder</button></li><?php endforeach;?></ul><?php endif;?></section>
+	<?php if ( \MMAF\DataEngine\Services\Push\Config::feature_enabled() ) : ?>
+	<section id="push" class="mmaf-push" data-mmaf-push data-state="loading">
+		<h2>Push notifications</h2>
+		<p class="mmaf-muted">A short alert on your phone or computer when a fighter you follow gets a fight, the day before it, and an hour before the event starts. Nothing between 23:00 and 08:00 your time.</p>
+		<div data-push-when="off" hidden><button type="button" data-mmaf-push-enable>Turn on for this device</button></div>
+		<div data-push-when="on" hidden>
+			<p class="mmaf-push__on">On for this device. <span data-mmaf-push-devices></span></p>
+			<fieldset class="mmaf-push__prefs"><legend>What to send</legend>
+				<label class="mmaf-checkbox"><input type="checkbox" data-mmaf-push-pref="fights" disabled> New fights and fights that are off</label>
+				<label class="mmaf-checkbox"><input type="checkbox" data-mmaf-push-pref="reminders" disabled> Reminders before fights</label>
+			</fieldset>
+			<p class="mmaf-push__actions"><button type="button" class="mmaf-push__quiet" data-mmaf-push-test>Send a test</button><button type="button" class="mmaf-push__quiet" data-mmaf-push-disable>Turn off on this device</button></p>
+		</div>
+		<div data-push-when="ios-install" hidden>
+			<p>On iPhone and iPad, alerts work once MMA Future is on your Home Screen:</p>
+			<ol class="mmaf-push__steps"><li>Tap <strong>Share</strong> in Safari’s toolbar.</li><li>Choose <strong>Add to Home Screen</strong>.</li><li>Open MMA Future from the new icon, sign in, and come back to this page.</li></ol>
+		</div>
+		<p class="mmaf-muted" data-push-when="denied" hidden>Notifications are blocked for this site in your browser. Allow them in the browser’s site settings, then reload this page.</p>
+		<p class="mmaf-muted" data-push-when="unsupported" hidden>This browser can’t show push notifications. Email notifications below still work.</p>
+		<p data-mmaf-push-message role="status" aria-live="polite"></p>
+	</section>
+	<?php endif; ?>
 	<section><h2>Email settings</h2><form data-mmaf-settings><label>Timezone <input name="timezone" value="<?php echo esc_attr(Config::timezone(get_current_user_id()));?>" list="mmaf-timezones" required></label><datalist id="mmaf-timezones"><option value="Europe/Belgrade"><option value="Europe/London"><option value="America/New_York"><option value="America/Los_Angeles"><option value="Asia/Tokyo"></datalist><label class="mmaf-checkbox"><input type="checkbox" name="enabled" <?php checked(Config::user_enabled(get_current_user_id()));?>> Receive sports email notifications</label><button type="submit">Save settings</button><p data-mmaf-settings-message aria-live="polite"></p></form></section>
 	<section><h2>Password</h2><p class="mmaf-muted">Signed up with Google, or want a new password? We will email you a link to set one.</p><button type="button" data-mmaf-password-link>Email me a password link</button><p data-mmaf-password-message role="status" aria-live="polite"></p></section>
 <?php elseif('notification-action'===$mmaf_view): $purpose=sanitize_key($_GET['purpose']??'');$token=sanitize_text_field(wp_unslash($_GET['token']??''));$row=$purpose&&$token?(new Tokens())->inspect($purpose,$token):null;$mmaf_fight=$row&&'reminder'===$purpose?(new Reminders())->bout_context((int)($row['payload']['bout_id']??0)):null; ?>
