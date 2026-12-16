@@ -37,6 +37,11 @@ try {
 
 	$subscriptions=new Subscriptions();$subscriptions->follow($user_ids[0],$fighter_ids[0]);$subscriptions->follow($user_ids[0],$fighter_ids[1]);$subscriptions->follow($user_ids[1],$fighter_ids[0]);
 	assert_notifications(2===count($subscriptions->listing($user_ids[0])),'A user could not follow multiple fighters.');
+	// The fixtures hold no place on the ranking: a reader cannot start following them, but an existing follow stays valid.
+	$refused=false;try{$subscriptions->follow_ranked($user_ids[1],$fighter_ids[1]);}catch(InvalidArgumentException $e){$refused=true;}
+	assert_notifications($refused&&!in_array($fighter_ids[1],(new NotificationRepository())->active_fighter_ids($user_ids[1]),true),'A fighter outside the ranking could be newly followed.');
+	assert_notifications(!empty($subscriptions->follow_ranked($user_ids[0],$fighter_ids[0])['following']),'An existing follow of a fighter outside the ranking was refused.');
+	assert_notifications(!\MMAF\DataEngine\Services\Notifications\Module::can_follow($fighter_ids[1]),'A Follow control was offered for a fighter outside the ranking.');
 	assert_notifications(1===(int)$wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$n['items']} WHERE user_id=%d",$user_ids[0])),'Following both participants duplicated the same bout announcement.');
 
 	$result=(new Worker())->run(25);assert_notifications('ok'===$result['status'],'The notification worker did not run.');

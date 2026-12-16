@@ -151,6 +151,14 @@ final class PublicReadRepository {
     }
 
     public function rank_map(int $run,string $board='overall'): array {global $wpdb;$t=$this->tables;$ids=$wpdb->get_col($wpdb->prepare("SELECT r.fighter_id FROM {$t['ranking_snapshots']} r JOIN {$t['fighters']} f ON f.id=r.fighter_id WHERE r.ranking_run_id=%d AND r.board_key=%s AND f.is_public=1 AND f.deleted_soft=0 AND ".$this->ranking_eligible_condition()." AND ".$this->public_post_condition()." ORDER BY r.rank_position,r.fighter_id",$run,$board))?:[];$out=[];foreach($ids as $index=>$id){$out[(int)$id]=$index+1;}return $out;}
+	/** The ids among $ids that hold a place on a board's public list (the rules of rank_map), for gating per-fighter controls. */
+	public function ranked_among(int $run,array $ids,string $board='overall'): array {
+		global $wpdb;$t=$this->tables;
+		$ids=array_values(array_unique(array_filter(array_map('absint',$ids))));
+		if(!$run||!$ids){return [];}
+		$in=implode(',',$ids);
+		return array_map('intval',$wpdb->get_col($wpdb->prepare("SELECT DISTINCT r.fighter_id FROM {$t['ranking_snapshots']} r JOIN {$t['fighters']} f ON f.id=r.fighter_id WHERE r.ranking_run_id=%d AND r.board_key=%s AND r.fighter_id IN ($in) AND f.is_public=1 AND f.deleted_soft=0 AND ".$this->ranking_eligible_condition()." AND ".$this->public_post_condition(),$run,$board))?:[]); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+	}
 	private function rank_cutoff(int $run,string $board,int $limit): ?int {global $wpdb;$t=$this->tables;$offset=max(0,$limit-1);$value=$wpdb->get_var($wpdb->prepare("SELECT r.rank_position FROM {$t['ranking_snapshots']} r JOIN {$t['fighters']} f ON f.id=r.fighter_id WHERE r.ranking_run_id=%d AND r.board_key=%s AND f.is_public=1 AND f.deleted_soft=0 AND ".$this->ranking_eligible_condition()." AND ".$this->public_post_condition()." ORDER BY r.rank_position,r.fighter_id LIMIT 1 OFFSET %d",$run,$board,$offset));if(null!==$value){return (int)$value;}$value=$wpdb->get_var($wpdb->prepare("SELECT MAX(r.rank_position) FROM {$t['ranking_snapshots']} r JOIN {$t['fighters']} f ON f.id=r.fighter_id WHERE r.ranking_run_id=%d AND r.board_key=%s AND f.is_public=1 AND f.deleted_soft=0 AND ".$this->ranking_eligible_condition()." AND ".$this->public_post_condition(),$run,$board));return null===$value?null:(int)$value;}
 
 	public function boards( int $run_id ): array {

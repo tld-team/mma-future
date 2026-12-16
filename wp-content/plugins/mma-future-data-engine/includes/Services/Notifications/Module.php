@@ -145,6 +145,11 @@ final class Module {
 		return '<button type="button" class="' . esc_attr( $class ) . '" data-mmaf-follow="' . esc_attr( (string) $fighter_id ) . '" data-mmaf-label-off="' . esc_attr( $off ) . '" aria-pressed="false">' . self::BELL_ICON . '<span data-mmaf-follow-label>' . esc_html( '' !== $label ? $label : $off ) . '</span></button>';
 	}
 
+	/** Whether a Follow control belongs beside this fighter: only fighters on the ranking can be newly followed (see Subscriptions::follow_ranked). */
+	public static function can_follow( int $fighter_id ): bool {
+		return $fighter_id > 0 && Config::feature_enabled() && in_array( $fighter_id, ( new Repository() )->followable_ids( array( $fighter_id ) ), true );
+	}
+
 	public static function login_url( array $intent = array() ): string {
 		$args = array_filter( array( 'fighter_id'=>absint( $intent['fighter_id'] ?? 0 ), 'return_to'=>( new Auth() )->safe_return( (string) ( $intent['return_to'] ?? home_url( '/account/' ) ) ) ) );
 		return add_query_arg( $args, home_url( '/login/' ) );
@@ -185,7 +190,7 @@ final class Module {
 
 	public static function continue_intent( string $login, \WP_User $user ): void {
 		$intent = self::read_intent_cookie(); if ( ! $intent || ! in_array( 'subscriber', (array) $user->roles, true ) || user_can( $user, 'edit_posts' ) ) { return; }
-		if ( ! empty( $intent['fighter_id'] ) ) { try { ( new Subscriptions() )->follow( (int) $user->ID, (int) $intent['fighter_id'] ); } catch ( \Throwable $e ) {} }
+		if ( ! empty( $intent['fighter_id'] ) ) { try { ( new Subscriptions() )->follow_ranked( (int) $user->ID, (int) $intent['fighter_id'] ); } catch ( \Throwable $e ) {} }
 		setcookie( 'mmaf_follow_intent', '', time() - HOUR_IN_SECONDS, COOKIEPATH ?: '/', COOKIE_DOMAIN, is_ssl(), true );
 	}
 

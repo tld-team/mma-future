@@ -197,7 +197,7 @@ final class Renderer {
 		<?php
 	}
 
-	/** A fighter's name (profile, else Tapology) with its Follow control beside it, so each control says whose it is. */
+	/** A fighter's name (profile, else Tapology) with its Follow control beside it when the fighter is on the ranking, so each control says whose it is. */
 	private static function fighter( array $fighter ): void {
 		$url = $fighter['profile_url'] ?: $fighter['source_url'];
 		echo '<span class="mmaf-calendar__fighter">';
@@ -206,7 +206,7 @@ final class Renderer {
 		} else {
 			echo '<span>' . esc_html( $fighter['name'] ) . '</span>';
 		}
-		if ( ! empty( $fighter['id'] ) ) { echo \MMAF\DataEngine\Services\Notifications\Module::button( (int) $fighter['id'] ); }
+		if ( ! empty( $fighter['id'] ) && ! empty( $fighter['followable'] ) ) { echo \MMAF\DataEngine\Services\Notifications\Module::button( (int) $fighter['id'] ); }
 		echo '</span>';
 	}
 

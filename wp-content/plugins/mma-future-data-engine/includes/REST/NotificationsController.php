@@ -39,7 +39,7 @@ final class NotificationsController extends \WP_REST_Controller {
 	public function private_permission(): bool { return is_user_logged_in() && Config::feature_enabled(); }
 	public function public_auth_permission(): bool { return ! is_user_logged_in() && Config::feature_enabled(); }
 	public function subscriptions(): \WP_REST_Response { return $this->response( ( new Subscriptions() )->listing( get_current_user_id() ) ); }
-	public function follow( \WP_REST_Request $r ) { try{return $this->response((new Subscriptions())->follow(get_current_user_id(),absint($r['fighter_id'])));}catch(\Throwable $e){return new \WP_Error('mmaf_follow_failed',$e->getMessage(),array('status'=>400));} }
+	public function follow( \WP_REST_Request $r ) { try{return $this->response((new Subscriptions())->follow_ranked(get_current_user_id(),absint($r['fighter_id'])));}catch(\Throwable $e){return new \WP_Error('mmaf_follow_failed',$e->getMessage(),array('status'=>400));} }
 	public function unfollow( \WP_REST_Request $r ): \WP_REST_Response { return $this->response( (new Subscriptions())->unfollow(get_current_user_id(),absint($r['fighter_id'])) ); }
 	public function state( \WP_REST_Request $r ): \WP_REST_Response { $ids=array_slice(array_values(array_unique(array_filter(array_map('absint',explode(',',(string)$r->get_param('fighter_ids')))))),0,200);$active=array_flip((new Repository())->active_fighter_ids(get_current_user_id()));$state=array();foreach($ids as $id){$state[(string)$id]=isset($active[$id]);}return $this->response(array('following'=>$state)); }
 	public function reminders(): \WP_REST_Response { return $this->response( (new Reminders())->listing(get_current_user_id()) ); }

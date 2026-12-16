@@ -91,7 +91,8 @@ final class CalendarService {
 		$per_page = max( 1, min( 50, $per_page ) );
 		$events = array_slice( $events, ( $page - 1 ) * $per_page, $per_page );
 		$coverage = $this->repository->latest_coverage();
-		$summaries = array_map( fn( array $event ): array => $this->event_detail( $event, $zone ), $events );
+		$followable = self::followable( $events );
+		$summaries = array_map( fn( array $event ): array => $this->event_detail( $event, $zone, $followable ), $events );
 		return array(
 			'date' => $date, 'timezone' => $timezone, 'state' => $this->day_state( $selected, $zone, $coverage, $summaries ),
 			'events' => $summaries, 'page' => $page, 'per_page' => $per_page, 'total' => $total,
@@ -116,7 +117,17 @@ final class CalendarService {
 		);
 	}
 
-	private function event_detail( array $event, \DateTimeZone $zone ): array {
+	/** Fighters on these cards who may be followed (on the ranking), as an id => true map; empty when notifications are off. */
+	private static function followable( array $events ): array {
+		if ( ! \MMAF\DataEngine\Services\Notifications\Config::feature_enabled() ) { return array(); }
+		$ids = array();
+		foreach ( $events as $event ) {
+			foreach ( $event['bouts'] ?? array() as $bout ) { $ids[] = (int) ( $bout['fighter_a_id'] ?? 0 ); $ids[] = (int) ( $bout['fighter_b_id'] ?? 0 ); }
+		}
+		return array_fill_keys( ( new \MMAF\DataEngine\Services\Notifications\Repository() )->followable_ids( $ids ), true );
+	}
+
+	private function event_detail( array $event, \DateTimeZone $zone, array $followable = array() ): array {
 		$data = $this->event_summary( $event, $zone );
 		$data += array(
 			'location' => $event['location'] ?: null, 'venue' => $event['venue'] ?: null,
@@ -129,8 +140,8 @@ final class CalendarService {
 				'id' => (int) $bout['id'], 'order' => (int) $bout['bout_order'], 'weight_class' => $bout['weight_class'] ?: null,
 				'status' => (string) $bout['status'],
 				'reminder_available' => ! in_array( $event['status'], array( 'cancelled','postponed' ), true ) && \MMAF\DataEngine\Services\Notifications\Reminders::in_time( (string) $event['event_date'], $event['event_datetime_utc'] ?: null, $zone->getName() ),
-				'fighter_a' => array( 'id' => (int) ( $bout['fighter_a_id'] ?? 0 ), 'name' => $bout['fighter_a_name'], 'profile_url' => $bout['fighter_a_profile_url'] ?: null, 'source_url' => self::tapology_url( $bout['fighter_a_url'] ?? null ) ),
-				'fighter_b' => array( 'id' => (int) ( $bout['fighter_b_id'] ?? 0 ), 'name' => $bout['fighter_b_name'], 'profile_url' => $bout['fighter_b_profile_url'] ?: null, 'source_url' => self::tapology_url( $bout['fighter_b_url'] ?? null ) ),
+				'fighter_a' => array( 'id' => (int) ( $bout['fighter_a_id'] ?? 0 ), 'followable' => isset( $followable[ (int) ( $bout['fighter_a_id'] ?? 0 ) ] ), 'name' => $bout['fighter_a_name'], 'profile_url' => $bout['fighter_a_profile_url'] ?: null, 'source_url' => self::tapology_url( $bout['fighter_a_url'] ?? null ) ),
+				'fighter_b' => array( 'id' => (int) ( $bout['fighter_b_id'] ?? 0 ), 'followable' => isset( $followable[ (int) ( $bout['fighter_b_id'] ?? 0 ) ] ), 'name' => $bout['fighter_b_name'], 'profile_url' => $bout['fighter_b_profile_url'] ?: null, 'source_url' => self::tapology_url( $bout['fighter_b_url'] ?? null ) ),
 			);
 		}
 		return $data;

@@ -116,6 +116,12 @@ After a calendar import, the confirmation message states how many new and change
 
 Three CSV exports follow the current search: fighters, readers, and one row per reader–fighter pair. The files carry a UTF-8 byte order mark for Excel, and cells that a spreadsheet would run as a formula are neutralised. The page shows email addresses and is limited to `manage_options`.
 
+## Who can be followed
+
+A reader can start following only a fighter who holds a place on the active MMA Future ranking (the overall list: public profile, rankable, not in the UFC). The Follow control appears only there: in ranking rows (not in the provisional list), on the profile of a ranked fighter, and beside ranked fighters on the calendar. The server enforces the same rule for the button, a follow carried through sign-in or registration, and a direct REST call (`Subscriptions::follow_ranked()`), and refuses with "Only fighters on the MMA Future ranking can be followed."
+
+An existing follow is not cut off when the fighter leaves the ranking: emails and pushes stay tied to the public profile, so the reader keeps hearing about that fighter until they unfollow, which they can always do under **Followed fighters** on the notifications page.
+
 ## Announcements and reminders
 
 **One email per fight.** A follower is told about a fight once, when it is announced. Importing the same calendar again, or a later scrape that lists the same fight closer to its date, sends nothing: the fight is matched by its source id, or by its two fighters within the event, and nothing in it changed. Later changes are recorded but not emailed, by type (`Config::change_audience()`, filter `mmaf_notifications_change_audience`):
