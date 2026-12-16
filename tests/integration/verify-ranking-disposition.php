@@ -76,6 +76,28 @@ try {
 	disposition_expect( ! empty( $legacy['tracking_last_checked_at'] ) && null !== $legacy['tracking_last_checked_bout_id'] && empty( $legacy['tracking_return_candidate_at'] ), 'a pause written without a baseline gets one from the bouts it held, not a review' );
 	disposition_expect( in_array( $benson['fighter_id'], $checked_ids(), true ), 'the legacy pause stays paused and out of review' );
 
+	// A pause's own writes can land a second after its baseline: here linking the new fighter post waits for the next second.
+	// That is not a later edit, so the closed preparation must not be reopened and the pause must not be due for a recheck.
+	$disposition_late_link = static function( int $post_id, WP_Post $post ): void {
+		if ( \MMAF\DataEngine\CPT\FighterPostType::POST_TYPE !== $post->post_type ) { return; }
+		$second = time(); while ( time() === $second ) { usleep( 20000 ); }
+	};
+	foreach ( array( 'rule' => 948880050, 'admin' => 948880051 ) as $disposition_by => $disposition_source ) {
+		$late = fixture_fighter( $disposition_source, 'Disposition Late Link ' . $disposition_by, array( 'date_of_birth' => '1998-01-01' ) );
+		disposition_profile( $late, 8, 11 );
+		$wpdb->insert( $queue, array( 'fighter_id' => $late['fighter_id'], 'status' => 'review', 'import_job_id' => 0, 'actor_user_id' => 1, 'attempts' => 0, 'requested_at' => gmdate( 'Y-m-d H:i:s' ) ) );
+		$started = gmdate( 'Y-m-d H:i:s' );
+		add_action( 'wp_insert_post', $disposition_late_link, 10, 2 );
+		if ( 'rule' === $disposition_by ) { $service->apply( $late['fighter_id'], 1, $reference, false ); } else { ( new TrackingService() )->set_mode( array( $late['fighter_id'] ), TrackingService::PAUSED, 'loss_limit', '', 'admin', 1 ); }
+		remove_action( 'wp_insert_post', $disposition_late_link, 10 );
+		$late_row = $repo->find( $late['fighter_id'] );
+		disposition_expect( 'paused' === $late_row['tracking_mode'] && ! empty( $late_row['wp_post_id'] ) && (string) $late_row['updated_at'] > $started, "the $disposition_by pause linked its post a second after the pause began" );
+		disposition_expect( (string) $late_row['tracking_last_checked_at'] === (string) $late_row['updated_at'], "the $disposition_by pause counts from after its own writes" );
+		disposition_expect( ! ( new TrackingService() )->recheck_due( $late['fighter_id'] ), "the $disposition_by pause is not due for a recheck because of its own writes" );
+		$late_status = (string) $wpdb->get_var( $wpdb->prepare( "SELECT status FROM $queue WHERE fighter_id=%d", $late['fighter_id'] ) );
+		disposition_expect( 'rule' === $disposition_by ? 'excluded' === $late_status : 'pending' !== $late_status, "the $disposition_by pause does not put the fighter back in preparation" );
+	}
+
 	$marte = fixture_fighter( 948880002, 'Disposition Marte', array( 'date_of_birth' => '1987-01-01' ) );
 	$age = $service->classify( $repo->find( $marte['fighter_id'] ), $reference );
 	disposition_expect( RankingDispositionService::PERMANENT === $age['outcome'] && in_array( 'age_over_34', $age['reasons'], true ), 'a confirmed 39-year-old is permanently outside ranking' );
