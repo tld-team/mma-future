@@ -16,7 +16,9 @@ try{
     $wpdb->insert($t['fighters'],['wp_post_id'=>$post,'display_name'=>'Synthetic UFC Review Fighter','normalized_name'=>'synthetic ufc review fighter','date_of_birth'=>'1995-01-02','gender'=>'male','weight_class'=>'lightweight','status'=>'verified','rankability_status'=>'rankable','is_public'=>1,'is_rankable'=>1,'created_at'=>$now]);$fighter_id=(int)$wpdb->insert_id;
     $wpdb->insert($t['ranking_runs'],['formula_version'=>'v1.6','formula_config_snapshot'=>'{}','reference_date'=>gmdate('Y-m-d'),'calculated_at'=>$now,'status'=>'active','is_active'=>1,'created_at'=>$now]);$run=(int)$wpdb->insert_id;
     $rank=['ranking_run_id'=>$run,'board_key'=>'overall','fighter_id'=>$fighter_id,'rank_position'=>1,'total_score'=>80,'raw_score'=>80,'normalized_score'=>80,'confidence_score'=>80,'sample_size'=>5,'created_at'=>$now];
-    if(false===$wpdb->insert($t['ranking_snapshots'],$rank)){throw new RuntimeException('Fixture snapshot failed: '.$wpdb->last_error);}(new MMAF\DataEngine\Repositories\RankingRunRepository())->set_active_ranking_run_id($run);
+    if(false===$wpdb->insert($t['ranking_snapshots'],$rank)){throw new RuntimeException('Fixture snapshot failed: '.$wpdb->last_error);}
+    // Activation copies the run into ranking_current, which the profile reads; the fixture does the same.
+    if(false===$wpdb->insert($t['ranking_current'],$rank)){throw new RuntimeException('Fixture current ranking failed: '.$wpdb->last_error);}(new MMAF\DataEngine\Repositories\RankingRunRepository())->set_active_ranking_run_id($run);
     $fighter=$wpdb->get_row($wpdb->prepare("SELECT * FROM {$t['fighters']} WHERE id=%d",$fighter_id),ARRAY_A);
 $service=new UfcSigningService();$public=new PublicReadService();
 ufc_expect(UfcSigningService::normalize_name(' Željko--Petrović ')==='zeljko petrovic','name normalization handles diacritics and punctuation');
