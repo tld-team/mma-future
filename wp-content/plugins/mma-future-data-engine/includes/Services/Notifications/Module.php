@@ -134,15 +134,25 @@ final class Module {
 	}
 
 	/**
-	 * @param string $label   Initial label; defaults to the variant's "not following" label.
-	 * @param string $variant Empty for the quiet list control ("Follow"), or 'hero' for the fighter hero ("Follow fighter").
+	 * @param string $label    Initial label; defaults to the variant's "not following" label. "Following" renders the button pressed.
+	 * @param string $variant  Empty for the quiet list control ("Follow"), or 'hero' for the fighter hero ("Follow fighter").
+	 * @param string $existing For a fighter who cannot be newly followed (see can_follow): 'reveal' renders the button hidden and the
+	 *                         script shows it only to a reader who already follows him, so he can unfollow there; 'keep' leaves it visible
+	 *                         (the account page, which lists only followed fighters). After an unfollow such a button says "Unfollowed".
 	 */
-	public static function button( int $fighter_id, string $label = '', string $variant = '' ): string {
+	public static function button( int $fighter_id, string $label = '', string $variant = '', string $existing = '' ): string {
 		if ( $fighter_id < 1 || ! Config::feature_enabled() ) { return ''; }
 		$hero  = 'hero' === $variant;
 		$off   = $hero ? 'Follow fighter' : 'Follow';
-		$class = 'mmaf-follow' . ( $hero ? ' mmaf-follow--hero' : '' );
-		return '<button type="button" class="' . esc_attr( $class ) . '" data-mmaf-follow="' . esc_attr( (string) $fighter_id ) . '" data-mmaf-label-off="' . esc_attr( $off ) . '" aria-pressed="false">' . self::BELL_ICON . '<span data-mmaf-follow-label>' . esc_html( '' !== $label ? $label : $off ) . '</span></button>';
+		$on    = 'Following' === $label;
+		$class = 'mmaf-follow' . ( $hero ? ' mmaf-follow--hero' : '' ) . ( $on ? ' is-following' : '' );
+		$extra = in_array( $existing, array( 'reveal', 'keep' ), true ) ? ' data-mmaf-follow-existing="' . esc_attr( $existing ) . '"' . ( 'reveal' === $existing ? ' hidden' : '' ) : '';
+		return '<button type="button" class="' . esc_attr( $class ) . '" data-mmaf-follow="' . esc_attr( (string) $fighter_id ) . '" data-mmaf-label-off="' . esc_attr( $off ) . '" aria-pressed="' . ( $on ? 'true' : 'false' ) . '"' . $extra . '>' . self::BELL_ICON . '<span data-mmaf-follow-label>' . esc_html( '' !== $label ? $label : $off ) . '</span></button>';
+	}
+
+	/** The Follow control for a fighter: a normal button when he can be newly followed, otherwise one only his existing followers see. */
+	public static function follow_control( int $fighter_id, string $variant = '' ): string {
+		return self::button( $fighter_id, '', $variant, self::can_follow( $fighter_id ) ? '' : 'reveal' );
 	}
 
 	/** Whether a Follow control belongs beside this fighter: only fighters on the ranking can be newly followed (see Subscriptions::follow_ranked). */

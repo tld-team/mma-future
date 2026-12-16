@@ -42,8 +42,12 @@ Transaction::begin();
 try{
  $wpdb->update($t['fighters'],['tracking_mode'=>'opponent_only','tracking_source'=>'ranking_disposition','is_rankable'=>0,'rankability_status'=>'ineligible_age','is_public'=>1],['id'=>$id]);
  PublicCacheService::flush();$outside=$service->fighter($id);$outside_list=$service->rankings(['board'=>'male','per_page'=>100]);
- expect(!is_wp_error($outside) && $outside['fighter']['ranking_status']==='outside_ranking' && !$outside['rankings'] && $outside['scoring_assessment']===null,'public permanently excluded fighter has no live rank or score');
- expect(!in_array($id,array_map('intval',array_column($outside_list['items'],'fighter_id')),true),'current disposition removes a stale snapshot row from public ranking lists');
+ // The public ranking changes only through activation: the excluded fighter keeps his activated place until then.
+ expect(!is_wp_error($outside) && $outside['fighter']['ranking_status']==='ranked_or_candidate' && $outside['rankings'] && !empty($outside['fighter']['leaves_ranking']),'an excluded fighter keeps his activated rank and is marked as leaving at the next update');
+ expect(in_array($id,array_map('intval',array_column($outside_list['items'],'fighter_id')),true),'a later exclusion does not change the public list before the next activation');
+ $wpdb->update($t['fighters'],['is_public'=>0],['id'=>$id]);PublicCacheService::flush();$hidden_list=$service->rankings(['board'=>'male','per_page'=>100]);
+ expect(!in_array($id,array_map('intval',array_column($hidden_list['items'],'fighter_id')),true) && is_wp_error($service->fighter($id)),'a profile that is no longer public leaves the lists at once');
+ $ranks=array_map('intval',array_column($hidden_list['items'],'rank'));expect($ranks===($ranks?range(1,count($ranks)):[]),'the remaining fighters are numbered without gaps');
 }finally{Transaction::rollback();PublicCacheService::flush();}
 PublicCacheService::flush();$old=PublicCacheService::key('proof');do_action('mmaf_public_data_changed','stats');$new=PublicCacheService::key('proof');expect($old!==$new,'successful data changes invalidate application cache keys');
 echo "Public contract checks completed.\n";

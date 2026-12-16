@@ -285,7 +285,9 @@ test('bout rows: matchup with links, weight class, and a reminder in its own col
     assert.equal(reminder.textContent, 'Remind me');
     assert.equal(first.querySelector('.mmaf-calendar__bout').querySelectorAll('[data-mmaf-follow]').length, 1, 'a fighter without an id gets no Follow button');
     const third = first.querySelector('.mmaf-calendar__bout:nth-child(3)');
-    assert.deepEqual([...third.querySelectorAll('[data-mmaf-follow]')].map(el => el.dataset.mmafFollow), ['1002'], 'a fighter who is not on the ranking gets no Follow button');
+    assert.deepEqual([...third.querySelectorAll('[data-mmaf-follow]:not([hidden])')].map(el => el.dataset.mmafFollow), ['1002'], 'a fighter who is not on the ranking gets no visible Follow button');
+    const existing = third.querySelector('[data-mmaf-follow="2002"]');
+    assert.ok(existing && existing.hidden && existing.dataset.mmafFollowExisting === 'reveal', 'his existing followers get a hidden button the script reveals, to unfollow');
     assert.equal(postponed.querySelectorAll('[data-mmaf-reminder]').length, 0, 'postponed events offer no reminders');
   } finally { t.close(); }
 });

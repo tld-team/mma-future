@@ -112,6 +112,49 @@ final class EmailComposer {
 		return array( 'subject' => $model['subject'], 'html' => self::render( $model ), 'text' => $this->text( $model ), 'headers' => $headers );
 	}
 
+	/**
+	 * A fighter notice (UfcNotice): no fights, just the news and links to each fighter's profile.
+	 * Uses the same template; 'links' replaces the calendar link.
+	 */
+	public function compose_notice( int $user_id, array $items, bool $preview = false ): array {
+		$user  = get_userdata( $user_id );
+		$repo  = new Repository();
+		$names = array(); $links = array();
+		foreach ( $items as $item ) {
+			$p    = json_decode( (string) $item['payload_json'], true ) ?: array();
+			$name = trim( (string) ( $p['fighter_name'] ?? '' ) ); if ( '' === $name ) { continue; }
+			$names[ $name ] = $name;
+			$public = $repo->public_fighter( (int) ( $p['fighter_id'] ?? 0 ) );
+			if ( $public && ! empty( $public['profile_url'] ) ) { $links[] = array( 'url' => (string) $public['profile_url'], 'label' => 'View ' . $name . '’s profile' ); }
+		}
+		$names   = array_values( $names );
+		$copy    = UfcNotice::email_copy( $names );
+		$account = home_url( '/account/' );
+		$links[] = array( 'url' => $account, 'label' => 'Manage followed fighters' );
+		$model   = array(
+			'subject'         => $copy['subject'],
+			'preheader'       => $copy['intro'],
+			'eyebrow'         => $copy['eyebrow'],
+			'single'          => true,
+			'show_labels'     => false,
+			'headline'        => $copy['headline'],
+			'intro'           => $copy['intro'],
+			'events'          => array(),
+			'links'           => $links,
+			'logo_url'        => self::logo_url(),
+			'home_url'        => home_url( '/' ),
+			'calendar_url'    => Links::page_url(),
+			'reason'          => 'You are receiving this because you follow ' . self::sentence_list( $names ) . ' on MMA Future.',
+			'account_url'     => $account,
+			'unsubscribe_url' => $preview || ! $user ? $account : ( new Tokens() )->action_url( 'unsubscribe', ( new Tokens() )->issue( 'unsubscribe', $user_id, $user->user_email, array(), YEAR_IN_SECONDS ) ),
+		);
+		$headers = $preview ? array() : array( 'List-Unsubscribe: <' . $model['unsubscribe_url'] . '>', 'List-Unsubscribe-Post: List-Unsubscribe=One-Click' );
+		$text    = $model['headline'] . "\n" . $model['intro'] . "\n\n";
+		foreach ( $links as $link ) { $text .= $link['label'] . ': ' . $link['url'] . "\n"; }
+		$text   .= "\n" . $model['reason'] . "\nManage notifications: " . $account . "\nUnsubscribe: " . $model['unsubscribe_url'];
+		return array( 'subject' => $model['subject'], 'html' => self::render( $model ), 'text' => $text, 'headers' => $headers );
+	}
+
 	/** The small label above the headline: what kind of news this is. */
 	private function eyebrow( array $kinds, bool $single ): string {
 		if ( array( 'reminder' ) === $kinds ) { return $single ? 'Fight reminder' : 'Fight reminders'; }

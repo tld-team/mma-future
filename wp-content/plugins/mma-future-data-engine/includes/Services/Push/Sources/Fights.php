@@ -180,6 +180,9 @@ final class Fights {
 			return $e && ! (int) $e['hidden'] && ! in_array( $e['status'], array( 'cancelled', 'postponed', 'draft' ), true )
 				&& (string) $e['event_date'] === (string) ( $p['event_date'] ?? '' ) && (string) $e['event_datetime_utc'] === (string) ( $p['event_datetime_utc'] ?? '' );
 		}
+		if ( \MMAF\DataEngine\Services\Notifications\UfcNotice::KIND === $kind ) {
+			return \MMAF\DataEngine\Services\Notifications\UfcNotice::still_valid( $p, ( new NotificationRepository() )->active_fighter_ids( $user_id ) );
+		}
 		if ( 'new_bout' === $kind ) {
 			$c = ( new \MMAF\DataEngine\Services\Notifications\Reminders() )->bout_context( (int) $message['bout_id'] );
 			return $c && ! (int) $c['event_hidden'] && ! (int) $c['hidden'] && ! in_array( $c['event_status'], array( 'cancelled', 'postponed', 'draft' ), true )

@@ -351,6 +351,8 @@ final class UfcSigningService {
         global $wpdb;$t=$this->tables;
         $fighter=$wpdb->get_row($wpdb->prepare("SELECT id,display_name,is_public,in_ufc,deleted_soft,CASE WHEN EXISTS(SELECT 1 FROM {$t['ranking_current']} rc WHERE rc.fighter_id=f.id) THEN 1 ELSE 0 END ranked FROM {$t['fighters']} f WHERE id=%d",$fighter_id),ARRAY_A);
         if(!$fighter || (int)$fighter['in_ufc']===1 || (int)$fighter['deleted_soft']===1){return null;}
+        // An administrator who corrected an earlier confirmation has decided about this fighter: the rule must not confirm him again.
+        if($wpdb->get_var($wpdb->prepare("SELECT id FROM {$t['ufc_signing_events']} WHERE fighter_id=%d AND event_type='correction' LIMIT 1",$fighter_id))){return null;}
         return ['fighter_id'=>$fighter_id,'fighter'=>$fighter['display_name'],'ufc_bouts'=>count($bouts),'latest_ufc_bout'=>$bouts[0]['event_name'].' · '.$bouts[0]['date'],'ranked'=>(bool)$fighter['ranked'],'public'=>(bool)$fighter['is_public']];
     }
 
@@ -447,6 +449,8 @@ final class UfcSigningService {
 		if(false===$wpdb->update($this->tables['fighters'],$tracking,['id'=>$fighter_id])){throw new \RuntimeException($wpdb->last_error);}
         if(false===$wpdb->query($wpdb->prepare("UPDATE {$this->tables['ufc_signing_candidates']} SET status='fighter_confirmed',updated_at=%s WHERE fighter_id=%d AND status IN ('pending','deferred')",$now,$fighter_id))){throw new \RuntimeException($wpdb->last_error);}
         (new AuditLogService())->write('ufc_signing_confirmed','fighter',$fighter_id,$before,['event_id'=>$event,'source_type'=>$source,'evidence_url'=>$url,'signing_date'=>$date],$note,$actor);
+        // Followers are told once that he signed (UFC fights are not on our calendar). A failure here must not undo the confirmation.
+        \MMAF\DataEngine\Services\RegularImport\Transaction::after_commit(static function()use($fighter_id){try{\MMAF\DataEngine\Services\Notifications\UfcNotice::queue($fighter_id);}catch(\Throwable $error){error_log('MMA Future UFC notice: '.$error->getMessage());}});
     }
 
     public function correct(int $fighter_id,int $actor,string $reason): void {

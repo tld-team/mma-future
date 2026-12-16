@@ -11,7 +11,7 @@ final class PublicReadRepository {
 	public function rankings( int $run_id, string $board, array $options ): array {
 		global $wpdb;
 		$t = $this->tables;
-		$where = array( 'r.ranking_run_id = %d', 'r.board_key = %s', 'f.deleted_soft = 0', 'f.is_public = 1', $this->ranking_eligible_condition() );
+		$where = array( 'r.ranking_run_id = %d', 'r.board_key = %s', 'f.deleted_soft = 0', 'f.is_public = 1' );
 		$args = array( $run_id, $board );
 		$q = trim( (string) ( $options['q'] ?? '' ) );
 		if ( '' !== $q ) {
@@ -32,14 +32,14 @@ final class PublicReadRepository {
 		$limit = max( 1, min( 100, (int) ( $options['per_page'] ?? 25 ) ) );
 		$offset = ( max( 1, (int) ( $options['page'] ?? 1 ) ) - 1 ) * $limit;
 		$rows = $wpdb->get_results( $wpdb->prepare(
-			"SELECT r.*, f.display_name,f.nickname,f.gender,f.date_of_birth,f.birth_year,f.nationality,f.weight_class,f.wp_post_id,s.wins,s.losses,s.draws,s.nc,s.pro_fights_count,s.finish_wins,s.finish_rate,s.last_fight_date,s.streak,s.recent_form,s.activity_status,s.calculated_at AS stats_calculated_at {$from} ORDER BY {$sort} {$order},r.rank_position ASC,r.fighter_id ASC LIMIT %d OFFSET %d",
+			"SELECT r.*, f.in_ufc,f.display_name,f.nickname,f.gender,f.date_of_birth,f.birth_year,f.nationality,f.weight_class,f.wp_post_id,s.wins,s.losses,s.draws,s.nc,s.pro_fights_count,s.finish_wins,s.finish_rate,s.last_fight_date,s.streak,s.recent_form,s.activity_status,s.calculated_at AS stats_calculated_at {$from} ORDER BY {$sort} {$order},r.rank_position ASC,r.fighter_id ASC LIMIT %d OFFSET %d",
 			array_merge( $args, array( $limit, $offset ) ) ), ARRAY_A );
 		return array( 'total' => $total, 'rows' => $rows ?: array() );
 	}
 
     public function provisional_rankings(int $run_id,string $board,array $options): array {
         global $wpdb;$t=$this->tables;$a=\MMAF\DataEngine\Services\Scoring\Schema::tables()['assessments'];
-		$where=['a.ranking_run_id=%d',"a.status='provisional'",'f.deleted_soft=0','f.is_public=1',$this->ranking_eligible_condition(),$this->public_post_condition(),"JSON_CONTAINS(JSON_EXTRACT(a.assessment_json,'$.boards'),JSON_QUOTE(%s))"];$args=[$run_id,$board];
+		$where=['a.ranking_run_id=%d',"a.status='provisional'",'f.deleted_soft=0','f.is_public=1',$this->public_post_condition(),"JSON_CONTAINS(JSON_EXTRACT(a.assessment_json,'$.boards'),JSON_QUOTE(%s))"];$args=[$run_id,$board];
         if(!empty($options['q'])){$where[]='(f.display_name LIKE %s OR f.nickname LIKE %s)';$like='%'.$wpdb->esc_like($options['q']).'%';$args[]=$like;$args[]=$like;}
         $from="FROM $a a JOIN {$t['fighters']} f ON f.id=a.fighter_id LEFT JOIN {$t['fighter_stats_current']} s ON s.fighter_id=f.id WHERE ".implode(' AND ',$where);
         $total=(int)$wpdb->get_var($wpdb->prepare("SELECT COUNT(*) $from",$args));
@@ -115,14 +115,19 @@ final class PublicReadRepository {
      * fighter push them 300 places down without a single fighter overtaking them, and every
      * fighter below shares that same number. Ranking the shared fighters on their own removes
      * that displacement; current_rank and previous_rank stay the visible list positions.
+     *
+     * A fighter who left the list (dropped_out=1, current_rank NULL) falls behind every shared
+     * fighter who was below him, at least one place, so the biggest exits compete with the
+     * biggest falls. Their public profile must still exist, as for everyone else here.
      */
     public function movers(int $current,int $previous,string $board,int $limit=3): array {
         global $wpdb;
         $current_rows=$this->public_ranked_snapshot($current,$board);
         $previous_rows=$this->public_ranked_snapshot($previous,$board);
-        $shared="SELECT c.fighter_id,c.rank_position current_rank,p.rank_position previous_rank,c.display_name,c.wp_post_id,CAST(ROW_NUMBER() OVER (ORDER BY p.rank_position,c.fighter_id) AS SIGNED)-CAST(ROW_NUMBER() OVER (ORDER BY c.rank_position,c.fighter_id) AS SIGNED) rank_change FROM ($current_rows) c JOIN ($previous_rows) p ON p.fighter_id=c.fighter_id";
-        // The $limit largest rises and the $limit largest falls, largest movement first.
-        $rows=$wpdb->get_results($wpdb->prepare("SELECT x.fighter_id,x.current_rank,x.previous_rank,x.rank_change,x.display_name,x.wp_post_id FROM (SELECT m.*,ROW_NUMBER() OVER (PARTITION BY (m.rank_change>0) ORDER BY ABS(m.rank_change) DESC,m.current_rank,m.fighter_id) side_position FROM ($shared) m WHERE m.rank_change<>0) x WHERE x.side_position<=%d ORDER BY ABS(x.rank_change) DESC,x.current_rank,x.fighter_id",min(10,max(1,$limit))),ARRAY_A);
+        $shared="SELECT c.fighter_id,c.rank_position current_rank,p.rank_position previous_rank,c.display_name,c.wp_post_id,c.in_ufc,c.tracking_mode,CAST(ROW_NUMBER() OVER (ORDER BY p.rank_position,c.fighter_id) AS SIGNED)-CAST(ROW_NUMBER() OVER (ORDER BY c.rank_position,c.fighter_id) AS SIGNED) rank_change,0 dropped_out FROM c JOIN p ON p.fighter_id=c.fighter_id";
+        $exits="SELECT p.fighter_id,NULL current_rank,p.rank_position previous_rank,p.display_name,p.wp_post_id,p.in_ufc,p.tracking_mode,-GREATEST(1,(SELECT COUNT(*) FROM shared s WHERE s.previous_rank>p.rank_position)) rank_change,1 dropped_out FROM p LEFT JOIN c ON c.fighter_id=p.fighter_id WHERE c.fighter_id IS NULL";
+        // The $limit largest rises and the $limit largest falls (exits included), largest movement first.
+        $rows=$wpdb->get_results($wpdb->prepare("WITH c AS ($current_rows), p AS ($previous_rows), shared AS ($shared), m AS (SELECT * FROM shared UNION ALL $exits) SELECT x.fighter_id,x.current_rank,x.previous_rank,x.rank_change,x.dropped_out,x.in_ufc,x.tracking_mode,x.display_name,x.wp_post_id FROM (SELECT m.*,ROW_NUMBER() OVER (PARTITION BY (m.rank_change>0) ORDER BY ABS(m.rank_change) DESC,m.current_rank IS NULL,m.current_rank,m.fighter_id) side_position FROM m WHERE m.rank_change<>0) x WHERE x.side_position<=%d ORDER BY ABS(x.rank_change) DESC,x.current_rank IS NULL,x.current_rank,x.fighter_id",min(10,max(1,$limit))),ARRAY_A); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         if($wpdb->last_error){throw new \RuntimeException('Cannot read ranking movement.');}
         return $rows?:[];
     }
@@ -138,28 +143,28 @@ final class PublicReadRepository {
         $rows=$wpdb->get_results($args?$wpdb->prepare($sql,$args):$sql,ARRAY_A)?:[];
         return ['total'=>$total,'rows'=>$rows];
     }
-    /** Match the public list's contiguous ranks, using the same current eligibility in both snapshots. */
+    /** Match the public list's contiguous ranks: each snapshot as activated, minus profiles that are no longer public. */
     private function public_ranked_snapshot(int $run,string $board): string {
         global $wpdb;$t=$this->tables;
-		return $wpdb->prepare("SELECT r.fighter_id,CAST(ROW_NUMBER() OVER (ORDER BY r.rank_position,r.fighter_id) AS SIGNED) rank_position,f.display_name,f.wp_post_id FROM {$t['ranking_snapshots']} r JOIN {$t['fighters']} f ON f.id=r.fighter_id WHERE r.ranking_run_id=%d AND r.board_key=%s AND f.is_public=1 AND f.deleted_soft=0 AND ".$this->ranking_eligible_condition()." AND ".$this->public_post_condition(),$run,$board);
+		return $wpdb->prepare("SELECT r.fighter_id,CAST(ROW_NUMBER() OVER (ORDER BY r.rank_position,r.fighter_id) AS SIGNED) rank_position,f.display_name,f.wp_post_id,f.in_ufc,f.tracking_mode FROM {$t['ranking_snapshots']} r JOIN {$t['fighters']} f ON f.id=r.fighter_id WHERE r.ranking_run_id=%d AND r.board_key=%s AND f.is_public=1 AND f.deleted_soft=0 AND ".$this->public_post_condition(),$run,$board);
     }
     /** Card data in one bounded query, without biography, history or source payloads. */
     public function cards(array $posts): array {
         global $wpdb;$t=$this->tables;$in=implode(',',array_map('absint',$posts));if(!$in){return [];}
         $run=(new RankingRunRepository())->get_active_ranking_run_id();
-		return $wpdb->get_results($wpdb->prepare("SELECT f.id,f.wp_post_id,f.display_name,f.gender,f.weight_class,f.nationality,f.date_of_birth,f.birth_year,f.nickname,f.in_ufc,f.tracking_mode,f.is_rankable,f.rankability_status,s.wins,s.losses,s.draws,s.nc,s.pro_fights_count,c.status coverage_status,r.rank_position FROM {$t['fighters']} f LEFT JOIN {$t['fighter_stats_current']} s ON s.fighter_id=f.id LEFT JOIN {$t['fighter_career_coverage']} c ON c.fighter_id=f.id LEFT JOIN {$t['ranking_snapshots']} r ON r.fighter_id=f.id AND r.ranking_run_id=%d AND r.board_key='overall' AND ".$this->ranking_eligible_condition()." WHERE f.wp_post_id IN ($in) AND f.is_public=1 AND f.deleted_soft=0 AND ".$this->public_post_condition(),$run),ARRAY_A)?:[];
+		return $wpdb->get_results($wpdb->prepare("SELECT f.id,f.wp_post_id,f.display_name,f.gender,f.weight_class,f.nationality,f.date_of_birth,f.birth_year,f.nickname,f.in_ufc,f.tracking_mode,f.is_rankable,f.rankability_status,s.wins,s.losses,s.draws,s.nc,s.pro_fights_count,c.status coverage_status,r.rank_position FROM {$t['fighters']} f LEFT JOIN {$t['fighter_stats_current']} s ON s.fighter_id=f.id LEFT JOIN {$t['fighter_career_coverage']} c ON c.fighter_id=f.id LEFT JOIN {$t['ranking_snapshots']} r ON r.fighter_id=f.id AND r.ranking_run_id=%d AND r.board_key='overall' WHERE f.wp_post_id IN ($in) AND f.is_public=1 AND f.deleted_soft=0 AND ".$this->public_post_condition(),$run),ARRAY_A)?:[];
     }
 
-    public function rank_map(int $run,string $board='overall'): array {global $wpdb;$t=$this->tables;$ids=$wpdb->get_col($wpdb->prepare("SELECT r.fighter_id FROM {$t['ranking_snapshots']} r JOIN {$t['fighters']} f ON f.id=r.fighter_id WHERE r.ranking_run_id=%d AND r.board_key=%s AND f.is_public=1 AND f.deleted_soft=0 AND ".$this->ranking_eligible_condition()." AND ".$this->public_post_condition()." ORDER BY r.rank_position,r.fighter_id",$run,$board))?:[];$out=[];foreach($ids as $index=>$id){$out[(int)$id]=$index+1;}return $out;}
+    public function rank_map(int $run,string $board='overall'): array {global $wpdb;$t=$this->tables;$ids=$wpdb->get_col($wpdb->prepare("SELECT r.fighter_id FROM {$t['ranking_snapshots']} r JOIN {$t['fighters']} f ON f.id=r.fighter_id WHERE r.ranking_run_id=%d AND r.board_key=%s AND f.is_public=1 AND f.deleted_soft=0 AND ".$this->public_post_condition()." ORDER BY r.rank_position,r.fighter_id",$run,$board))?:[];$out=[];foreach($ids as $index=>$id){$out[(int)$id]=$index+1;}return $out;}
 	/** The ids among $ids that hold a place on a board's public list (the rules of rank_map), for gating per-fighter controls. */
 	public function ranked_among(int $run,array $ids,string $board='overall'): array {
 		global $wpdb;$t=$this->tables;
 		$ids=array_values(array_unique(array_filter(array_map('absint',$ids))));
 		if(!$run||!$ids){return [];}
 		$in=implode(',',$ids);
-		return array_map('intval',$wpdb->get_col($wpdb->prepare("SELECT DISTINCT r.fighter_id FROM {$t['ranking_snapshots']} r JOIN {$t['fighters']} f ON f.id=r.fighter_id WHERE r.ranking_run_id=%d AND r.board_key=%s AND r.fighter_id IN ($in) AND f.is_public=1 AND f.deleted_soft=0 AND ".$this->ranking_eligible_condition()." AND ".$this->public_post_condition(),$run,$board))?:[]); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		return array_map('intval',$wpdb->get_col($wpdb->prepare("SELECT DISTINCT r.fighter_id FROM {$t['ranking_snapshots']} r JOIN {$t['fighters']} f ON f.id=r.fighter_id WHERE r.ranking_run_id=%d AND r.board_key=%s AND r.fighter_id IN ($in) AND f.is_public=1 AND f.deleted_soft=0 AND ".$this->public_post_condition(),$run,$board))?:[]); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 	}
-	private function rank_cutoff(int $run,string $board,int $limit): ?int {global $wpdb;$t=$this->tables;$offset=max(0,$limit-1);$value=$wpdb->get_var($wpdb->prepare("SELECT r.rank_position FROM {$t['ranking_snapshots']} r JOIN {$t['fighters']} f ON f.id=r.fighter_id WHERE r.ranking_run_id=%d AND r.board_key=%s AND f.is_public=1 AND f.deleted_soft=0 AND ".$this->ranking_eligible_condition()." AND ".$this->public_post_condition()." ORDER BY r.rank_position,r.fighter_id LIMIT 1 OFFSET %d",$run,$board,$offset));if(null!==$value){return (int)$value;}$value=$wpdb->get_var($wpdb->prepare("SELECT MAX(r.rank_position) FROM {$t['ranking_snapshots']} r JOIN {$t['fighters']} f ON f.id=r.fighter_id WHERE r.ranking_run_id=%d AND r.board_key=%s AND f.is_public=1 AND f.deleted_soft=0 AND ".$this->ranking_eligible_condition()." AND ".$this->public_post_condition(),$run,$board));return null===$value?null:(int)$value;}
+	private function rank_cutoff(int $run,string $board,int $limit): ?int {global $wpdb;$t=$this->tables;$offset=max(0,$limit-1);$value=$wpdb->get_var($wpdb->prepare("SELECT r.rank_position FROM {$t['ranking_snapshots']} r JOIN {$t['fighters']} f ON f.id=r.fighter_id WHERE r.ranking_run_id=%d AND r.board_key=%s AND f.is_public=1 AND f.deleted_soft=0 AND ".$this->public_post_condition()." ORDER BY r.rank_position,r.fighter_id LIMIT 1 OFFSET %d",$run,$board,$offset));if(null!==$value){return (int)$value;}$value=$wpdb->get_var($wpdb->prepare("SELECT MAX(r.rank_position) FROM {$t['ranking_snapshots']} r JOIN {$t['fighters']} f ON f.id=r.fighter_id WHERE r.ranking_run_id=%d AND r.board_key=%s AND f.is_public=1 AND f.deleted_soft=0 AND ".$this->public_post_condition(),$run,$board));return null===$value?null:(int)$value;}
 
 	public function boards( int $run_id ): array {
 		global $wpdb;
@@ -192,9 +197,5 @@ final class PublicReadRepository {
 	private function public_post_condition(): string {
 		global $wpdb;
 		return "EXISTS (SELECT 1 FROM {$wpdb->posts} public_post WHERE public_post.ID=f.wp_post_id AND public_post.post_type='mmaf_fighter' AND public_post.post_status='publish')";
-	}
-
-	private function ranking_eligible_condition(): string {
-		return "f.in_ufc=0 AND f.tracking_mode='normal' AND f.is_rankable=1 AND f.rankability_status='rankable'";
 	}
 }

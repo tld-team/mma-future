@@ -96,19 +96,26 @@ final class Repository {
 	public function public_fighter( int $fighter_id ): ?array {
 		global $wpdb;
 		$table = \MMAF\DataEngine\Migrations\Schema::table_names()['fighters'];
-		$row = $wpdb->get_row( $wpdb->prepare( "SELECT id,display_name,wp_post_id,is_public,tracking_mode FROM $table WHERE id=%d", $fighter_id ), ARRAY_A );
-		if ( ! $row || empty( $row['is_public'] ) || 'normal' !== $row['tracking_mode'] || empty($row['wp_post_id']) || 'publish'!==get_post_status((int)$row['wp_post_id']) ) { return null; }
+		$row = $wpdb->get_row( $wpdb->prepare( "SELECT id,display_name,wp_post_id,is_public,in_ufc FROM $table WHERE id=%d AND deleted_soft=0", $fighter_id ), ARRAY_A );
+		// Any public profile: a fighter who left the ranking keeps his page, so emails still link to it.
+		if ( ! $row || empty( $row['is_public'] ) || empty($row['wp_post_id']) || 'publish'!==get_post_status((int)$row['wp_post_id']) ) { return null; }
 		$row['profile_url'] = get_permalink( (int) $row['wp_post_id'] );
 		return $row;
 	}
 
 	/**
-	 * The ids among $ids a reader may start following: fighters on the active public ranking (the overall list).
-	 * Existing follows are not touched by this rule; their emails and pushes stay tied to the public profile.
+	 * The ids among $ids a reader may start following: fighters on the active public ranking (the overall list),
+	 * except a confirmed UFC signing, who keeps his place only until the next activation and whose UFC fights are not announced.
+	 * Existing follows are not touched by this rule.
 	 */
 	public function followable_ids( array $ids ): array {
+		global $wpdb;
 		$run = ( new \MMAF\DataEngine\Repositories\RankingRunRepository() )->get_active_ranking_run_id();
-		return $run ? ( new \MMAF\DataEngine\Repositories\PublicReadRepository() )->ranked_among( (int) $run, $ids ) : array();
+		$ranked = $run ? ( new \MMAF\DataEngine\Repositories\PublicReadRepository() )->ranked_among( (int) $run, $ids ) : array();
+		if ( ! $ranked ) { return array(); }
+		$table = \MMAF\DataEngine\Migrations\Schema::table_names()['fighters'];
+		$signed = array_map( 'intval', $wpdb->get_col( "SELECT id FROM $table WHERE in_ufc=1 AND id IN (" . implode( ',', array_map( 'intval', $ranked ) ) . ')' ) ?: array() ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		return array_values( array_diff( $ranked, $signed ) );
 	}
 
 	public function has_active_reminder( int $user_id, int $bout_id ): bool {

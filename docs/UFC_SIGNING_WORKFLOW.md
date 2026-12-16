@@ -74,8 +74,10 @@ Javni profil razlikuje „Signed with the UFC" (trenutni roster ili vest) i „F
 
 Odbijena veza identiteta opstaje kroz naredne uvoze. Odluka „Isti borac — nedovoljan dokaz” ponovo se otvara samo kada se relevantan dokaz promeni. Zatvorenu odluku administrator može eksplicitno ponovo otvoriti uz obrazloženje. Promena identiteta ili dokaza između otvaranja ekrana i slanja odluke zahteva osvežavanje pregleda.
 
-Potvrda odmah postavlja trajnu UFC oznaku, upisuje događaj i audit zapis, prazni javni keš i zakazuje pripremu novog ranking drafta. Ne aktivira novi ranking automatski. Stari draft koji i dalje sadrži potvrđenog potpisnika ne može biti aktiviran.
+Potvrda odmah postavlja trajnu UFC oznaku, upisuje događaj i audit zapis, prazni javni keš i zakazuje pripremu novog ranking drafta. Ne aktivira novi ranking automatski: javni ranking se menja samo aktivacijom, pa borac ostaje na svom mestu do sledeće aktivacije, a njegov profil već piše „Signed with the UFC” i da napušta ranking pri sledećem ažuriranju. Novo praćenje tog borca nije moguće. Stari draft koji i dalje sadrži potvrđenog potpisnika ne može biti aktiviran; poruka i vodič na vrhu admin strana navode o kojim borcima je reč.
+
+Kada je potpis trenutni (roster ili vest), svaki pratilac jednom dobija email i, ako ga je uključio, push da je borac potpisao za UFC i da o njegovim UFC borbama nema obaveštenja (UFC događaji nisu u kalendaru). Potvrda iz sopstvene istorije („Former UFC fighter”) ne šalje obaveštenje.
 
 Za vest koja još nije stigla na roster.watch otvori pojedinačnog borca u **Canonical Fighters** i u odeljku **UFC signing** unesi URL dokaza, obaveznu napomenu i stvarni datum potpisa samo ako je poznat. Datum roster promene i vreme našeg otkrivanja nisu datum ugovora.
 
-Ako je potvrda bila pogrešna, na istom mestu koristi **Correct incorrect confirmation** i upiši obavezno obrazloženje. Ispravka ostaje zabeležena u istoriji i ne vraća automatski borca u ranking ako ne ispunjava ostale uslove.
+Ako je potvrda bila pogrešna, na istom mestu koristi **Correct incorrect confirmation** i upiši obavezno obrazloženje. Ispravka ostaje zabeležena u istoriji i ne vraća automatski borca u ranking ako ne ispunjava ostale uslove. Automatsko pravilo iz sopstvene istorije više ne potvrđuje borca čija je potvrda ispravljena.

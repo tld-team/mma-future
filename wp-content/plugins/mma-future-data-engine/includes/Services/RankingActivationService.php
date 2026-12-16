@@ -17,6 +17,25 @@ final class RankingActivationService {
 	private RankingCurrentRepository $rankings;
 	private AuditLogService $audit_log;
 
+	/**
+	 * Fighters in a run who may no longer be activated: a confirmed UFC signing, or tracking other than normal.
+	 * Names are the first few by rank, for the admin message. Shared by activation and the admin ranking flow.
+	 *
+	 * @return array{ufc:int,ufc_names:string[],tracking:int,tracking_names:string[]}
+	 */
+	public static function excluded_in_run( int $run ): array {
+		global $wpdb; $t=\MMAF\DataEngine\Migrations\Schema::table_names(); $out=array('ufc'=>0,'ufc_names'=>array(),'tracking'=>0,'tracking_names'=>array());
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table names only.
+		$rows=$wpdb->get_results($wpdb->prepare("SELECT f.id,f.display_name,f.in_ufc,f.tracking_mode,MIN(r.rank_position) best FROM {$t['ranking_snapshots']} r JOIN {$t['fighters']} f ON f.id=r.fighter_id WHERE r.ranking_run_id=%d AND (f.in_ufc=1 OR f.tracking_mode<>'normal') GROUP BY f.id,f.display_name,f.in_ufc,f.tracking_mode ORDER BY best,f.id",$run),ARRAY_A)?:array();
+		foreach($rows as $row){$key=(int)$row['in_ufc']?'ufc':'tracking';++$out[$key];if(count($out[$key.'_names'])<5){$out[$key.'_names'][]=(string)$row['display_name'];}}
+		return $out;
+	}
+
+	private static function who( int $count, array $names ): string {
+		$list=implode(', ',$names).($count>count($names)?' and '.($count-count($names)).' more':'');
+		return (1===$count?'a fighter':$count.' fighters').' ('.$list.')';
+	}
+
 	public function __construct() {
 		$this->runs      = new RankingRunRepository();
 		$this->rankings  = new RankingCurrentRepository();
@@ -141,10 +160,9 @@ final class RankingActivationService {
         global $wpdb;$t=\MMAF\DataEngine\Migrations\Schema::table_names();
         $groups=$wpdb->get_results($wpdb->prepare("SELECT board_key,COUNT(*) n,COUNT(DISTINCT fighter_id) fighters,COUNT(DISTINCT rank_position) ranks,MIN(rank_position) first_rank,MAX(rank_position) last_rank FROM {$t['ranking_snapshots']} WHERE ranking_run_id=%d GROUP BY board_key",$run),ARRAY_A);
         if(!$groups){throw new \RuntimeException('Ranking run has no draft snapshot rows to activate.');}
-        $signed=(int)$wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$t['ranking_snapshots']} r JOIN {$t['fighters']} f ON f.id=r.fighter_id WHERE r.ranking_run_id=%d AND f.in_ufc=1",$run));
-        if($signed){throw new \RuntimeException('This draft contains a fighter with a confirmed UFC signing. Prepare a new draft before activation.');}
-		$excluded=(int)$wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$t['ranking_snapshots']} r JOIN {$t['fighters']} f ON f.id=r.fighter_id WHERE r.ranking_run_id=%d AND f.tracking_mode<>'normal'",$run));
-		if($excluded){throw new \RuntimeException('This draft contains a fighter who is no longer actively tracked. Prepare a new draft before activation.');}
+        $blocked=self::excluded_in_run($run);
+        if($blocked['ufc']){throw new \RuntimeException('This draft contains '.self::who($blocked['ufc'],$blocked['ufc_names']).' with a confirmed UFC signing. Prepare a new draft before activation.');}
+		if($blocked['tracking']){throw new \RuntimeException('This draft contains '.self::who($blocked['tracking'],$blocked['tracking_names']).' who '.(1===$blocked['tracking']?'is':'are').' no longer actively tracked. Prepare a new draft before activation.');}
         if($formula==='v1.6'){
             $assessment=\MMAF\DataEngine\Services\Scoring\Schema::tables()['assessments'];
             $invalid=(int)$wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$t['ranking_snapshots']} r LEFT JOIN $assessment a ON a.ranking_run_id=r.ranking_run_id AND a.fighter_id=r.fighter_id WHERE r.ranking_run_id=%d AND (a.fighter_id IS NULL OR a.status<>'main' OR a.total_score IS NULL OR a.total_score<>r.total_score OR a.sample_size<>r.sample_size OR a.period_start<>'2026-05-09' OR JSON_UNQUOTE(JSON_EXTRACT(a.assessment_json,'$.coverage'))<>'confirmed' OR JSON_LENGTH(JSON_EXTRACT(a.assessment_json,'$.reasons'))<>0)",$run));

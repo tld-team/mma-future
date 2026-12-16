@@ -19,6 +19,7 @@ function overview_render($show,$link=null,$coverage='full'): array {
         ['display_name'=>'Shifted fixture','rank_change'=>1,'previous_rank'=>8,'current_rank'=>9,'permalink'=>'/shifted/','image'=>null],
     ],'fallers'=>[
         ['display_name'=>'Falling fixture','rank_change'=>-4,'previous_rank'=>1,'current_rank'=>5,'permalink'=>'/falling/','image'=>null],
+        ['display_name'=>'Signed fixture','rank_change'=>-3,'previous_rank'=>2,'current_rank'=>null,'direction'=>'out','dropped_out'=>true,'label'=>'Out of the ranking','reason'=>'Signed with the UFC','permalink'=>'/signed/','image'=>null],
     ]];
     $data=['items'=>[]];$prefix='fixture';ob_start();
     require get_template_directory().'/template-parts/integration/home-rankings.php';
@@ -35,7 +36,8 @@ $groups=array_map(static fn($node)=>trim($node->textContent),iterator_to_array($
 overview_check($groups===['Biggest rises','Biggest falls'],'rises and falls are separate groups, rises first');
 overview_check($xpath->query('//h3[text()="Biggest rises"]/following-sibling::div[1]//article')->length===2 && $xpath->query('//h3[text()="Biggest falls"]/following-sibling::div[1]//a[@href="/falling/"]')->length===1,'each group lists only its own direction');
 overview_check($xpath->query('//a[@href="/rising/"]//img[@src="https://example.test/rising.jpg"]')->length===1 && $xpath->query('//a[@href="/falling/"]//span[contains(@class,"mmaf-avatar--placeholder")]')->length===1,'a mover shows the fighter photo, or the neutral placeholder without one');
-overview_check(str_contains($html,'Rises and falls over the last 7 days. New entries are not counted as movement.'),'a full window is described as the last 7 days');
+overview_check(str_contains($html,'Rises and falls over the last 7 days. New entries are not counted as movement; fighters who left the ranking are marked.'),'a full window is described as the last 7 days');
+overview_check($xpath->query('//a[@href="/signed/"]//span[contains(@class,"text-[#DC2626]") and contains(.,"Out of the ranking") and contains(.,"was #2")]')->length===1 && str_contains($html,'Signed with the UFC') && !str_contains($html,'-3 places'),'a fighter who left the ranking is marked as out, with the reason, never as a plain fall');
 [$html]=overview_render(true,null,'partial');
 overview_check(str_contains($html,'Rises and falls since the ranking update of 2026-10-12.'),'a shorter comparable history names the update it starts from');
 [$html]=overview_render(true,null,'none');

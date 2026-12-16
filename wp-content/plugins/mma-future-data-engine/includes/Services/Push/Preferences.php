@@ -29,6 +29,6 @@ final class Preferences {
 
 	/** The group a kind of message belongs to. */
 	public static function group( string $kind ): string {
-		return array( 'new_bout' => 'fights', 'cancelled' => 'fights', 'postponed' => 'fights', 'reminder_day' => 'reminders', 'reminder_soon' => 'reminders' )[ $kind ] ?? 'news';
+		return array( 'new_bout' => 'fights', 'ufc_signed' => 'fights', 'cancelled' => 'fights', 'postponed' => 'fights', 'reminder_day' => 'reminders', 'reminder_soon' => 'reminders' )[ $kind ] ?? 'news';
 	}
 }

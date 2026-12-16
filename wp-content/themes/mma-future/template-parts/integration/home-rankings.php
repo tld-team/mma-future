@@ -34,7 +34,7 @@ $top_five = array_map( static function( $r ) {
 <?php mmaf_presentation_link( $rankings_link, $rankings_link_class ); ?>
             </div>
 
-<?php if ( in_array( $movers['status'] ?? '', array( 'available', 'unchanged' ), true ) ) : ?><p class="text-xs text-slate-500 mb-6"><?php echo esc_html( $movers_period ); ?> New entries are not counted as movement.</p><?php endif; ?>
+<?php if ( in_array( $movers['status'] ?? '', array( 'available', 'unchanged' ), true ) ) : ?><p class="text-xs text-slate-500 mb-6"><?php echo esc_html( $movers_period ); ?> New entries are not counted as movement; fighters who left the ranking are marked.</p><?php endif; ?>
 <?php if ( ! $mover_groups ) : ?><p class="text-sm text-slate-500"><?php echo esc_html( $movers['message'] ?? '' ); ?></p><?php endif; ?>
 <?php foreach ( $mover_groups as $group_index => $group ) : ?>
             <h3 class="text-sm font-semibold text-slate-700 mb-3<?php echo $group_index ? ' mt-8' : ''; ?>"><?php echo esc_html( $group['label'] ); ?></h3>
@@ -42,6 +42,8 @@ $top_five = array_map( static function( $r ) {
                 <?php foreach ( $group['items'] as $mover ) : ?>
                     <?php
                     $change = (int) $mover['rank_change'];
+                    // A fighter who left the list is always marked as out of the ranking, never shown as a plain fall.
+                    $dropped_out = ! empty( $mover['dropped_out'] );
                     // Semantic colors: Green #16A34A for gains, Red #DC2626 for losses
                     $delta_text_classes = $change > 0 ? 'text-[#16A34A]' : 'text-[#DC2626]';
                     $sign = $change > 0 ? '+' : '';
@@ -67,8 +69,9 @@ $top_five = array_map( static function( $r ) {
 
                                     <!-- Delta as plain text -->
                                     <span class="text-sm font-medium <?php echo esc_attr( $delta_text_classes ); ?>">
-                                        <?php echo esc_html( $sign . $change . ' ' . $places ); ?> · <?php if ( $positions_match ) : ?>#<?php echo (int) $mover['previous_rank']; ?> → #<?php echo (int) $mover['current_rank']; ?><?php else : ?>now #<?php echo (int) $mover['current_rank']; ?><?php endif; ?>
+                                        <?php if ( $dropped_out ) : ?>Out of the ranking · was #<?php echo (int) $mover['previous_rank']; ?><?php else : ?><?php echo esc_html( $sign . $change . ' ' . $places ); ?> · <?php if ( $positions_match ) : ?>#<?php echo (int) $mover['previous_rank']; ?> → #<?php echo (int) $mover['current_rank']; ?><?php else : ?>now #<?php echo (int) $mover['current_rank']; ?><?php endif; ?><?php endif; ?>
                                     </span>
+                                    <?php if ( $dropped_out && ! empty( $mover['reason'] ) ) : ?><span class="block text-xs text-slate-500 mt-0.5"><?php echo esc_html( $mover['reason'] ); ?></span><?php endif; ?>
                                 </div>
                             </div>
                         </a>

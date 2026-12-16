@@ -80,3 +80,15 @@ test('signed-out readers do not ask for reminders',async()=>{
   });
   try{await flush();assert.equal(t.calls.length,1);assert.equal(t.doc.querySelector('[data-mmaf-reminder]').textContent,'Remind me');}finally{t.dom.window.close();}
 });
+
+test('a fighter off the ranking shows his button only to followers, and an unfollow there cannot be undone',async()=>{
+  const t=setup('<button data-mmaf-follow="8" data-mmaf-follow-existing="reveal" hidden><span data-mmaf-follow-label>Follow</span></button><button data-mmaf-follow="9" data-mmaf-follow-existing="reveal" hidden><span data-mmaf-follow-label>Follow</span></button>',(url,options)=>{
+    if(url.includes('admin-ajax'))return json({success:true,data:{loggedIn:true,nonce:'nonce'}});
+    if(url.includes('/state'))return json({following:{8:true}});
+    if(options.method==='DELETE')return json({fighter_id:8,following:false});
+    throw Error('Unexpected request '+url);
+  });
+  try{await flush();const [followed,other]=[...t.doc.querySelectorAll('[data-mmaf-follow]')];assert.equal(followed.hidden,false);assert.equal(followed.textContent,'Following');assert.equal(other.hidden,true);
+    followed.click();await flush();assert.equal(followed.textContent,'Unfollowed');assert.ok(followed.disabled);assert.equal(followed.hidden,false);
+    t.doc.dispatchEvent(new t.win.Event('mmaf:content-updated'));await flush();assert.equal(followed.textContent,'Unfollowed');}finally{t.dom.window.close();}
+});

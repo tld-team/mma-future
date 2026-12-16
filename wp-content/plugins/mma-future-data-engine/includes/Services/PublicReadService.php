@@ -30,9 +30,11 @@ final class PublicReadService extends AbstractRestController {
 		if (!$profile['permalink']) { return $this->not_found(); }
 		$stats=$this->stats($this->read->fighter_stats($id));
 		$rankings=array(); $active=$this->read->active_ranking_run();$inUfc=1===(int)$f['in_ufc'];
-		$ranking_eligible = !$inUfc && 'normal' === TrackingService::mode( $f ) && 1 === (int) $f['is_rankable'] && 'rankable' === (string) $f['rankability_status'];
+		// The public ranking changes only when a ranking is activated: a place on the active run stands until the next
+		// activation, even if the fighter has since signed with the UFC or left normal tracking.
+		$eligible_now = !$inUfc && 'normal' === TrackingService::mode( $f ) && 1 === (int) $f['is_rankable'] && 'rankable' === (string) $f['rankability_status'];
 		$rankMaps=[];
-		foreach($ranking_eligible?$this->read->fighter_current_rankings($id):[] as $r) {
+		foreach($this->read->fighter_current_rankings($id) as $r) {
 			if (!$active || (int)$r['ranking_run_id']!==(int)$active['id']) { continue; }
 			$board=(string)$r['board_key'];
 			if(!isset($rankMaps[$board])){$rankMaps[$board]=$this->public->rank_map((int)$active['id'],$board);}
@@ -40,6 +42,7 @@ final class PublicReadService extends AbstractRestController {
 			$rankings[]=$this->ranking($r,$active);
 		}
 		$scoring=(new \MMAF\DataEngine\Services\Scoring\PublicAssessments())->for_fighters([$id],$active)[$id] ?? array();
+		$listed=(bool)$rankings; $ranking_eligible=$listed||$eligible_now;
 		if(!$ranking_eligible){$scoring['scoring_assessment']=null;}
 		$age=$this->age($f['date_of_birth'] ?? null,$f['birth_year'] ?? null);
 		$facts=array();
@@ -50,7 +53,7 @@ final class PublicReadService extends AbstractRestController {
 		$history=$this->history($id,array('per_page'=>10),false);
 		$signing=$inUfc?(new UfcSigningService())->signing($id):null;
 		$ranking_status = $ranking_eligible ? 'ranked_or_candidate' : ( TrackingService::OPPONENT_ONLY === TrackingService::mode( $f ) ? 'outside_ranking' : 'temporarily_outside_ranking' );
-		return array('fighter'=>array_merge($facts,array('id'=>$id,'display_name'=>$f['display_name'],'age'=>$age,'age_precision'=>!empty($f['date_of_birth'])?'exact':(null!==$age?'approximate':'unknown'),'status'=>$f['status'],'rankability_status'=>$f['rankability_status'],'ranking_status'=>$ranking_status,'is_public'=>true,'is_rankable'=>1===(int)$f['is_rankable'],'in_ufc'=>$inUfc,'ufc_status'=>UfcSigningService::status_for($f+['id'=>$id]))), 'profile'=>$profile,'stats'=>$stats,'recorded_stats'=>$stats,'rankings'=>$rankings,'ufc_signing'=>['confirmed'=>$inUfc,'status'=>UfcSigningService::status_for($f+['id'=>$id]),'signing_date'=>$signing['signing_date']??null,'evidence_url'=>$signing['evidence_url']??null,'confirmed_at'=>$this->utc($signing['created_at']??null)],'recent_fights'=>$history['items'],'career_coverage'=>$this->coverage($id),'career_record'=>$scoring['career_record'],'scoring_assessment'=>$scoring['scoring_assessment'],'editorial'=>$editorial,'dates'=>$this->dates($active));
+		return array('fighter'=>array_merge($facts,array('id'=>$id,'display_name'=>$f['display_name'],'age'=>$age,'age_precision'=>!empty($f['date_of_birth'])?'exact':(null!==$age?'approximate':'unknown'),'status'=>$f['status'],'rankability_status'=>$f['rankability_status'],'ranking_status'=>$ranking_status,'leaves_ranking'=>$listed&&!$eligible_now,'is_public'=>true,'is_rankable'=>1===(int)$f['is_rankable'],'in_ufc'=>$inUfc,'ufc_status'=>UfcSigningService::status_for($f+['id'=>$id]))), 'profile'=>$profile,'stats'=>$stats,'recorded_stats'=>$stats,'rankings'=>$rankings,'ufc_signing'=>['confirmed'=>$inUfc,'status'=>UfcSigningService::status_for($f+['id'=>$id]),'signing_date'=>$signing['signing_date']??null,'evidence_url'=>$signing['evidence_url']??null,'confirmed_at'=>$this->utc($signing['created_at']??null)],'recent_fights'=>$history['items'],'career_coverage'=>$this->coverage($id),'career_record'=>$scoring['career_record'],'scoring_assessment'=>$scoring['scoring_assessment'],'editorial'=>$editorial,'dates'=>$this->dates($active));
 	}
 
 	public function history( int $id, array $options=array(), bool $check_visibility=true ) {
@@ -89,7 +92,7 @@ final class PublicReadService extends AbstractRestController {
 		foreach($result['rows'] as $r) {
 			$r['rank_position']=$rankMap[(int)$r['fighter_id']]??$r['rank_position'];
 			$p=$this->profile_data($r['wp_post_id']); $item=$this->ranking($r,$active);
-			$item=array_merge($item,array('fighter_id'=>(int)$r['fighter_id'],'display_name'=>$r['display_name'],'nickname'=>$r['nickname'],'slug'=>$p['slug'],'permalink'=>$p['permalink'],'image'=>$p['image'],'gender'=>$r['gender'],'weight_class'=>$r['weight_class'],'nationality'=>$r['nationality'],'age'=>$this->age($r['date_of_birth'],$r['birth_year']),'record'=>array('wins'=>isset($r['wins'])?(int)$r['wins']:null,'losses'=>isset($r['losses'])?(int)$r['losses']:null,'draws'=>isset($r['draws'])?(int)$r['draws']:null,'nc'=>isset($r['nc'])?(int)$r['nc']:null,'pro_fights_count'=>isset($r['pro_fights_count'])?(int)$r['pro_fights_count']:null), 'stats'=>array('finish_wins'=>isset($r['finish_wins'])?(int)$r['finish_wins']:null,'finish_rate'=>isset($r['finish_rate'])?(float)$r['finish_rate']:null,'last_fight_date'=>$r['last_fight_date'],'streak'=>$r['streak'],'recent_form'=>$r['recent_form'],'activity_status'=>$r['activity_status'],'calculated_at'=>$this->utc($r['stats_calculated_at']))));
+			$item=array_merge($item,array('fighter_id'=>(int)$r['fighter_id'],'in_ufc'=>!empty($r['in_ufc']),'display_name'=>$r['display_name'],'nickname'=>$r['nickname'],'slug'=>$p['slug'],'permalink'=>$p['permalink'],'image'=>$p['image'],'gender'=>$r['gender'],'weight_class'=>$r['weight_class'],'nationality'=>$r['nationality'],'age'=>$this->age($r['date_of_birth'],$r['birth_year']),'record'=>array('wins'=>isset($r['wins'])?(int)$r['wins']:null,'losses'=>isset($r['losses'])?(int)$r['losses']:null,'draws'=>isset($r['draws'])?(int)$r['draws']:null,'nc'=>isset($r['nc'])?(int)$r['nc']:null,'pro_fights_count'=>isset($r['pro_fights_count'])?(int)$r['pro_fights_count']:null), 'stats'=>array('finish_wins'=>isset($r['finish_wins'])?(int)$r['finish_wins']:null,'finish_rate'=>isset($r['finish_rate'])?(float)$r['finish_rate']:null,'last_fight_date'=>$r['last_fight_date'],'streak'=>$r['streak'],'recent_form'=>$r['recent_form'],'activity_status'=>$r['activity_status'],'calculated_at'=>$this->utc($r['stats_calculated_at']))));
 			if($with_fights && FormulaRegistry::uses_direct_scores($item['formula_version'])) { $fight_breakdowns[count($items)]=$item['breakdown']; }
 			if(empty($options['include_breakdown'])) { unset($item['breakdown']); }
             $item=array_merge($item,$scoring[(int)$r['fighter_id']]??[],['dates'=>$dates]);
@@ -140,7 +143,10 @@ final class PublicReadService extends AbstractRestController {
 		$rows=$this->public->movers((int)$current['id'],(int)$baseline['id'],$board,$limit); $this->prime(array_column($rows,'wp_post_id'));
 		foreach($rows as $r) {
 			$change=(int)$r['rank_change']; if(0===$change) { continue; }
-			$p=$this->profile_data($r['wp_post_id']); $item=array('fighter_id'=>(int)$r['fighter_id'],'display_name'=>$r['display_name'],'current_rank'=>(int)$r['current_rank'],'previous_rank'=>(int)$r['previous_rank'],'rank_change'=>$change,'direction'=>$change>0?'up':'down','permalink'=>$p['permalink'],'image'=>$p['image']);
+			$out=!empty($r['dropped_out']);
+			$p=$this->profile_data($r['wp_post_id']); $item=array('fighter_id'=>(int)$r['fighter_id'],'display_name'=>$r['display_name'],'current_rank'=>$out?null:(int)$r['current_rank'],'previous_rank'=>(int)$r['previous_rank'],'rank_change'=>$change,'direction'=>$out?'out':($change>0?'up':'down'),'permalink'=>$p['permalink'],'image'=>$p['image']);
+			// A fighter who left the list is always marked as such, with the reason when it is public knowledge.
+			if($out){$item['dropped_out']=true;$item['label']='Out of the ranking';$item['reason']=!empty($r['in_ufc'])?UfcSigningService::label(UfcSigningService::status_for(['id'=>(int)$r['fighter_id'],'in_ufc'=>1])):null;}
 			if(count($response['items'])<$limit) { $response['items'][]=$item; }
 			$side=$change>0?'risers':'fallers'; if(count($response[$side])<$limit) { $response[$side][]=$item; }
 		}
@@ -158,7 +164,7 @@ final class PublicReadService extends AbstractRestController {
     public function fighter_cards(array $posts): array {
         $rows=$this->public->cards($posts);$this->prime(array_column($rows,'wp_post_id'));$out=[];$active=$this->read->active_ranking_run();$scoring=(new \MMAF\DataEngine\Services\Scoring\PublicAssessments())->for_fighters(array_column($rows,'id'),$active);$dates=$this->dates($active);
         $rankMap=$active?$this->public->rank_map((int)$active['id'],'overall'):[];
-		foreach($rows as $r){$id=(int)$r['id'];$r['rank_position']=$rankMap[$id]??null;$ranking_eligible=empty($r['in_ufc']) && TrackingService::mode($r)===TrackingService::NORMAL && !empty($r['is_rankable']) && ($r['rankability_status']??'')==='rankable';$r['ranking_status']=$ranking_eligible?'ranked_or_candidate':(TrackingService::mode($r)===TrackingService::OPPONENT_ONLY?'outside_ranking':'temporarily_outside_ranking');$fighter=$r;$fighter['id']=$id;$fighter['ufc_status']=UfcSigningService::status_for($r+['id'=>$id]);$fighter['age']=$this->age($r['date_of_birth'],$r['birth_year']);$fighter['age_precision']=$r['date_of_birth']?'exact':($fighter['age']!==null?'approximate':'unknown');$stats=null;
+		foreach($rows as $r){$id=(int)$r['id'];$r['rank_position']=$rankMap[$id]??null;$ranking_eligible=null!==$r['rank_position'] || (empty($r['in_ufc']) && TrackingService::mode($r)===TrackingService::NORMAL && !empty($r['is_rankable']) && ($r['rankability_status']??'')==='rankable');$r['ranking_status']=$ranking_eligible?'ranked_or_candidate':(TrackingService::mode($r)===TrackingService::OPPONENT_ONLY?'outside_ranking':'temporarily_outside_ranking');$fighter=$r;$fighter['id']=$id;$fighter['ufc_status']=UfcSigningService::status_for($r+['id'=>$id]);$fighter['age']=$this->age($r['date_of_birth'],$r['birth_year']);$fighter['age_precision']=$r['date_of_birth']?'exact':($fighter['age']!==null?'approximate':'unknown');$stats=null;
             if($r['wins']!==null){$stats=[];foreach(['wins','losses','draws','nc','pro_fights_count'] as $key){$stats[$key]=(int)$r[$key];}}
             $out[(int)$r['wp_post_id']]=['fighter'=>$fighter,'profile'=>$this->profile_data($r['wp_post_id']),'stats'=>$stats,'recorded_stats'=>$stats,'career_coverage'=>['status'=>$r['coverage_status']??'unavailable'],'rankings'=>$r['rank_position']!==null?[['board'=>'overall','rank'=>(int)$r['rank_position']]]:[]];
 			$scoreDto=$scoring[$id]??[];if(!$ranking_eligible){$scoreDto['scoring_assessment']=null;}

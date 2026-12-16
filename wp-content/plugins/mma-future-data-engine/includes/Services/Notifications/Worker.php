@@ -23,6 +23,7 @@ final class Worker {
 			// An import records hundreds of changes at once. Announcements wait until every one of them has reached its readers,
 			// so each reader gets one email with all of their new fights instead of the first batch today and the rest tomorrow.
 			$processed += $drained ? $this->send_due_users( $limit ) : $this->send_reminders( $limit );
+			$processed += $this->send_direct( $limit, 'notice' );
 			$this->cleanup();
 			update_option( 'mmaf_notifications_worker_last_run', gmdate( 'Y-m-d H:i:s' ), false );
 			return array( 'status' => 'ok', 'processed' => $processed );
@@ -122,23 +123,36 @@ final class Worker {
 		return $this->send_reminders( $limit ) + $this->send_digests( $limit );
 	}
 
-	private function send_reminders( int $limit ): int {
-		global $wpdb; $sent = 0;
-		$users = array_map( 'intval', $wpdb->get_col( $wpdb->prepare( "SELECT user_id FROM (SELECT user_id,MIN(due_at) due FROM {$this->t['items']} WHERE status='pending' AND kind='reminder' AND due_at<=UTC_TIMESTAMP() GROUP BY user_id UNION SELECT user_id,MIN(next_attempt_at) due FROM {$this->t['messages']} WHERE status='retry' AND channel='reminder' AND next_attempt_at<=UTC_TIMESTAMP() GROUP BY user_id) q GROUP BY user_id ORDER BY MIN(due) LIMIT %d", $limit ) ) ?: array() );
+	private function send_reminders( int $limit ): int { return $this->send_direct( $limit, 'reminder' ); }
+
+	/** Which items a message channel carries: reminders, fighter notices (a UFC signing) or the daily announcement digest. */
+	private static function kind_sql( string $channel ): string {
+		$notice = "'" . UfcNotice::KIND . "'";
+		if ( 'reminder' === $channel ) { return "kind='reminder'"; }
+		if ( 'notice' === $channel ) { return "kind=$notice"; }
+		return "kind NOT IN ('reminder',$notice)";
+	}
+
+	/** Reminders and fighter notices go out on their own, outside the daily announcement slot. */
+	private function send_direct( int $limit, string $channel ): int {
+		global $wpdb; $sent = 0; $kind = self::kind_sql( $channel );
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $kind is a fixed fragment.
+		$users = array_map( 'intval', $wpdb->get_col( $wpdb->prepare( "SELECT user_id FROM (SELECT user_id,MIN(due_at) due FROM {$this->t['items']} WHERE status='pending' AND $kind AND due_at<=UTC_TIMESTAMP() GROUP BY user_id UNION SELECT user_id,MIN(next_attempt_at) due FROM {$this->t['messages']} WHERE status='retry' AND channel=%s AND next_attempt_at<=UTC_TIMESTAMP() GROUP BY user_id) q GROUP BY user_id ORDER BY MIN(due) LIMIT %d", $channel, $limit ) ) ?: array() );
 		foreach ( $users as $user_id ) {
-			if ( ! $this->repo->notification_allowed( $user_id ) ) { $wpdb->query( $wpdb->prepare( "UPDATE {$this->t['items']} SET status='cancelled',updated_at=UTC_TIMESTAMP() WHERE user_id=%d AND kind='reminder' AND status IN ('pending','reserved')", $user_id ) ); continue; }
-			$retry = $wpdb->get_row( $wpdb->prepare( "SELECT id FROM {$this->t['messages']} WHERE user_id=%d AND channel='reminder' AND status='retry' AND next_attempt_at<=UTC_TIMESTAMP() ORDER BY created_at,id LIMIT 1", $user_id ), ARRAY_A );
-			$message_id = $retry ? (int) $retry['id'] : $this->reserve_message( $user_id, $this->local_day( $user_id ), 'reminder' );
+			if ( ! $this->repo->notification_allowed( $user_id ) ) { $wpdb->query( $wpdb->prepare( "UPDATE {$this->t['items']} SET status='cancelled',updated_at=UTC_TIMESTAMP() WHERE user_id=%d AND $kind AND status IN ('pending','reserved')", $user_id ) ); continue; }
+			$retry = $wpdb->get_row( $wpdb->prepare( "SELECT id FROM {$this->t['messages']} WHERE user_id=%d AND channel=%s AND status='retry' AND next_attempt_at<=UTC_TIMESTAMP() ORDER BY created_at,id LIMIT 1", $user_id, $channel ), ARRAY_A );
+			// phpcs:enable
+			$message_id = $retry ? (int) $retry['id'] : $this->reserve_message( $user_id, $this->local_day( $user_id ), $channel );
 			if ( ! $message_id ) { continue; }
-			$items = $this->valid_items( $user_id, $this->reserve_items( $user_id, $message_id, 'reminder' ) ); if ( ! $items ) { $wpdb->update( $this->t['messages'], array( 'status'=>'cancelled','updated_at'=>gmdate('Y-m-d H:i:s') ), array( 'id'=>$message_id ) ); continue; }
-			if ( $this->send_message( $message_id, $user_id, $items, 'reminder' ) ) { ++$sent; }
+			$items = $this->valid_items( $user_id, $this->reserve_items( $user_id, $message_id, $channel ) ); if ( ! $items ) { $wpdb->update( $this->t['messages'], array( 'status'=>'cancelled','updated_at'=>gmdate('Y-m-d H:i:s') ), array( 'id'=>$message_id ) ); continue; }
+			if ( $this->send_message( $message_id, $user_id, $items, $channel ) ) { ++$sent; }
 		}
 		return $sent;
 	}
 
 	private function send_digests( int $limit ): int {
 		global $wpdb; $sent = 0;
-		$users = array_map( 'intval', $wpdb->get_col( $wpdb->prepare( "SELECT user_id FROM (SELECT user_id,MIN(due_at) due FROM {$this->t['items']} WHERE status='pending' AND kind<>'reminder' AND due_at<=UTC_TIMESTAMP() GROUP BY user_id UNION SELECT user_id,MIN(next_attempt_at) due FROM {$this->t['messages']} WHERE status='retry' AND channel='digest' AND next_attempt_at<=UTC_TIMESTAMP() GROUP BY user_id) q GROUP BY user_id ORDER BY MIN(due) LIMIT %d", $limit ) ) ?: array() );
+		$users = array_map( 'intval', $wpdb->get_col( $wpdb->prepare( "SELECT user_id FROM (SELECT user_id,MIN(due_at) due FROM {$this->t['items']} WHERE status='pending' AND " . self::kind_sql( 'digest' ) . " AND due_at<=UTC_TIMESTAMP() GROUP BY user_id UNION SELECT user_id,MIN(next_attempt_at) due FROM {$this->t['messages']} WHERE status='retry' AND channel='digest' AND next_attempt_at<=UTC_TIMESTAMP() GROUP BY user_id) q GROUP BY user_id ORDER BY MIN(due) LIMIT %d", $limit ) ) ?: array() );
 		foreach ( $users as $user_id ) {
 			if ( ! $this->repo->notification_allowed( $user_id ) ) { $wpdb->query( $wpdb->prepare( "UPDATE {$this->t['items']} SET status='cancelled',updated_at=UTC_TIMESTAMP() WHERE user_id=%d AND status IN ('pending','reserved')", $user_id ) ); continue; }
 			$day = $this->local_day( $user_id );
@@ -163,7 +177,7 @@ final class Worker {
 	/** Today's announcement slot is used: hold further announcements for tomorrow morning. Reminders are never held. */
 	private function defer_digest_items( int $user_id ): void {
 		global $wpdb;
-		$wpdb->query( $wpdb->prepare( "UPDATE {$this->t['items']} SET due_at=%s,updated_at=UTC_TIMESTAMP() WHERE user_id=%d AND kind<>'reminder' AND status='pending' AND due_at<=UTC_TIMESTAMP()", $this->repo->next_local_nine_utc( $user_id, 1 ), $user_id ) );
+		$wpdb->query( $wpdb->prepare( "UPDATE {$this->t['items']} SET due_at=%s,updated_at=UTC_TIMESTAMP() WHERE user_id=%d AND " . self::kind_sql( 'digest' ) . " AND status='pending' AND due_at<=UTC_TIMESTAMP()", $this->repo->next_local_nine_utc( $user_id, 1 ), $user_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 	}
 
 	/**
@@ -172,8 +186,8 @@ final class Worker {
 	 */
 	private function reserve_message( int $user_id, string $day, string $channel ): int {
 		global $wpdb; $now = gmdate( 'Y-m-d H:i:s' );
-		if ( 'reminder' === $channel ) {
-			$wpdb->query( $wpdb->prepare( "INSERT INTO {$this->t['messages']} (user_id,local_day,digest_day,channel,timezone,status,next_attempt_at,created_at,updated_at) VALUES (%d,%s,NULL,'reminder',%s,'reserved',%s,%s,%s)", $user_id, $day, Config::timezone( $user_id ), $now, $now, $now ) );
+		if ( 'digest' !== $channel ) {
+			$wpdb->query( $wpdb->prepare( "INSERT INTO {$this->t['messages']} (user_id,local_day,digest_day,channel,timezone,status,next_attempt_at,created_at,updated_at) VALUES (%d,%s,NULL,%s,%s,'reserved',%s,%s,%s)", $user_id, $day, $channel, Config::timezone( $user_id ), $now, $now, $now ) );
 			return (int) $wpdb->insert_id;
 		}
 		$wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$this->t['messages']} (user_id,local_day,digest_day,channel,timezone,status,next_attempt_at,created_at,updated_at) VALUES (%d,%s,%s,'digest',%s,'reserved',%s,%s,%s)", $user_id, $day, $day, Config::timezone( $user_id ), $now, $now, $now ) );
@@ -182,7 +196,7 @@ final class Worker {
 
 	private function reserve_items( int $user_id, int $message_id, string $channel ): array {
 		global $wpdb;
-		$kind = 'reminder' === $channel ? "kind='reminder'" : "kind<>'reminder'";
+		$kind = self::kind_sql( $channel );
 		$wpdb->query( 'START TRANSACTION' );
 		try {
 			$wpdb->query( $wpdb->prepare( "UPDATE {$this->t['items']} SET status='reserved',message_id=%d,updated_at=UTC_TIMESTAMP() WHERE user_id=%d AND $kind AND status='pending' AND due_at<=UTC_TIMESTAMP()", $message_id, $user_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
@@ -195,7 +209,7 @@ final class Worker {
 	private function send_message( int $message_id, int $user_id, array $items, string $channel ): bool {
 		global $wpdb; $user = get_userdata( $user_id ); if ( ! $user ) { return false; }
 		if(!$this->repo->notification_allowed($user_id)){$wpdb->query($wpdb->prepare("UPDATE {$this->t['items']} SET status='cancelled',updated_at=UTC_TIMESTAMP() WHERE message_id=%d",$message_id));$wpdb->update($this->t['messages'],array('status'=>'cancelled','updated_at'=>gmdate('Y-m-d H:i:s')),array('id'=>$message_id));return false;}
-		$body = ( new EmailComposer() )->compose( $user_id, $items );
+		$body = 'notice' === $channel ? ( new EmailComposer() )->compose_notice( $user_id, $items ) : ( new EmailComposer() )->compose( $user_id, $items );
 		$claimed = $wpdb->query( $wpdb->prepare( "UPDATE {$this->t['messages']} SET status='sending',subject=%s,html_body=%s,text_body=%s,attempts=attempts+1,updated_at=UTC_TIMESTAMP() WHERE id=%d AND status IN ('reserved','retry')", $body['subject'], $body['html'], $body['text'], $message_id ) );
 		if ( 1 !== (int) $claimed ) { return false; }
 		$attempt = (int) $wpdb->get_var( $wpdb->prepare( "SELECT attempts FROM {$this->t['messages']} WHERE id=%d", $message_id ) );
@@ -218,7 +232,10 @@ final class Worker {
 
 	private function valid_items( int $user_id, array $items ): array {
 		global $wpdb; $valid=array(); $active=array_flip($this->repo->active_fighter_ids($user_id)); $reminders=new Reminders();
-		foreach($items as $item){$p=json_decode((string)$item['payload_json'],true)?:array();$context=$reminders->bout_context((int)$item['bout_id']);$ok=(bool)$context;
+		foreach($items as $item){$p=json_decode((string)$item['payload_json'],true)?:array();
+			// A fighter notice has no fight: it stands while the signing stands and the reader still follows him.
+			if(UfcNotice::KIND===$item['kind']){if(UfcNotice::still_valid($p,array_keys($active))){$valid[]=$item;}else{$wpdb->update($this->t['items'],array('status'=>'cancelled','updated_at'=>gmdate('Y-m-d H:i:s')),array('id'=>(int)$item['id']));}continue;}
+			$context=$reminders->bout_context((int)$item['bout_id']);$ok=(bool)$context;
 			if('reminder'===$item['kind']){$r=$wpdb->get_var($wpdb->prepare("SELECT status FROM {$this->t['reminders']} WHERE user_id=%d AND bout_id=%d",$user_id,(int)$item['bout_id']));$ok=$ok&&'active'===$r&&!$context['event_hidden']&&!$context['hidden']&&!in_array($context['event_status'],array('cancelled','postponed'),true)&&!Reminders::started($context,Config::timezone($user_id));}
 			else{
 				// The audience rule also applies to items queued before it existed: a change kind that is no longer sent is dropped,
