@@ -194,7 +194,7 @@ final class Auth {
 		wp_set_current_user( (int) $user->ID );
 		wp_set_auth_cookie( (int) $user->ID, true, is_ssl() );
 		do_action( 'wp_login', $user->user_login, $user );
-		if ( ! empty( $payload['fighter_id'] ) ) { try { ( new Subscriptions() )->follow( (int) $user->ID, (int) $payload['fighter_id'] ); } catch ( \Throwable $e ) { /* The sign-in itself succeeded. */ } }
+		if ( ! empty( $payload['fighter_id'] ) ) { try { ( new Subscriptions() )->follow_ranked( (int) $user->ID, (int) $payload['fighter_id'] ); } catch ( \Throwable $e ) { /* The sign-in itself succeeded. */ } }
 		return array( 'user_id' => (int) $user->ID, 'return_to' => $this->safe_return( (string) ( $payload['return_to'] ?? '' ) ) );
 	}
 

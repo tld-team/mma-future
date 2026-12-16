@@ -284,6 +284,8 @@ test('bout rows: matchup with links, weight class, and a reminder in its own col
     assert.equal(reminder.getAttribute('aria-pressed'), 'false');
     assert.equal(reminder.textContent, 'Remind me');
     assert.equal(first.querySelector('.mmaf-calendar__bout').querySelectorAll('[data-mmaf-follow]').length, 1, 'a fighter without an id gets no Follow button');
+    const third = first.querySelector('.mmaf-calendar__bout:nth-child(3)');
+    assert.deepEqual([...third.querySelectorAll('[data-mmaf-follow]')].map(el => el.dataset.mmafFollow), ['1002'], 'a fighter who is not on the ranking gets no Follow button');
     assert.equal(postponed.querySelectorAll('[data-mmaf-reminder]').length, 0, 'postponed events offer no reminders');
   } finally { t.close(); }
 });

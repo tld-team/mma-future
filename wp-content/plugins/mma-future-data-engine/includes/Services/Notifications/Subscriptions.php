@@ -17,6 +17,14 @@ final class Subscriptions {
 		return array( 'fighter_id' => $fighter_id, 'following' => true );
 	}
 
+	/** A reader's own follow (button, login intent): only a fighter on the ranking can be newly followed; an existing follow stays valid. */
+	public function follow_ranked( int $user_id, int $fighter_id ): array {
+		if ( ! in_array( $fighter_id, $this->repo->active_fighter_ids( $user_id ), true ) && ! $this->repo->followable_ids( array( $fighter_id ) ) ) {
+			throw new \InvalidArgumentException( 'Only fighters on the MMA Future ranking can be followed.' );
+		}
+		return $this->follow( $user_id, $fighter_id );
+	}
+
 	public function unfollow( int $user_id, int $fighter_id ): array {
 		global $wpdb;
 		$wpdb->update( $this->t['subscriptions'], array( 'status' => 'inactive', 'updated_at' => gmdate( 'Y-m-d H:i:s' ) ), array( 'user_id' => $user_id, 'fighter_id' => $fighter_id ) );
