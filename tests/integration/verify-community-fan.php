@@ -274,15 +274,21 @@ try {
 	assert_fan( 3 === count( $mmafc_f_short['items'] ) && $mmafc_f_short['total'] > 3 && 3 === $mmafc_f_short['items'][2]['fan_rank'], 'A board does not stop at its limit, or loses its total.' );
 	assert_fan( count( $mmafc_f_ranking->board( 'male' )['items'] ) <= 30 && 30 === FanBoard::LIMIT, 'The public board is not capped at 30 places.' );
 
-	// A fighter who signs with the UFC keeps their place on the reader's list, greyed, but leaves the ranking.
+	// A fighter who signs with the UFC keeps his place until the next ranking activation (the public ranking changes only then);
+	// after it he stays on the reader's list, greyed, but leaves the ranking.
 	$wpdb->update( $mmafc_f_canon['fighters'], array( 'in_ufc' => 1 ), array( 'id' => $f[1] ) );
 	FanRanking::changed();
-	assert_fan( ! isset( fan_table()[ $f[1] ] ), 'A fighter signed to the UFC is still on the fan board.' );
+	assert_fan( isset( fan_table()[ $f[1] ] ), 'A UFC signing left the fan board before the next ranking activation.' );
+	$mmafc_f_signed_rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$mmafc_f_canon['ranking_snapshots']} WHERE ranking_run_id=%d AND fighter_id=%d", $mmafc_f_run, $f[1] ), ARRAY_A ) ?: array();
+	$wpdb->delete( $mmafc_f_canon['ranking_snapshots'], array( 'ranking_run_id' => $mmafc_f_run, 'fighter_id' => $f[1] ) ); // the next activation leaves him out
+	FanRanking::changed();
+	assert_fan( ! isset( fan_table()[ $f[1] ] ), 'A fighter signed to the UFC is still on the fan board after the activation that left him out.' );
 	$mmafc_f_signed = array_values( array_filter( $lists->editable( $u['a'], 'male' )['items'], static fn( array $item ): bool => $item['fighter_id'] === $f[1] ) )[0];
 	assert_fan( false === $mmafc_f_signed['eligible'] && 0 === $mmafc_f_signed['points'] && 'Signed with the UFC' === $mmafc_f_signed['note'], 'A signed fighter still scores on the list, or the reader is not told why.' );
 	assert_fan( '' === fan_save( $u['a'], 'male', $lists->fighter_ids( $u['a'], 'male' ), 2 ), 'A list holding a signed fighter can no longer be saved.' );
 	assert_fan( ValidationFailed::class === fan_save( $u['c'], 'male', array( $f[1] ), 0 ), 'A signed fighter can be newly added to a list.' );
 	$wpdb->update( $mmafc_f_canon['fighters'], array( 'in_ufc' => 0 ), array( 'id' => $f[1] ) );
+	foreach ( $mmafc_f_signed_rows as $mmafc_f_row ) { unset( $mmafc_f_row['id'] ); $wpdb->insert( $mmafc_f_canon['ranking_snapshots'], $mmafc_f_row ); }
 	FanRanking::changed();
 	assert_fan( isset( fan_table()[ $f[1] ] ), 'A fighter back in the ranking does not score again from the lists that kept them.' );
 
