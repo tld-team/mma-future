@@ -88,6 +88,16 @@ final class TrackingService {
 	}
 
 	/**
+	 * Move a pause's fresh baseline up to the fighter's last write. The pause's own writes (the row
+	 * itself, linking the fighter's post) can land a second after the baseline was taken; they are
+	 * not a later edit and must not make the pause due for a recheck at once. Never moves it back.
+	 */
+	public static function settle_pause_baseline( int $fighter_id ): void {
+		global $wpdb; $t = Schema::table_names();
+		Repository::check( $wpdb->query( $wpdb->prepare( "UPDATE {$t['fighters']} SET tracking_last_checked_at=updated_at WHERE id=%d AND tracking_mode=%s AND tracking_last_checked_at IS NOT NULL AND updated_at>tracking_last_checked_at", $fighter_id, self::PAUSED ) ) );
+	}
+
+	/**
 	 * Mark paused fighters for admin review once per newly observed completed professional bout.
 	 *
 	 * Checks at most $limit due fighters per call, least recently checked first; the rest stay
