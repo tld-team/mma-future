@@ -16,7 +16,9 @@ try{
     $wpdb->insert($t['fighters'],['wp_post_id'=>$post,'display_name'=>'Synthetic UFC Review Fighter','normalized_name'=>'synthetic ufc review fighter','date_of_birth'=>'1995-01-02','gender'=>'male','weight_class'=>'lightweight','status'=>'verified','rankability_status'=>'rankable','is_public'=>1,'is_rankable'=>1,'created_at'=>$now]);$fighter_id=(int)$wpdb->insert_id;
     $wpdb->insert($t['ranking_runs'],['formula_version'=>'v1.6','formula_config_snapshot'=>'{}','reference_date'=>gmdate('Y-m-d'),'calculated_at'=>$now,'status'=>'active','is_active'=>1,'created_at'=>$now]);$run=(int)$wpdb->insert_id;
     $rank=['ranking_run_id'=>$run,'board_key'=>'overall','fighter_id'=>$fighter_id,'rank_position'=>1,'total_score'=>80,'raw_score'=>80,'normalized_score'=>80,'confidence_score'=>80,'sample_size'=>5,'created_at'=>$now];
-    if(false===$wpdb->insert($t['ranking_snapshots'],$rank)){throw new RuntimeException('Fixture snapshot failed: '.$wpdb->last_error);}(new MMAF\DataEngine\Repositories\RankingRunRepository())->set_active_ranking_run_id($run);
+    if(false===$wpdb->insert($t['ranking_snapshots'],$rank)){throw new RuntimeException('Fixture snapshot failed: '.$wpdb->last_error);}
+    // Activation copies the run into ranking_current, which the profile reads; the fixture does the same.
+    if(false===$wpdb->insert($t['ranking_current'],$rank)){throw new RuntimeException('Fixture current ranking failed: '.$wpdb->last_error);}(new MMAF\DataEngine\Repositories\RankingRunRepository())->set_active_ranking_run_id($run);
     $fighter=$wpdb->get_row($wpdb->prepare("SELECT * FROM {$t['fighters']} WHERE id=%d",$fighter_id),ARRAY_A);
 $service=new UfcSigningService();$public=new PublicReadService();
 ufc_expect(UfcSigningService::normalize_name(' Željko--Petrović ')==='zeljko petrovic','name normalization handles diacritics and punctuation');
@@ -36,17 +38,19 @@ ufc_expect(count($ambiguous)===2 && $ambiguous[0]['reason']==='name_and_date_of_
     $stored=$wpdb->get_row($wpdb->prepare("SELECT in_ufc,tracking_mode,is_public,is_rankable FROM {$t['fighters']} WHERE id=%d",$fighter['id']),ARRAY_A);
     ufc_expect((int)$stored['in_ufc']===1 && $stored['tracking_mode']==='opponent_only' && (int)$stored['is_public']===1 && !(int)$stored['is_rankable'] && $service->signing((int)$fighter['id']),'confirmation records a signing, preserves the public profile and excludes it from ranking');
     $rankings=$public->rankings(['board'=>'overall','q'=>$fighter['display_name'],'per_page'=>100]);
-    ufc_expect(!$rankings['items'],'confirmed signer is immediately absent from cached-snapshot rankings');
+    // The public ranking changes only through activation (2026-12-16): the signer keeps his activated place until then.
+    ufc_expect(count($rankings['items'])===1 && (int)$rankings['items'][0]['rank']===1 && !empty($rankings['items'][0]['in_ufc']),'a confirmed signer keeps his activated place until the next activation');
+    ufc_expect(!(new MMAF\DataEngine\Services\Notifications\Repository())->followable_ids([(int)$fighter['id']]),'a confirmed signer cannot be newly followed while he keeps his place');
     $all=$public->rankings(['board'=>'overall','per_page'=>100]);$expected_top=min(15,(int)$all['total']);
     $top=$public->rankings(['board'=>'overall','top15'=>1,'per_page'=>100]);$top_ranks=array_column($top['items'],'rank');
-    ufc_expect($top['total']===$expected_top && $top_ranks===($expected_top?range(1,$expected_top):[]),'Top 15 is filled and renumbered after UFC exclusion');
+    ufc_expect($top['total']===$expected_top && $top_ranks===($expected_top?range(1,$expected_top):[]),'Top 15 stays filled and contiguous after a UFC confirmation');
     $top_page_two=$public->rankings(['board'=>'overall','top15'=>1,'page'=>2,'per_page'=>10]);
     $expected_page_two=$expected_top>10?range(11,$expected_top):[];
-    ufc_expect($top_page_two['total']===$expected_top && array_column($top_page_two['items'],'rank')===$expected_page_two,'Top 15 pagination is applied after UFC exclusion');
+    ufc_expect($top_page_two['total']===$expected_top && array_column($top_page_two['items'],'rank')===$expected_page_two,'Top 15 pagination stays contiguous after a UFC confirmation');
     $profile=$public->fighter((int)$fighter['id']);
-    ufc_expect(!is_wp_error($profile) && ($profile['fighter']['ranking_status']??'')==='outside_ranking' && !$profile['rankings'],'an excluded UFC signer retains a direct public profile without a live rank');
+    ufc_expect(!is_wp_error($profile) && !empty($profile['ufc_signing']['confirmed']) && !empty($profile['fighter']['leaves_ranking']) && $profile['rankings'],'the signer\'s profile shows the signing and his activated rank until the next activation');
     $cards=$public->fighter_cards([(int)$fighter['wp_post_id']]);
-    ufc_expect(isset($cards[(int)$fighter['wp_post_id']]) && ($cards[(int)$fighter['wp_post_id']]['fighter']['ranking_status']??'')==='outside_ranking' && !$cards[(int)$fighter['wp_post_id']]['rankings'],'excluded fighter cards remain public without a ranking');
+    ufc_expect(isset($cards[(int)$fighter['wp_post_id']]) && $cards[(int)$fighter['wp_post_id']]['rankings'] && !empty($cards[(int)$fighter['wp_post_id']]['fighter']['in_ufc']),'fighter cards keep the activated rank and carry the UFC flag');
     $run_row=(new MMAF\DataEngine\Repositories\RankingRunRepository())->find($run);
     $validator=new ReflectionMethod(MMAF\DataEngine\Services\RankingActivationService::class,'validate_snapshots');$validator->setAccessible(true);$blocked=false;
     try{$validator->invoke(new MMAF\DataEngine\Services\RankingActivationService(),$run,(string)$run_row['formula_version']);}catch(RuntimeException $error){$blocked=str_contains($error->getMessage(),'confirmed UFC signing');}
@@ -103,6 +107,8 @@ ufc_expect(count($ambiguous)===2 && $ambiguous[0]['reason']==='name_and_date_of_
     ufc_expect(($career_signing['source_type']??'')==='career_history' && ($career_signing['source_ref']??'')==='tapology_event_949770010' && $service->exclusion_status($career_fighter['fighter_id'])==='former','a UFC bout in the own stored history excludes the fighter; Road to UFC alone would not');
     ufc_expect(UfcSigningService::auto_enabled() && $applied['counts']['confirm']>=1 && $applied['counts']['career']>=1,'applying switches the rules on for later imports');
     $again=$service->auto_resolve(false);ufc_expect(!in_array($career_fighter['fighter_id'],$ids($again['career']),true) && !in_array($former_fighter['fighter_id'],$ids($again['confirm']),true),'a second run finds nothing new for already excluded fighters');
+    $service->correct((int)$career_fighter['fighter_id'],1,'Integration test: the UFC bout belongs to a namesake');
+    ufc_expect(!in_array($career_fighter['fighter_id'],$ids($service->auto_resolve(false)['career']),true),'the career rule does not confirm again a fighter whose confirmation was corrected');
     UfcSigningService::request_auto();$state=get_option(UfcSigningService::AUTO_OPTION);ufc_expect(!empty($state['pending']),'an import can request a background run');
     $background=$service->work_auto();ufc_expect(!empty($background['worked']) && empty(get_option(UfcSigningService::AUTO_OPTION)['pending']),'background step runs the rules once and clears the request');
     ufc_expect($wpdb->get_var($wpdb->prepare("SELECT status FROM {$t['ufc_signing_candidates']} WHERE id=%d",$namesake_candidate['id']))==='pending','a candidate the administrator reopened is not decided automatically again');

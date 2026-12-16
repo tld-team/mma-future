@@ -332,3 +332,7 @@
   :root:not([data-theme]) .mmaf-notification-card .mmaf-push__quiet { color: #93c5fd; }
   :root:not([data-theme]) .mmaf-push__on span, :root:not([data-theme]) .mmaf-push [data-mmaf-push-message] { color: #94a3b8; }
 }
+
+/* A fighter off the ranking: the button exists only for readers who already follow him (see Module::button). */
+.mmaf-follow[hidden] { display: none; }
+.mf-hero-follow:has(> .mmaf-follow[hidden]) { display: none; }

@@ -139,6 +139,11 @@ final class RankingDispositionService {
 		if ( self::CANDIDATE === $decision['outcome'] && ( TrackingService::PAUSED !== TrackingService::mode( $before ) || ( empty( $before['tracking_return_candidate_at'] ) && ! ( new TrackingService() )->recheck_due( $fighter_id ) ) ) ) {
 			return $decision + array( 'applied' => false, 'published' => false );
 		}
+		// Only a pause these rules set (inactivity, loss limit, an unconfirmed record) is lifted by them once a new fight clears it.
+		// An administrator's own pause stays until an administrator restores the fighter (Review → Tracking & Returns).
+		if ( self::CANDIDATE === $decision['outcome'] && 'ranking_disposition' !== (string) ( $before['tracking_source'] ?? '' ) ) {
+			return $decision + array( 'applied' => false, 'published' => (bool) $before['is_public'], 'requires_admin' => true );
+		}
 		$values = array(
 			'tracking_mode' => $mode, 'tracking_reason' => implode( '_', $decision['reasons'] ?: array( $mode ) ), 'tracking_source' => 'ranking_disposition',
 			'tracking_return_candidate_at' => null, 'is_rankable' => 0, 'rankability_status' => $status,

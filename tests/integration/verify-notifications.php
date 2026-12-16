@@ -226,6 +226,20 @@ try {
 	assert_notifications( 0 < $count( "SELECT COUNT(*) FROM {$n['items']} WHERE user_id=$held AND bout_id=$begun_bout" ) && 0 === $count( "SELECT COUNT(*) FROM {$n['items']} WHERE user_id=$held AND bout_id=$begun_bout AND status<>'cancelled'" ), 'A held announcement was sent after its fight began.' );
 	$subscriptions->unfollow( $importer, $fighter_ids[0] ); $subscriptions->unfollow( $held, $fighter_ids[0] );
 
+	// --- A UFC signing: each follower is told once, outside the daily slot; a notice for a signing corrected before sending is dropped.
+	$signee = $make_user( 'ufc' ); $subscriptions->follow( $signee, $fighter_ids[1] ); ( new Worker() )->run( 25 );
+	$wpdb->update( $canonical['fighters'], array( 'in_ufc' => 1 ), array( 'id' => $fighter_ids[1] ) );
+	$wpdb->insert( $canonical['ufc_signing_events'], array( 'fighter_id' => $fighter_ids[1], 'event_type' => 'confirmed', 'is_active' => 1, 'source_type' => 'news', 'evidence_note' => 'Integration fixture', 'actor_user_id' => 1, 'created_at' => $now ) ); $signing_event = (int) $wpdb->insert_id;
+	\MMAF\DataEngine\Services\Notifications\UfcNotice::queue( $fighter_ids[1] ); \MMAF\DataEngine\Services\Notifications\UfcNotice::queue( $fighter_ids[1] );
+	assert_notifications( 1 === $count( "SELECT COUNT(*) FROM {$n['items']} WHERE user_id=$signee AND kind='ufc_signed' AND bout_id=0" ), 'A UFC signing was not queued once for its follower.' );
+	( new Worker() )->run( 25 );
+	$ufc_mail = null; foreach ( (array) get_option( 'mmaf_notification_fake_mailbox', array() ) as $mail ) { if ( str_contains( (string) $mail['to'], 'notification-ufc-' ) && str_contains( (string) $mail['subject'], 'signed with the UFC' ) ) { $ufc_mail = $mail; } }
+	assert_notifications( null !== $ufc_mail && str_contains( $ufc_mail['subject'], 'Fixture Beta' ) && 1 === $count( "SELECT COUNT(*) FROM {$n['messages']} WHERE user_id=$signee AND channel='notice' AND status='accepted'" ), 'The UFC signing notice was not emailed on its own channel.' );
+	$late = $make_user( 'ufclate' ); $subscriptions->follow( $late, $fighter_ids[1] ); \MMAF\DataEngine\Services\Notifications\UfcNotice::queue( $fighter_ids[1] );
+	$wpdb->update( $canonical['fighters'], array( 'in_ufc' => 0 ), array( 'id' => $fighter_ids[1] ) ); ( new Worker() )->run( 25 );
+	assert_notifications( 0 === $count( "SELECT COUNT(*) FROM {$n['items']} WHERE user_id=$late AND kind='ufc_signed' AND status<>'cancelled'" ), 'A notice for a corrected UFC signing was sent.' );
+	$wpdb->delete( $canonical['ufc_signing_events'], array( 'id' => $signing_event ) ); $subscriptions->unfollow( $signee, $fighter_ids[1] ); $subscriptions->unfollow( $late, $fighter_ids[1] );
+
 	// Leave the follower count of the first fixture fighter as the lookup check below expects it.
 	$subscriptions->unfollow( $reader, $fighter_ids[0] ); $subscriptions->unfollow( $both, $fighter_ids[0] );
 

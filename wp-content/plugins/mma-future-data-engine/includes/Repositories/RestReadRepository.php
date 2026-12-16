@@ -239,9 +239,6 @@ final class RestReadRepository {
 				INNER JOIN {$this->fighters_table} f ON f.id = r.fighter_id
 				WHERE r.fighter_id = %d
 					AND f.deleted_soft = 0
-					AND f.tracking_mode = 'normal'
-					AND f.is_rankable = 1
-					AND f.rankability_status = 'rankable'
 				ORDER BY r.board_key ASC, r.rank_position ASC
 				", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 				$fighter_id
@@ -368,7 +365,7 @@ final class RestReadRepository {
 		$activation_summary = $this->system_state_json( 'last_ranking_activation_summary' );
 		$active_ranking_run = $this->active_ranking_run();
 		$ranking_state = $this->ranking_state_summary();
-		$current_ranking_rows_count = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$this->ranking_current_table} r INNER JOIN {$this->fighters_table} f ON f.id=r.fighter_id WHERE f.deleted_soft=0 AND f.tracking_mode='normal' AND f.is_rankable=1 AND f.rankability_status='rankable'" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$current_ranking_rows_count = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$this->ranking_current_table} r INNER JOIN {$this->fighters_table} f ON f.id=r.fighter_id WHERE f.deleted_soft=0" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$rankings_available = null !== $active_ranking_run && $current_ranking_rows_count > 0;
 
 		return array(

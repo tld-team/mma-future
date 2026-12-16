@@ -40,19 +40,26 @@ try{
  check($m['status']==='unchanged'&&$m['items']===[],'a newcomer at the top does not turn every fighter below it into a mover');
  check($m['new_entries'][0]['current_rank']===1 && $m['new_entries'][0]['rank_change']===null,'newcomers retain their current rank without fabricated movement');
  $wpdb->query($wpdb->prepare("DELETE FROM {$t['ranking_snapshots']} WHERE ranking_run_id IN (%d,%d)",$a,$b));snapshots($a,[1,2,3,4,5,6]);snapshots($b,[1=>1,2=>2,3=>3,4=>4,5=>5]);$m=$service->movers();
- check($m['status']==='unchanged'&&$m['items']===[],'a fighter leaving the top does not turn every fighter below it into a mover');
+ check(count($m['items'])===1&&$m['items'][0]['fighter_id']===(int)$ids[0]&&!$m['risers'],'a fighter leaving the top does not turn every fighter below it into a mover');
+ check(!empty($m['items'][0]['dropped_out'])&&$m['items'][0]['direction']==='out'&&$m['items'][0]['label']==='Out of the ranking'&&$m['items'][0]['current_rank']===null&&$m['items'][0]['previous_rank']===1&&$m['items'][0]['rank_change']===-5&&$m['items'][0]['reason']===null,'a fighter who left the ranking is a marked fall behind everyone who was below him');
+ check(array_column($m['fallers'],'fighter_id')===[(int)$ids[0]],'an exit is listed with the falls');
  $wpdb->query($wpdb->prepare("DELETE FROM {$t['ranking_snapshots']} WHERE ranking_run_id IN (%d,%d)",$a,$b));snapshots($a,[1,2,3,4,5]);snapshots($b,[3,4,5,6,2,1]);$m=$service->movers();
  check(array_column($m['items'],'rank_change')===[4,-1,-1]&&$m['items'][0]['fighter_id']===(int)$ids[4],'movement counts the fighters overtaken, not the places taken by newcomers');
  check($m['items'][0]['previous_rank']===5&&$m['items'][0]['current_rank']===2&&$m['items'][1]['current_rank']===3,'mover positions stay the visible list positions');
  $wpdb->query($wpdb->prepare("DELETE FROM {$t['ranking_snapshots']} WHERE ranking_run_id IN (%d,%d)",$a,$b));snapshots($a,[5,4,3,2,1]);snapshots($b,[1,2,3,4,5,6]);
- $wpdb->update($t['fighters'],['in_ufc'=>1],['id'=>$ids[2]]);$m=$service->movers();
- check($m['status']==='available'&&array_column($m['items'],'rank_change')===[3,-3,1],'a UFC signing does not disable movement for the remaining fighters');
- check(!in_array((int)$ids[2],array_column($m['items'],'fighter_id'),true) && $m['new_entries'][0]['current_rank']===5,'UFC fighters are excluded before assigning contiguous comparison and newcomer ranks');
+ $wpdb->update($t['fighters'],['in_ufc'=>1,'tracking_mode'=>'opponent_only','is_rankable'=>0,'rankability_status'=>'ineligible_ufc'],['id'=>$ids[2]]);$m=$service->movers();
+ // The public ranking changes only through activation: a UFC signing keeps his activated place in both rankings.
+ check($m['status']==='available'&&array_column($m['items'],'rank_change')===[4,-4,2]&&$m['new_entries'][0]['current_rank']===6,'a UFC signing keeps his activated place until the next activation');
  $visible=(new PublicReadRepository())->rank_map($b,'overall');
+ check(isset($visible[(int)$ids[2]])&&$visible[(int)$ids[2]]===3,'the public list keeps an excluded fighter at his activated rank');
  foreach($m['items'] as $item){check($visible[$item['fighter_id']]===$item['current_rank'],'mover current rank matches the visible public ranking');}
  $limited=$service->movers('overall',1,['include_new'=>false]);
  check(count($limited['items'])===1 && !$limited['new_entries'],'homepage limit and omitted newcomer payload remain bounded');
- check(array_column($limited['risers'],'rank_change')===[3]&&array_column($limited['fallers'],'rank_change')===[-3],'the limit applies to rises and to falls separately');
+ check(array_column($limited['risers'],'rank_change')===[4]&&array_column($limited['fallers'],'rank_change')===[-4],'the limit applies to rises and to falls separately');
+ $wpdb->query($wpdb->prepare("DELETE FROM {$t['ranking_snapshots']} WHERE ranking_run_id=%d AND fighter_id=%d",$b,$ids[2]));$m=$service->movers();
+ $out=array_values(array_filter($m['fallers'],static fn($x)=>$x['fighter_id']===(int)$ids[2]));
+ check($out&&$out[0]['dropped_out']&&$out[0]['reason']==='Signed with the UFC'&&$out[0]['previous_rank']===3,'a UFC signing who left at activation is marked out, with the reason');
+ snapshots($b,[2=>3]);$wpdb->update($t['fighters'],['tracking_mode'=>'normal','is_rankable'=>1,'rankability_status'=>'rankable'],['id'=>$ids[2]]);
  $wpdb->update($t['fighters'],['in_ufc'=>0,'is_public'=>0],['id'=>$ids[2]]);$m=$service->movers();
  check(array_column($m['items'],'rank_change')===[3,-3,1],'private fighters cannot distort the visible comparison');
  $wpdb->update($t['fighters'],['is_public'=>1],['id'=>$ids[2]]);

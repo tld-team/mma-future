@@ -203,6 +203,17 @@ try {
 	disposition_expect( null === OtherSports::state( $boxer['fighter_id'] ), 'a stored profile with a boxing bout opens no review' );
 	$boxer_decision = $service->classify( $repo->find( $boxer['fighter_id'] ), $reference );
 	disposition_expect( RankingDispositionService::CANDIDATE === $boxer_decision['outcome'] && array() === $boxer_decision['reasons'], 'a fighter with a boxing bout is a candidate on the professional MMA record alone' );
+	// A pause is lifted by the rules only when the rules set it; an administrator's own pause waits for an administrator.
+	$boxer_before = $repo->find( $boxer['fighter_id'] );
+	$pause = array( 'tracking_mode' => 'paused', 'tracking_reason' => 'admin_hold', 'tracking_source' => 'admin', 'tracking_return_candidate_at' => gmdate( 'Y-m-d H:i:s' ), 'is_rankable' => 0, 'rankability_status' => 'paused' );
+	$wpdb->update( $tables['fighters'], $pause, array( 'id' => $boxer['fighter_id'] ) );
+	$held = $service->apply( $boxer['fighter_id'], 1, $reference, false );
+	disposition_expect( ! empty( $held['requires_admin'] ) && 'paused' === $repo->find( $boxer['fighter_id'] )['tracking_mode'], 'an administrator\'s pause is not lifted by the rules' );
+	$wpdb->update( $tables['fighters'], array( 'tracking_source' => 'ranking_disposition' ) + $pause, array( 'id' => $boxer['fighter_id'] ) );
+	$service->apply( $boxer['fighter_id'], 1, $reference, false );
+	$lifted = $repo->find( $boxer['fighter_id'] );
+	disposition_expect( 'normal' === $lifted['tracking_mode'] && 'pending_review' === $lifted['rankability_status'] && 0 === (int) $lifted['is_rankable'], 'a pause the rules set is lifted by them, with ranking approval still manual' );
+	$wpdb->update( $tables['fighters'], array_intersect_key( $boxer_before, array_flip( array( 'tracking_mode', 'tracking_reason', 'tracking_source', 'tracking_return_candidate_at', 'tracking_changed_at', 'tracking_revision', 'is_rankable', 'rankability_status', 'is_public', 'status' ) ) ), array( 'id' => $boxer['fighter_id'] ) );
 	$boxer_eligibility = ( new EligibilityService() )->evaluate( $repo->find( $boxer['fighter_id'] ), array( 'wins' => 1, 'losses' => 0 ), $reference );
 	disposition_expect( ! array_filter( (array) $boxer_eligibility['reasons'], static fn( $reason ) => false !== strpos( (string) $reason, 'other_sports' ) ), 'eligibility has no other-sports gate' );
 

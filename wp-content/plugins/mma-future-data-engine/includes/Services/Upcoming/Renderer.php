@@ -206,7 +206,8 @@ final class Renderer {
 		} else {
 			echo '<span>' . esc_html( $fighter['name'] ) . '</span>';
 		}
-		if ( ! empty( $fighter['id'] ) && ! empty( $fighter['followable'] ) ) { echo \MMAF\DataEngine\Services\Notifications\Module::button( (int) $fighter['id'] ); }
+		// A fighter off the ranking cannot be newly followed; his existing followers still get the button, to unfollow.
+		if ( ! empty( $fighter['id'] ) ) { echo \MMAF\DataEngine\Services\Notifications\Module::button( (int) $fighter['id'], '', '', empty( $fighter['followable'] ) ? 'reveal' : '' ); }
 		echo '</span>';
 	}
 

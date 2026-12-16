@@ -91,6 +91,8 @@ final class RankingFlow {
 		};
 		$pending = self::pending_draft( $recent, $active_id, $rows_for );
 		$running = $pending ? null : self::running_draft( $recent, $active_id );
+		$excluded = $pending ? \MMAF\DataEngine\Services\RankingActivationService::excluded_in_run( (int) $pending['id'] ) : array( 'ufc' => 0, 'tracking' => 0 );
+		$blocked = (int) $excluded['ufc'] + (int) $excluded['tracking'];
 
 		return array(
 			'awaiting'   => (int) $awaiting,
@@ -98,6 +100,8 @@ final class RankingFlow {
 			'ranking'    => array(
 				'active_id'  => $active_id,
 				'pending_id' => (int) ( $pending['id'] ?? 0 ),
+				// A draft calculated before a UFC signing or exclusion cannot be activated; the flow must not call it ready.
+				'pending_blocked' => $blocked,
 				'running_id' => (int) ( $running['id'] ?? 0 ),
 			),
 		);
@@ -145,7 +149,10 @@ final class RankingFlow {
 		$active_id = (int) $rank['active_id'];
 		$pending_id = (int) $rank['pending_id'];
 		$running_id = (int) $rank['running_id'];
-		if ( $pending_id > 0 ) {
+		$blocked = (int) ( $rank['pending_blocked'] ?? 0 );
+		if ( $pending_id > 0 && $blocked > 0 ) {
+			$status = 'Obračun #' . $pending_id . ' ne može da se aktivira: ' . $blocked . ' ' . self::plural( $blocked, 'borac je', 'borca su', 'boraca je' ) . ' u međuvremenu ' . self::plural( $blocked, 'isključen', 'isključena', 'isključeno' ) . ' (UFC ili praćenje). Pripremi novi obračun.';
+		} elseif ( $pending_id > 0 ) {
 			$status = 'Obračun #' . $pending_id . ' je spreman' . ( $active_id > 0 ? ', javni je i dalje #' . $active_id : '' );
 		} elseif ( $running_id > 0 ) {
 			$status = 'Obračun #' . $running_id . ' se još računa';
@@ -159,7 +166,7 @@ final class RankingFlow {
 			'status' => $status,
 			'work'   => $pending_id > 0,
 			'url'    => admin_url( 'admin.php?page=mmaf-rankings' ) . '#mmaf-activate-panel',
-			'link'   => $pending_id > 0 ? 'Pregledaj i aktiviraj' : 'Otvori Rankings',
+			'link'   => $pending_id > 0 ? ( $blocked > 0 ? 'Pripremi novi obračun' : 'Pregledaj i aktiviraj' ) : 'Otvori Rankings',
 		);
 
 		$html = '<nav class="mmaf-flow" aria-label="Kako borac ulazi u zvanični ranking">';

@@ -135,7 +135,7 @@ $arrow = static function( string $url, string $label, int $size ) use ( $font, $
 <?php endforeach; ?>
 
 <tr><td class="mmaf-pad" align="left" bgcolor="#ffffff" style="background:#ffffff;padding:<?php echo $m['single'] ? '4px 28px 12px' : '4px 28px 24px'; ?>;">
-	<?php if ( ! $m['single'] ) { echo $arrow( $m['calendar_url'], 'Open the fight calendar', 14 ); } // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+	<?php if ( ! empty( $m['links'] ) ) { foreach ( $m['links'] as $link ) { echo '<div style="margin:0 0 8px;">' . $arrow( $link['url'], $link['label'], 14 ) . '</div>'; } } elseif ( ! $m['single'] ) { echo $arrow( $m['calendar_url'], 'Open the fight calendar', 14 ); } // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 </td></tr>
 
 <tr><td class="mmaf-pad" align="left" bgcolor="#f8fafc" style="background:#f8fafc;border-top:1px solid <?php echo $line; ?>;border-radius:0 0 12px 12px;padding:18px 28px 22px;">

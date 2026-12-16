@@ -12,6 +12,7 @@ The site does it all itself through the standard Web Push protocol (VAPID, RFC 8
 | Fight off / Postponed | Only to readers who were pushed about that fight, or asked for its email reminder | yes |
 | Day-before reminder | 24 h before a known start, otherwise 09:00 reader-local the day before. One per event | no |
 | Starting soon | 60 min before a known start; skipped (not delayed) if that falls in quiet hours | no |
+| Signed with the UFC | A followed fighter's current UFC signing is confirmed (`UfcNotice`, kind `ufc_signed`, group "fights"). Once per reader and fighter; dropped if the confirmation is corrected or the reader unfollows | yes |
 
 Reminders are automatic for every fight of a followed fighter. Readers can switch off "Your fighters" or "Fight reminders" on `/account/#push`, or turn push off for one device.
 

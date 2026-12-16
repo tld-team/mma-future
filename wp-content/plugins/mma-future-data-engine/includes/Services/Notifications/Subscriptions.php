@@ -35,7 +35,8 @@ final class Subscriptions {
 		global $wpdb;
 		$f = \MMAF\DataEngine\Migrations\Schema::table_names()['fighters'];
 		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT s.fighter_id,f.display_name,f.wp_post_id FROM {$this->t['subscriptions']} s JOIN $f f ON f.id=s.fighter_id WHERE s.user_id=%d AND s.status='active' ORDER BY f.display_name", $user_id ), ARRAY_A ) ?: array();
-		foreach ( $rows as &$row ) { $row['profile_url'] = $row['wp_post_id'] ? get_permalink( (int) $row['wp_post_id'] ) : null; unset( $row['wp_post_id'] ); }
+		// No link for a profile that is no longer published: it would open a 404.
+		foreach ( $rows as &$row ) { $row['profile_url'] = $row['wp_post_id'] && 'publish' === get_post_status( (int) $row['wp_post_id'] ) ? get_permalink( (int) $row['wp_post_id'] ) : null; unset( $row['wp_post_id'] ); }
 		return $rows;
 	}
 
