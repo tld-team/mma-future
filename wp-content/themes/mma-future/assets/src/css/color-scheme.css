@@ -219,7 +219,7 @@
 
   /* Calendar: dark values for its --cal-* tokens; event-calendar.css draws everything from them.
      "body" outranks the plugin's own .mmaf-calendar defaults, which load after this file. */
-  body .mmaf-calendar { --cal-ink:var(--mmaf-secondary); --cal-muted:var(--mmaf-muted); --cal-line:var(--mmaf-border); --cal-soft:var(--mmaf-raised); --cal-surface:var(--mmaf-surface); --cal-hover:var(--mmaf-hover); --cal-link:#fca5a5; --cal-fill:#9f303b; --cal-control:var(--mmaf-raised); --cal-control-line:var(--mmaf-field-border); --cal-today:var(--mmaf-hover); --cal-today-ink:var(--mmaf-text); --cal-off:var(--mmaf-canvas); --cal-off-ink:var(--mmaf-muted); --cal-blank:var(--mmaf-canvas); --cal-badge:#3a2a17; --cal-badge-ink:#fcd34d; --cal-badge-line:#7c5a1e; }
+  body .mmaf-calendar { --cal-ink:var(--mmaf-secondary); --cal-muted:var(--mmaf-muted); --cal-line:var(--mmaf-border); --cal-soft:var(--mmaf-raised); --cal-surface:var(--mmaf-surface); --cal-hover:var(--mmaf-hover); --cal-link:#fca5a5; --cal-fill:#9f303b; --cal-control:var(--mmaf-raised); --cal-control-line:var(--mmaf-field-border); --cal-today:var(--mmaf-hover); --cal-today-ink:var(--mmaf-text); --cal-off:var(--mmaf-canvas); --cal-off-ink:var(--mmaf-muted); --cal-blank:var(--mmaf-canvas); --cal-past:#0e1626; --cal-past-card:#0e1626; --cal-past-count:#64748b; --cal-badge:#3a2a17; --cal-badge-ink:#fcd34d; --cal-badge-line:#7c5a1e; }
 
   /* Remove the pale gradients, keeping the existing fighter hero intact. */
   .mf-quick-stats, .mf-recent-fights, .mf-fight-history, .mf-bio-section, .mf-bio-data { background:var(--mmaf-canvas)!important; border-color:var(--mmaf-border)!important; }

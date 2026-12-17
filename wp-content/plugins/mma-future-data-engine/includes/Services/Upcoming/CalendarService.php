@@ -44,7 +44,7 @@ final class CalendarService {
 		$grouped = array();
 		foreach ( $events as $event ) {
 			$date = $this->display_date( $event, $zone );
-			if ( $date < $first->format( 'Y-m-d' ) || $date > $last->format( 'Y-m-d' ) || $date < $today->format( 'Y-m-d' ) ) {
+			if ( $date < $first->format( 'Y-m-d' ) || $date > $last->format( 'Y-m-d' ) ) {
 				continue;
 			}
 			$grouped[ $date ][] = $this->event_summary( $event, $zone );
@@ -83,18 +83,21 @@ final class CalendarService {
 		}
 		$events = $this->repository->public_events_between( $selected->modify( '-2 days' )->format( 'Y-m-d' ), $selected->modify( '+2 days' )->format( 'Y-m-d' ) );
 		$events = array_values( array_filter( $events, fn( array $event ): bool => $this->display_date( $event, $zone ) === $date ) );
-		if ( $selected < new \DateTimeImmutable( 'today', $zone ) ) {
-			$events = array();
-		}
+		$today = new \DateTimeImmutable( 'today', $zone );
+		$phase = $selected < $today ? 'past' : 'upcoming';
 		$total = count( $events );
 		$page = max( 1, $page );
 		$per_page = max( 1, min( 50, $per_page ) );
 		$events = array_slice( $events, ( $page - 1 ) * $per_page, $per_page );
+		if ( 'past' === $phase ) {
+			$age = (int) $selected->diff( $today )->days;
+			$events = $this->with_profile_links( ( new Results() )->attach( $events, array_fill_keys( array_map( 'intval', array_column( $events, 'id' ) ), $age ) ) );
+		}
 		$coverage = $this->repository->latest_coverage();
 		$followable = self::followable( $events );
 		$summaries = array_map( fn( array $event ): array => $this->event_detail( $event, $zone, $followable ), $events );
 		return array(
-			'date' => $date, 'timezone' => $timezone, 'state' => $this->day_state( $selected, $zone, $coverage, $summaries ),
+			'date' => $date, 'timezone' => $timezone, 'phase' => $phase, 'state' => $this->day_state( $selected, $zone, $coverage, $summaries ),
 			'events' => $summaries, 'page' => $page, 'per_page' => $per_page, 'total' => $total,
 			'message' => $this->empty_message( $selected, $zone, $coverage, $summaries ),
 		);
@@ -110,11 +113,33 @@ final class CalendarService {
 	}
 
 	private function event_summary( array $event, \DateTimeZone $zone ): array {
+		$date = $this->display_date( $event, $zone );
 		return array(
 			'id' => (int) $event['id'], 'title' => (string) $event['title'], 'promotion' => $event['promotion'] ?: null,
-			'date' => $this->display_date( $event, $zone ), 'time' => $this->display_time( $event, $zone ),
+			'date' => $date, 'time' => $this->display_time( $event, $zone ),
+			'phase' => $date < ( new \DateTimeImmutable( 'today', $zone ) )->format( 'Y-m-d' ) ? 'past' : 'upcoming',
 			'is_manual' => (bool) $event['is_manual'], 'status' => (string) $event['status'],
 		);
+	}
+
+	/** Profile links for the fighters of bouts the results lane added after the card was announced. */
+	private function with_profile_links( array $events ): array {
+		$ids = array();
+		foreach ( $events as $event ) {
+			foreach ( $event['bouts'] as $bout ) {
+				if ( ! empty( $bout['late'] ) ) { $ids[] = (int) $bout['fighter_a_id']; $ids[] = (int) $bout['fighter_b_id']; }
+			}
+		}
+		$links = $ids ? $this->repository->fighter_links( $ids ) : array();
+		foreach ( $events as &$event ) {
+			foreach ( $event['bouts'] as &$bout ) {
+				if ( empty( $bout['late'] ) ) { continue; }
+				foreach ( array( 'a', 'b' ) as $side ) { $bout[ "fighter_{$side}_profile_url" ] = $links[ (int) $bout[ "fighter_{$side}_id" ] ] ?? null; }
+			}
+			unset( $bout );
+		}
+		unset( $event );
+		return $events;
 	}
 
 	/** Fighters on these cards who may be followed (on the ranking), as an id => true map; empty when notifications are off. */
@@ -133,12 +158,13 @@ final class CalendarService {
 			'location' => $event['location'] ?: null, 'venue' => $event['venue'] ?: null,
 			'time_note' => $event['time_note'] ?: ( $event['event_datetime_utc'] ? null : 'Start time is not confirmed.' ),
 			'source_url' => $event['source_url'] && str_starts_with( $event['source_url'], 'https://www.tapology.com/' ) ? $event['source_url'] : null,
+			'result' => $event['result'] ?? null,
 			'bouts' => array(),
 		);
 		foreach ( $event['bouts'] as $bout ) {
 			$data['bouts'][] = array(
 				'id' => (int) $bout['id'], 'order' => (int) $bout['bout_order'], 'weight_class' => $bout['weight_class'] ?: null,
-				'status' => (string) $bout['status'],
+				'status' => (string) $bout['status'], 'late' => ! empty( $bout['late'] ), 'result' => $bout['result'] ?? null,
 				'reminder_available' => ! in_array( $event['status'], array( 'cancelled','postponed' ), true ) && \MMAF\DataEngine\Services\Notifications\Reminders::in_time( (string) $event['event_date'], $event['event_datetime_utc'] ?: null, $zone->getName() ),
 				'fighter_a' => array( 'id' => (int) ( $bout['fighter_a_id'] ?? 0 ), 'followable' => isset( $followable[ (int) ( $bout['fighter_a_id'] ?? 0 ) ] ), 'name' => $bout['fighter_a_name'], 'profile_url' => $bout['fighter_a_profile_url'] ?: null, 'source_url' => self::tapology_url( $bout['fighter_a_url'] ?? null ) ),
 				'fighter_b' => array( 'id' => (int) ( $bout['fighter_b_id'] ?? 0 ), 'followable' => isset( $followable[ (int) ( $bout['fighter_b_id'] ?? 0 ) ] ), 'name' => $bout['fighter_b_name'], 'profile_url' => $bout['fighter_b_profile_url'] ?: null, 'source_url' => self::tapology_url( $bout['fighter_b_url'] ?? null ) ),
@@ -201,7 +227,7 @@ final class CalendarService {
 		}
 		$state = $this->day_state( $day, $zone, $coverage, $events );
 		if ( 'past' === $state ) {
-			return 'This day has passed, so its events are no longer listed. Pick an upcoming day in the calendar.';
+			return 'No professional MMA events were listed for this day.';
 		}
 		return in_array( $state, array( 'covered', 'partial' ), true ) ? 'No professional MMA events are scheduled for this day.' : 'The schedule for this day has not been imported yet. Check back closer to the date.';
 	}

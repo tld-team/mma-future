@@ -10,8 +10,9 @@ final class Renderer {
 	private const PICK_DAY = 'Select an available day in the calendar to see its events.';
 	private const MISSING_TARGET = 'The event from your link is no longer listed on this day. It may have been moved or cancelled.';
 	private const DEFAULT_TITLE = 'Upcoming MMA Events';
-	private const DEFAULT_INTRO = 'Professional MMA events scheduled for the next 30 days. Select a date, then open an event to see its fight card.';
+	private const DEFAULT_INTRO = 'Professional MMA events for the next 30 days, and results from past cards. Select a date, then open an event to see its fight card.';
 	private const LEGACY_INTROS = array(
+		'Professional MMA events scheduled for the next 30 days. Select a date, then open an event to see its fight card.',
 		'Pregled profesionalnih MMA događaja u narednih 10 dana. Izaberite datum za kompletan program borbi.',
 		'Professional MMA events scheduled for the next 10 days. Select a date to see the complete fight card.',
 		'Professional MMA events scheduled for the next 10 days. Select a date, then open an event to see its fight card.',
@@ -81,7 +82,7 @@ final class Renderer {
 				</div>
 				<div class="mmaf-calendar__grid-wrap" data-calendar-grid><?php self::render_grid( $month_data, $selected, $id ); ?></div>
 				<div class="mmaf-calendar__legend" aria-label="Legend">
-					<span><i class="is-covered"></i> Schedule covered</span><span><i class="is-partial"></i> Partly covered</span><span><i class="is-manual"></i> Schedule may change</span><span><i class="is-uncovered"></i> Schedule pending</span><span><i class="is-today"></i> Today</span><span><i class="is-selected"></i> Selected day</span>
+					<span><i class="is-past"></i> Past · results</span><span><i class="is-covered"></i> Schedule covered</span><span><i class="is-partial"></i> Partly covered</span><span><i class="is-manual"></i> Schedule may change</span><span><i class="is-uncovered"></i> Schedule pending</span><span><i class="is-today"></i> Today</span><span><i class="is-selected"></i> Selected day</span>
 				</div>
 				<p class="mmaf-calendar__refreshed" data-calendar-refreshed><?php echo $month_data['coverage'] ? 'Last updated: ' . esc_html( wp_date( 'M j, Y, H:i', strtotime( $month_data['coverage']['last_refreshed'] ) ) ) : 'No successful schedule import yet.'; ?></p>
 			</div>
@@ -124,7 +125,8 @@ final class Renderer {
 			<?php foreach ( $month['days'] as $index => $day ) :
 				$position = $offset + $index;
 				if ( $position && 0 === $position % 7 ) { echo '</tr><tr>'; }
-				$selectable = 'past' !== $day['state'] && ( 'uncovered' !== $day['state'] || $day['event_count'] > 0 );
+				// A past day opens when it listed events (their results); an upcoming one also when its schedule is known.
+				$selectable = $day['event_count'] > 0 || ! in_array( $day['state'], array( 'past', 'uncovered' ), true );
 				$classes = array( 'mmaf-calendar__cell', 'is-' . $day['state'] );
 				if ( $day['is_today'] ) { $classes[] = 'is-today'; }
 				if ( $selected === $day['date'] ) { $classes[] = 'is-selected'; }
@@ -148,7 +150,7 @@ final class Renderer {
 		$date = \DateTimeImmutable::createFromFormat( '!Y-m-d', $day['date'] );
 		$listed = in_array( $target, array_map( static fn( array $event ): int => (int) $event['id'], $day['events'] ), true );
 		?><div class="mmaf-calendar__day-heading"><p>Selected day</p><h3><?php echo esc_html( $date ? CalendarService::date_label( $date ) : $day['date'] ); ?></h3><span class="mmaf-calendar__total"><?php echo esc_html( $day['total'] . ( 1 === $day['total'] ? ' event' : ' events' ) ); ?></span></div><?php
-		if ( $target && ! $listed && 'past' !== ( $day['state'] ?? '' ) ) {
+		if ( $target && ! $listed ) {
 			echo '<p class="mmaf-calendar__empty">' . esc_html( self::MISSING_TARGET ) . '</p>';
 		}
 		if ( $day['message'] ) {
@@ -158,20 +160,28 @@ final class Renderer {
 		foreach ( $day['events'] as $event ) :
 			$bouts = count( $event['bouts'] );
 			$is_target = $target === (int) $event['id'];
+			$past = 'past' === ( $event['phase'] ?? '' );
+			// A postponed card did not take place on this day, so it has no results to wait for.
+			$result = $past && 'postponed' !== ( $event['status'] ?? '' ) ? ( $event['result'] ?? null ) : null;
 			$place = implode( ' · ', array_filter( array( $event['venue'] ?? null, $event['location'] ?? null ) ) ) ?: 'Location TBC';
 			// The linked card stays open beside others until the reader closes it: it leaves the exclusive group (name) until then.
 			?>
-			<details id="mmaf-event-<?php echo esc_attr( (string) $event['id'] ); ?>" class="mmaf-calendar__event<?php echo $is_target ? ' is-target' : ''; ?>"<?php echo $is_target ? ' open' : ' name="' . esc_attr( $id . '-events' ) . '"'; ?> data-calendar-event="<?php echo esc_attr( (string) $event['id'] ); ?>">
+			<details id="mmaf-event-<?php echo esc_attr( (string) $event['id'] ); ?>" class="mmaf-calendar__event<?php echo $past ? ' is-past' : ''; ?><?php echo $is_target ? ' is-target' : ''; ?>"<?php echo $is_target ? ' open' : ' name="' . esc_attr( $id . '-events' ) . '"'; ?> data-calendar-event="<?php echo esc_attr( (string) $event['id'] ); ?>">
 				<summary class="mmaf-calendar__summary">
-					<span class="mmaf-calendar__event-head"><span><span class="mmaf-calendar__promotion"><?php echo esc_html( $event['promotion'] ?: 'MMA event' ); ?></span><span class="mmaf-calendar__event-title"><?php echo esc_html( $event['title'] ); ?></span><?php if ( 'postponed' === ( $event['status'] ?? '' ) ) : ?><span class="mmaf-calendar__badge">Postponed</span><?php endif; ?></span><time datetime="<?php echo esc_attr( $event['date'] . ( preg_match( '/^\d{2}:\d{2}$/', $event['time'] ?? '' ) ? 'T' . $event['time'] : '' ) ); ?>"><?php echo esc_html( $event['time'] ?: 'Time TBC' ); ?></time></span>
+					<span class="mmaf-calendar__event-head"><span><span class="mmaf-calendar__promotion"><?php echo esc_html( $event['promotion'] ?: 'MMA event' ); ?></span><span class="mmaf-calendar__event-title"><?php echo esc_html( $event['title'] ); ?></span><?php if ( 'postponed' === ( $event['status'] ?? '' ) ) : ?><span class="mmaf-calendar__badge">Postponed</span><?php endif; ?></span><?php if ( $result ) : ?><span class="mmaf-calendar__state is-<?php echo esc_attr( $result['state'] ); ?>"><?php echo esc_html( $result['label'] ); ?></span><?php elseif ( ! $past ) : ?><time datetime="<?php echo esc_attr( $event['date'] . ( preg_match( '/^\d{2}:\d{2}$/', $event['time'] ?? '' ) ? 'T' . $event['time'] : '' ) ); ?>"><?php echo esc_html( $event['time'] ?: 'Time TBC' ); ?></time><?php endif; ?></span>
 					<span class="mmaf-calendar__meta"><?php echo esc_html( $place ); ?></span>
-					<span class="mmaf-calendar__summary-bottom"><span><?php echo esc_html( $bouts ? $bouts . ( 1 === $bouts ? ' bout' : ' bouts' ) : 'Fight card TBC' ); ?></span><span class="mmaf-calendar__disclosure"><span class="mmaf-calendar__when-closed">View fight card</span><span class="mmaf-calendar__when-open">Hide fight card</span></span></span>
+					<span class="mmaf-calendar__summary-bottom"><span><?php echo esc_html( $bouts ? $bouts . ( 1 === $bouts ? ' bout' : ' bouts' ) : 'Fight card TBC' ); ?></span><span class="mmaf-calendar__disclosure"><span class="mmaf-calendar__when-closed"><?php echo $result ? 'View results' : 'View fight card'; ?></span><span class="mmaf-calendar__when-open"><?php echo $result ? 'Hide results' : 'Hide fight card'; ?></span></span></span>
 				</summary>
 				<div class="mmaf-calendar__event-body">
-				<?php if ( $event['time_note'] ) : ?><p class="mmaf-calendar__note"><?php echo esc_html( $event['time_note'] ); ?></p><?php endif; ?>
+				<?php $note = $past ? ( $result['note'] ?? null ) : $event['time_note']; ?>
+				<?php if ( $note ) : ?><p class="mmaf-calendar__note"><?php echo esc_html( $note ); ?></p><?php endif; ?>
 				<?php if ( ! $bouts ) : ?><p class="mmaf-calendar__note">Fight card to be confirmed.</p><?php endif; ?>
 				<?php if ( $bouts ) : ?><ol class="mmaf-calendar__bouts">
-					<?php foreach ( $event['bouts'] as $bout ) : ?><li class="mmaf-calendar__bout"><span class="mmaf-calendar__matchup"><?php self::fighter( $bout['fighter_a'] ); ?><b>vs</b><?php self::fighter( $bout['fighter_b'] ); ?></span><?php if ( $bout['weight_class'] ) : ?><small class="mmaf-calendar__weight"><?php echo esc_html( $bout['weight_class'] ); ?></small><?php endif; ?><?php if ( ! empty( $bout['reminder_available'] ) && \MMAF\DataEngine\Services\Notifications\Config::feature_enabled() ) : ?><span class="mmaf-calendar__bout-actions"><button type="button" class="mmaf-calendar__reminder" data-mmaf-reminder="<?php echo esc_attr( (string) $bout['id'] ); ?>" aria-pressed="false"><span data-mmaf-reminder-label>Remind me</span></button></span><?php endif; ?></li><?php endforeach; ?>
+					<?php foreach ( $event['bouts'] as $bout ) :
+						$outcome = $result ? ( $bout['result'] ?? null ) : null;
+						$winner = $outcome['winner'] ?? null;
+						$weight = implode( ' · ', array_filter( array( $bout['weight_class'] ?? null, empty( $bout['late'] ) ? null : 'Not on the announced card' ) ) );
+						?><li class="mmaf-calendar__bout"><span class="mmaf-calendar__matchup"><?php self::fighter( $bout['fighter_a'], $winner ? ( 'a' === $winner ? 'winner' : 'loser' ) : '' ); ?><b>vs</b><?php self::fighter( $bout['fighter_b'], $winner ? ( 'b' === $winner ? 'winner' : 'loser' ) : '' ); ?></span><?php if ( $weight ) : ?><small class="mmaf-calendar__weight"><?php echo esc_html( $weight ); ?></small><?php endif; ?><?php if ( $outcome && '' !== $outcome['text'] ) : ?><span class="mmaf-calendar__result<?php echo $outcome['known'] ? '' : ' is-open'; ?>"><?php echo esc_html( $outcome['text'] ); ?></span><?php endif; ?><?php if ( ! empty( $bout['reminder_available'] ) && \MMAF\DataEngine\Services\Notifications\Config::feature_enabled() ) : ?><span class="mmaf-calendar__bout-actions"><button type="button" class="mmaf-calendar__reminder" data-mmaf-reminder="<?php echo esc_attr( (string) $bout['id'] ); ?>" aria-pressed="false"><span data-mmaf-reminder-label>Remind me</span></button></span><?php endif; ?></li><?php endforeach; ?>
 				</ol><?php endif; ?>
 				<?php if ( $event['source_url'] ) : ?><a class="mmaf-calendar__source" href="<?php echo esc_url( $event['source_url'] ); ?>" target="_blank" rel="noopener noreferrer">View on Tapology ↗</a><?php endif; ?>
 				</div>
@@ -197,14 +207,20 @@ final class Renderer {
 		<?php
 	}
 
-	/** A fighter's name (profile, else Tapology) with its Follow control beside it when the fighter is on the ranking, so each control says whose it is. */
-	private static function fighter( array $fighter ): void {
+	/**
+	 * A fighter's name (profile, else Tapology) with its Follow control beside it when the fighter is on the ranking, so each control says whose it is.
+	 * On a past card $mark is 'winner' or 'loser' once the result is known.
+	 */
+	private static function fighter( array $fighter, string $mark = '' ): void {
 		$url = $fighter['profile_url'] ?: $fighter['source_url'];
-		echo '<span class="mmaf-calendar__fighter">';
+		echo '<span class="mmaf-calendar__fighter' . ( $mark ? ' is-' . esc_attr( $mark ) : '' ) . '">';
 		if ( $url ) {
 			echo '<a href="' . esc_url( $url ) . '"' . ( $fighter['profile_url'] ? '' : ' target="_blank" rel="noopener noreferrer"' ) . '>' . esc_html( $fighter['name'] ) . '</a>';
 		} else {
 			echo '<span>' . esc_html( $fighter['name'] ) . '</span>';
+		}
+		if ( 'winner' === $mark ) {
+			echo '<span class="mmaf-calendar__win" aria-hidden="true">W</span><span class="screen-reader-text">(winner)</span>';
 		}
 		// A fighter off the ranking cannot be newly followed; his existing followers still get the button, to unfollow.
 		if ( ! empty( $fighter['id'] ) ) { echo \MMAF\DataEngine\Services\Notifications\Module::button( (int) $fighter['id'], '', '', empty( $fighter['followable'] ) ? 'reveal' : '' ); }

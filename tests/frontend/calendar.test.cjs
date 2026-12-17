@@ -332,6 +332,83 @@ test('the page size comes from the server', async () => {
 test('the legend explains every day state', () => {
   const t = setup(5);
   try {
-    assert.deepEqual([...t.doc.querySelectorAll('.mmaf-calendar__legend i')].map(i => i.className), ['is-covered','is-partial','is-manual','is-uncovered','is-today','is-selected']);
+    assert.deepEqual([...t.doc.querySelectorAll('.mmaf-calendar__legend i')].map(i => i.className), ['is-past','is-covered','is-partial','is-manual','is-uncovered','is-today','is-selected']);
+  } finally { t.close(); }
+});
+
+test('past days with events open their results; a past day without events stays closed', async () => {
+  const t = setup(5, {}, win => { win.mmafNotifications = {featureEnabled:true}; });
+  try {
+    assert.equal(t.doc.querySelector(`[data-calendar-date="${dateFor(1)}"]`), null, 'nothing was listed on May 1');
+    const cell = t.doc.querySelector(`td[data-date="${dateFor(4)}"]`);
+    assert.ok(cell.classList.contains('is-past'));
+    await selectDay(t.doc, 4);
+    assert.equal(events(t.doc).length, 3);
+    assert.ok(events(t.doc).every(el => el.classList.contains('is-past')));
+    assert.equal(t.doc.querySelectorAll('.mmaf-calendar__event time').length, 0, 'a past card shows its result state, not a start time');
+    assert.equal(t.doc.querySelectorAll('[data-mmaf-reminder]').length, 0, 'no reminders for what has happened');
+    // Server markup for the past day matches what the script draws.
+    const server = new JSDOM(fixtureResponse(new URLSearchParams({calendar_month:'2027-05', calendar_date:dateFor(4), calendar_tz:'Europe/Belgrade'})));
+    try {
+      assert.deepEqual(events(t.doc).map(el => flat(el.outerHTML)), [...server.window.document.querySelectorAll('[data-calendar-event]')].map(el => flat(el.outerHTML)));
+    } finally { server.window.close(); }
+  } finally { t.close(); }
+});
+
+test('a final card marks each winner, shows the outcome, and says it is final', () => {
+  const t = setup(4);
+  try {
+    const [final, pending, postponed] = events(t.doc);
+    assert.equal(final.querySelector('.mmaf-calendar__state').textContent, 'Final');
+    assert.match(final.querySelector('.mmaf-calendar__when-closed').textContent, /View results/);
+    const rows = [...final.querySelectorAll('.mmaf-calendar__bout')];
+    assert.deepEqual([...rows[0].querySelectorAll('.mmaf-calendar__fighter')].map(el => el.className), ['mmaf-calendar__fighter is-winner', 'mmaf-calendar__fighter is-loser']);
+    assert.match(rows[0].querySelector('.mmaf-calendar__fighter.is-winner').textContent, /Fighter A 1W\(winner\)/);
+    assert.equal(rows[0].querySelector('.mmaf-calendar__result').textContent, 'KO/TKO (Punches) · R2 · 3:14');
+    assert.equal(rows[1].querySelector('.is-winner a').textContent, 'Fighter B 2');
+    assert.equal(rows[2].querySelectorAll('.is-winner, .is-loser').length, 0, 'a draw has no winner');
+    assert.equal(rows[8].querySelector('.mmaf-calendar__result').textContent, 'Cancelled');
+    assert.deepEqual([...rows[0].children].map(el => el.className), ['mmaf-calendar__matchup','mmaf-calendar__weight','mmaf-calendar__result']);
+    assert.equal(pending.querySelector('.mmaf-calendar__state').textContent, 'Result pending');
+    assert.match(pending.querySelector('.mmaf-calendar__note').textContent, /once they are confirmed/);
+    assert.equal(postponed.querySelector('.mmaf-calendar__state'), null, 'a postponed card did not take place, so it has no result state');
+    assert.equal(postponed.querySelector('.mmaf-calendar__badge').textContent, 'Postponed');
+    assert.equal(postponed.querySelectorAll('.mmaf-calendar__result').length, 0);
+  } finally { t.close(); }
+});
+
+test('partial, pending and stale results say so per bout', async () => {
+  const t = setup(4);
+  try {
+    action(t.doc, 'more').click(); await flush();
+    const partial = events(t.doc)[3];
+    assert.equal(partial.querySelector('.mmaf-calendar__state').textContent, 'Results incoming');
+    const results = [...partial.querySelectorAll('.mmaf-calendar__result')];
+    assert.equal(results.filter(el => !el.classList.contains('is-open')).length, 4);
+    assert.ok(results.slice(4).every(el => el.classList.contains('is-open') && el.textContent === 'Result pending'));
+    await selectDay(t.doc, 3);
+    const stale = events(t.doc)[0];
+    assert.equal(stale.querySelector('.mmaf-calendar__state').textContent, 'No result recorded');
+    assert.ok([...stale.querySelectorAll('.mmaf-calendar__result')].every(el => el.textContent === 'No result recorded'));
+  } finally { t.close(); }
+});
+
+test('a bout recorded after the card was announced is listed with its result', () => {
+  const t = setup(2);
+  try {
+    const rows = [...events(t.doc)[0].querySelectorAll('.mmaf-calendar__bout')];
+    const late = rows[rows.length - 1];
+    assert.equal(late.querySelector('.mmaf-calendar__weight').textContent, 'Featherweight · Not on the announced card');
+    assert.equal(late.querySelector('.is-winner').textContent, 'Late Fighter BW(winner)');
+    assert.equal(late.querySelector('.is-loser a').getAttribute('href'), '/fighters/late-a/');
+  } finally { t.close(); }
+});
+
+test('a deep link to a past event opens its results card', () => {
+  const t = setup(4, {calendar_event:'400'});
+  try {
+    assert.equal(target(t.doc).id, 'mmaf-event-400');
+    assert.equal(target(t.doc).open, true);
+    assert.doesNotMatch(t.doc.querySelector('[data-calendar-day]').textContent, /no longer listed/);
   } finally { t.close(); }
 });

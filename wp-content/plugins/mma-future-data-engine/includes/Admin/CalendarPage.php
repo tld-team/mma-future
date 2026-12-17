@@ -4,6 +4,7 @@ namespace MMAF\DataEngine\Admin;
 use MMAF\DataEngine\Services\Upcoming\Editor;
 use MMAF\DataEngine\Services\Upcoming\Importer;
 use MMAF\DataEngine\Services\Upcoming\Repository;
+use MMAF\DataEngine\Services\Upcoming\Results;
 use MMAF\DataEngine\Support\Capabilities;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -68,6 +69,7 @@ final class CalendarPage {
 				<a class="nav-tab <?php echo in_array( $view, array( 'new', 'edit' ), true ) ? 'nav-tab-active' : ''; ?>" href="<?php echo esc_url( admin_url( 'admin.php?page=mmaf-calendar&view=new' ) ); ?>">Dodaj događaj</a>
 				<a class="nav-tab <?php echo 'import' === $view ? 'nav-tab-active' : ''; ?>" href="<?php echo esc_url( admin_url( 'admin.php?page=mmaf-calendar&view=import' ) ); ?>">ZIP import</a>
 				<a class="nav-tab <?php echo 'history' === $view ? 'nav-tab-active' : ''; ?>" href="<?php echo esc_url( admin_url( 'admin.php?page=mmaf-calendar&view=history' ) ); ?>">Istorija uvoza</a>
+				<a class="nav-tab <?php echo 'results' === $view ? 'nav-tab-active' : ''; ?>" href="<?php echo esc_url( admin_url( 'admin.php?page=mmaf-calendar&view=results' ) ); ?>">Rezultati na čekanju</a>
 			</nav>
 			<?php
 			if ( in_array( $view, array( 'new', 'edit' ), true ) ) {
@@ -76,6 +78,8 @@ final class CalendarPage {
 				self::import_view();
 			} elseif ( 'history' === $view ) {
 				self::history( $repo );
+			} elseif ( 'results' === $view ) {
+				self::pending_results( $repo );
 			} else {
 				self::events( $repo );
 			}
@@ -209,6 +213,33 @@ final class CalendarPage {
 
 	private static function history( Repository $repo ): void {
 		?><div class="mmaf-calendar-admin__section"><h2>Istorija uvoza</h2><table class="widefat striped"><thead><tr><th>ID</th><th>Run</th><th>Period</th><th>Zona</th><th>Pokrivenost</th><th>Status</th><th>Završeno</th></tr></thead><tbody><?php foreach ( $repo->import_history() as $row ) : ?><tr><td><?php echo (int) $row['id']; ?></td><td><code><?php echo esc_html( $row['run_id'] ); ?></code></td><td><?php echo esc_html( $row['coverage_from'] . ' — ' . $row['coverage_to'] ); ?></td><td><?php echo esc_html( $row['coverage_timezone'] ); ?></td><td><?php echo $row['coverage_complete'] ? 'Potpuna' : 'Delimična'; ?></td><td><?php echo esc_html( $row['status'] ); ?></td><td><?php echo esc_html( $row['finished_at'] ?: '—' ); ?></td></tr><?php endforeach; ?></tbody></table></div><?php
+	}
+
+	/**
+	 * Past calendar events of the last 30 days whose results are not complete, oldest first: what the next results scrape should reach.
+	 * Read only; the public calendar shows the same states.
+	 */
+	private static function pending_results( Repository $repo ): void {
+		$zone = new \DateTimeZone( \MMAF\DataEngine\Services\Upcoming\CalendarService::DEFAULT_TIMEZONE );
+		$today = new \DateTimeImmutable( 'today', $zone );
+		$events = array_values( array_filter(
+			$repo->public_events_between( $today->modify( '-30 days' )->format( 'Y-m-d' ), $today->modify( '-1 day' )->format( 'Y-m-d' ) ),
+			static fn( array $event ): bool => 'postponed' !== $event['status']
+		) );
+		$ages = array();
+		foreach ( $events as $event ) {
+			$ages[ (int) $event['id'] ] = (int) ( new \DateTimeImmutable( (string) $event['event_date'], $zone ) )->diff( $today )->days;
+		}
+		$open = array_filter( ( new Results() )->attach( $events, $ages ), static fn( array $event ): bool => 'final' !== $event['result']['state'] );
+		$labels = array( 'pending' => 'Čeka rezultate', 'partial' => 'Delimično', 'none' => 'Bez rezultata (' . Results::NO_RESULT_AFTER_DAYS . '+ dana)' );
+		?><div class="mmaf-calendar-admin__section"><h2>Rezultati na čekanju</h2>
+		<p>Prošli događaji iz kalendara (poslednjih 30 dana) čiji rezultati još nisu kompletni. Rezultati stižu isključivo iz redovnog results importa i povezuju se po Tapology ID-ju; kalendar ih prikazuje čim import završi. Događaj koji planer ne otvara može se ciljano proveriti sa <code>--force-recheck-event</code>. Ručno dodati događaji bez Tapology ID-ja nikad ne dobijaju rezultat.</p>
+		<?php if ( ! $open ) : ?><p><strong>Svi prošli događaji iz poslednjih 30 dana imaju kompletne rezultate.</strong></p><?php else : ?>
+		<table class="widefat striped"><thead><tr><th>Datum</th><th>Događaj</th><th>Stanje</th><th>Borbe sa rezultatom</th><th>Dana od događaja</th><th>Tapology</th></tr></thead><tbody>
+		<?php foreach ( $open as $event ) :
+			$known = count( array_filter( $event['bouts'], static fn( array $bout ): bool => ! empty( $bout['result']['known'] ) ) );
+			?><tr><td><?php echo esc_html( (string) $event['event_date'] ); ?></td><td><a href="<?php echo esc_url( admin_url( 'admin.php?page=mmaf-calendar&view=edit&event_id=' . (int) $event['id'] ) ); ?>"><?php echo esc_html( (string) $event['title'] ); ?></a></td><td><?php echo esc_html( $labels[ $event['result']['state'] ] ?? $event['result']['state'] ); ?></td><td><?php echo esc_html( $known . ' / ' . count( $event['bouts'] ) ); ?></td><td><?php echo (int) $ages[ (int) $event['id'] ]; ?></td><td><?php if ( $event['source_event_id'] ) : ?><code><?php echo esc_html( (string) $event['source_event_id'] ); ?></code><?php endif; ?><?php if ( $event['source_url'] ) : ?> <a href="<?php echo esc_url( (string) $event['source_url'] ); ?>" target="_blank" rel="noopener noreferrer">↗</a><?php endif; ?><?php if ( ! $event['source_event_id'] ) : ?>ručni događaj<?php endif; ?></td></tr>
+		<?php endforeach; ?></tbody></table><?php endif; ?></div><?php
 	}
 
 	private static function field( string $name, string $label, $value, bool $required, $source_value, ?array $event, string $type = 'text' ): void {

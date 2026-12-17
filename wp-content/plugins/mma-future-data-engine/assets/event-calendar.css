@@ -17,6 +17,10 @@
   --cal-off: #f3f5f7;
   --cal-off-ink: #7a8697;
   --cal-blank: #fafbfc;
+  /* Days and cards that already took place: recessed and slate, so red stays the mark of what is still ahead. */
+  --cal-past: #e6eaf0;
+  --cal-past-card: #f6f8fa;
+  --cal-past-count: #52606f;
   --cal-badge: #fff4e5;
   --cal-badge-ink: #8a4b00;
   --cal-badge-line: #f3c98b;
@@ -94,7 +98,10 @@
 .mmaf-calendar__cell.is-today .mmaf-calendar__number { background: var(--cal-today); color: var(--cal-today-ink); }
 .mmaf-calendar__cell.is-selected { box-shadow: inset 0 0 0 2px var(--cal-brand); }
 .mmaf-calendar__cell.is-selected .mmaf-calendar__number { background: var(--cal-fill); color: #fff; }
-.mmaf-calendar__cell.is-uncovered, .mmaf-calendar__cell.is-past { background: var(--cal-off); color: var(--cal-off-ink); }
+.mmaf-calendar__cell.is-uncovered { background: var(--cal-off); color: var(--cal-off-ink); }
+.mmaf-calendar__cell.is-past { background: var(--cal-past); color: var(--cal-off-ink); }
+.mmaf-calendar__cell.is-past button { color: var(--cal-ink); }
+.mmaf-calendar__cell.is-past .mmaf-calendar__mobile-count { background: var(--cal-past-count); }
 /* Partly imported (the day crosses the edge of the imported range) and hand-added days. */
 .mmaf-calendar .is-partial { background: linear-gradient(135deg, var(--cal-surface) 50%, var(--cal-soft) 50%); }
 .mmaf-calendar .is-manual { background-color: var(--cal-surface); background-image: radial-gradient(var(--cal-line) 1px, transparent 1.5px); background-size: 6px 6px; }
@@ -108,6 +115,7 @@
 .mmaf-calendar__legend i.is-today { border-radius: 50%; border-color: var(--cal-today); background: var(--cal-today); }
 .mmaf-calendar__legend i.is-selected { box-shadow: inset 0 0 0 2px var(--cal-brand); }
 .mmaf-calendar__legend i.is-uncovered { background: var(--cal-off); }
+.mmaf-calendar__legend i.is-past { background: var(--cal-past); }
 .mmaf-calendar__refreshed { margin: 0; padding: .2rem .75rem .75rem; color: var(--cal-muted); font-size: .65rem; line-height: 1.5; }
 .mmaf-calendar__day { min-width: 0; scroll-margin-top: 110px; }
 .mmaf-calendar__day-heading { margin-bottom: .9rem; }
@@ -119,6 +127,13 @@
 .mmaf-calendar__event { min-width: 0; border: 1px solid var(--cal-line); border-radius: .9rem; background: var(--cal-surface); scroll-margin-top: 110px; }
 /* The event a notification email links to. */
 .mmaf-calendar__event.is-target { border-color: var(--cal-brand); box-shadow: 0 0 0 1px var(--cal-brand); }
+.mmaf-calendar__event.is-past { background: var(--cal-past-card); }
+/* Where an upcoming card shows its start time, a past one says how far its results are. */
+.mmaf-calendar__state { flex: 0 0 auto; padding: .2rem .45rem; border: 1px solid var(--cal-line); border-radius: .45rem; color: var(--cal-muted); font-size: .75rem; font-weight: 700; white-space: nowrap; }
+.mmaf-calendar__state.is-final { border-color: var(--cal-ink); background: var(--cal-ink); color: var(--cal-surface); }
+.mmaf-calendar__state.is-partial { border-color: var(--cal-ink); color: var(--cal-ink); }
+.mmaf-calendar__state.is-pending { border-style: dashed; }
+.mmaf-calendar__state.is-none { border-color: transparent; padding-inline: 0; font-weight: 400; }
 .mmaf-calendar__summary { display: block; padding: .9rem 1rem; border-radius: inherit; list-style: none; cursor: pointer; }
 .mmaf-calendar__summary::-webkit-details-marker { display: none; }
 .mmaf-calendar__summary:hover { background: var(--cal-hover); }
@@ -156,6 +171,12 @@
 .mmaf-calendar__matchup > b { color: var(--cal-muted); font-size: .65rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
 .mmaf-calendar__weight { grid-area: weight; color: var(--cal-muted); font-size: .75rem; }
 .mmaf-calendar__bout-actions { grid-area: actions; display: flex; justify-content: flex-end; }
+/* Results: the winner keeps full weight and a W, the loser steps back; the outcome sits where the reminder would. */
+.mmaf-calendar__fighter.is-winner > a, .mmaf-calendar__fighter.is-winner > span:first-child { font-weight: 800; }
+.mmaf-calendar__fighter.is-loser > a, .mmaf-calendar__fighter.is-loser > span:first-child { color: var(--cal-muted); font-weight: 400; }
+.mmaf-calendar__win { display: inline-grid; width: 1.1rem; height: 1.1rem; place-items: center; border-radius: .25rem; background: var(--cal-ink); color: var(--cal-surface); font-size: .6rem; font-weight: 800; line-height: 1; }
+.mmaf-calendar__result { grid-area: actions; justify-self: end; color: var(--cal-ink); font-size: .75rem; font-weight: 700; text-align: right; overflow-wrap: anywhere; }
+.mmaf-calendar__result.is-open { color: var(--cal-muted); font-weight: 400; font-style: italic; }
 .mmaf-calendar__bouts a, .mmaf-calendar__source { color: inherit; font-weight: 700; text-decoration: none; }
 .mmaf-calendar__bouts a:hover, .mmaf-calendar__source:hover { text-decoration: underline; }
 .mmaf-calendar__source { display: inline-flex; align-items: center; min-height: 44px; color: var(--cal-link); font-size: .8rem; }
@@ -198,6 +219,8 @@
 @media (max-width: 520px) {
   /* The reminder drops to the weight-class line, still on the right. */
   .mmaf-calendar__bout { grid-template-areas: "matchup matchup" "weight actions"; row-gap: .25rem; }
+  /* A result is usually longer than a reminder: it gets its own line under the weight class. */
+  .mmaf-calendar__result { grid-column: 1 / -1; grid-row: 3; justify-self: start; text-align: left; }
 }
 @media (prefers-reduced-motion: reduce) {
   .mmaf-calendar * { scroll-behavior: auto !important; transition: none !important; }
