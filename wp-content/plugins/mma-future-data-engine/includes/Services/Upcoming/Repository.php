@@ -102,13 +102,18 @@ final class Repository {
 	}
 
 	private function public_fighter_links( array $bouts ): array {
-		global $wpdb;
 		$ids = array();
 		foreach ( $bouts as $bout ) {
 			$ids[] = (int) ( $bout['fighter_a_id'] ?? 0 );
 			$ids[] = (int) ( $bout['fighter_b_id'] ?? 0 );
 		}
-		$ids = array_values( array_unique( array_filter( $ids ) ) );
+		return $this->fighter_links( $ids );
+	}
+
+	/** Canonical fighter id => profile URL, for fighters whose profile is public. */
+	public function fighter_links( array $ids ): array {
+		global $wpdb;
+		$ids = array_values( array_unique( array_filter( array_map( 'intval', $ids ) ) ) );
 		if ( ! $ids ) {
 			return array();
 		}

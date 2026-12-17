@@ -182,6 +182,7 @@ jobs:
           php -d memory_limit=256M tests/integration/verify-tracking.php
           php -d memory_limit=256M tests/integration/verify-ranking-disposition.php
           php -d memory_limit=256M tests/integration/verify-upcoming-calendar.php
+          php -d memory_limit=256M tests/integration/verify-calendar-results.php
           php -d memory_limit=256M tests/integration/verify-notifications.php
           php -d memory_limit=256M tests/integration/verify-notification-pages.php
           php -d memory_limit=256M tests/integration/verify-push.php
