@@ -92,7 +92,7 @@ try {
 
 	// Devices: only browser push services, only valid keys; one endpoint belongs to whoever subscribed it last.
 	$devices = new Devices();
-	foreach ( array( array( 'https://attacker.example/push', $keys['public'], WebPush::b64u_encode( random_bytes( 16 ) ) ), array( 'http://fcm.googleapis.com/fcm/send/x', $keys['public'], WebPush::b64u_encode( random_bytes( 16 ) ) ), array( 'https://fcm.googleapis.com:8443/fcm/send/x', $keys['public'], WebPush::b64u_encode( random_bytes( 16 ) ) ), array( 'https://fcm.googleapis.com/fcm/send/x', WebPush::b64u_encode( random_bytes( 65 ) ), WebPush::b64u_encode( random_bytes( 16 ) ) ), array( 'https://fcm.googleapis.com/fcm/send/x', $keys['public'], WebPush::b64u_encode( random_bytes( 8 ) ) ) ) as $bad ) {
+	foreach ( array( array( 'https://attacker.example/push', $keys['public'], WebPush::b64u_encode( random_bytes( 16 ) ) ), array( 'http://fcm.googleapis.com/fcm/send/x', $keys['public'], WebPush::b64u_encode( random_bytes( 16 ) ) ), array( 'https://fcm.googleapis.com:8443/fcm/send/x', $keys['public'], WebPush::b64u_encode( random_bytes( 16 ) ) ), array( 'https://fcm.googleapis.com/fcm/send/x', WebPush::b64u_encode( "\x02" . random_bytes( 64 ) ), WebPush::b64u_encode( random_bytes( 16 ) ) ), array( 'https://fcm.googleapis.com/fcm/send/x', $keys['public'], WebPush::b64u_encode( random_bytes( 8 ) ) ) ) as $bad ) {
 		$refused = false; try { $devices->save( $a, ...$bad ); } catch ( InvalidArgumentException $e ) { $refused = true; }
 		assert_push( $refused, 'A subscription that is not a browser push service with valid keys was stored: ' . $bad[0] );
 	}
