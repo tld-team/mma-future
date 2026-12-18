@@ -124,7 +124,8 @@
 .mmaf-calendar__empty { margin: 0 0 .75rem; padding: 1rem; border: 1px dashed var(--cal-line); border-radius: .85rem; background: var(--cal-soft); color: var(--cal-muted); font-size: .9rem; line-height: 1.5; }
 .mmaf-calendar__empty p { margin-top: 0; }
 .mmaf-calendar__list { display: grid; gap: .65rem; }
-.mmaf-calendar__event { min-width: 0; border: 1px solid var(--cal-line); border-radius: .9rem; background: var(--cal-surface); scroll-margin-top: 110px; }
+/* The card clips its contents to its own rounded inner edge, so the summary's hover fill never pokes past the border at the corners. */
+.mmaf-calendar__event { min-width: 0; overflow: hidden; border: 1px solid var(--cal-line); border-radius: .9rem; background: var(--cal-surface); scroll-margin-top: 110px; }
 /* The event a notification email links to. */
 .mmaf-calendar__event.is-target { border-color: var(--cal-brand); box-shadow: 0 0 0 1px var(--cal-brand); }
 .mmaf-calendar__event.is-past { background: var(--cal-past-card); }
@@ -134,10 +135,11 @@
 .mmaf-calendar__state.is-partial { border-color: var(--cal-ink); color: var(--cal-ink); }
 .mmaf-calendar__state.is-pending { border-style: dashed; }
 .mmaf-calendar__state.is-none { border-color: transparent; padding-inline: 0; font-weight: 400; }
-.mmaf-calendar__summary { display: block; padding: .9rem 1rem; border-radius: inherit; list-style: none; cursor: pointer; }
+.mmaf-calendar__summary { display: block; padding: .9rem 1rem; list-style: none; cursor: pointer; }
 .mmaf-calendar__summary::-webkit-details-marker { display: none; }
 .mmaf-calendar__summary:hover { background: var(--cal-hover); }
-.mmaf-calendar__event[open] > .mmaf-calendar__summary { border-radius: .9rem .9rem 0 0; }
+/* Inside the clipping card an outside focus ring would be cut off; draw it inside the summary instead (the theme sets the offset with !important). */
+.mmaf-calendar .mmaf-calendar__summary:focus-visible { outline-offset: -3px !important; }
 .mmaf-calendar__event-head { display: flex; align-items: flex-start; justify-content: space-between; gap: .6rem; }
 .mmaf-calendar__event-head > span { min-width: 0; }
 .mmaf-calendar__promotion { font-size: .62rem; letter-spacing: .07em; overflow-wrap: anywhere; }
