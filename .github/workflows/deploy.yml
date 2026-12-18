@@ -2,6 +2,9 @@ name: Verified staging release
 on:
   push:
     branches: [main]
+  # Re-deploys main under a new sequence when staging rejected a release for a
+  # host-side reason (for example an interrupted database backup).
+  workflow_dispatch:
 concurrency:
   group: mma-future-staging
   cancel-in-progress: false
@@ -12,6 +15,8 @@ jobs:
     uses: ./.github/workflows/validate.yml
   package:
     needs: validate
+    # A manual run started from another branch must never reach staging.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
